@@ -1,0 +1,33 @@
+project:
+  name: football-relation-kg
+  start_season: "2015/16"
+  end_season: "2024/25"
+  primary_language: en
+  extraction_method: spacy_rules_only
+  use_llm: false
+quality:
+  target_nodes: 2000
+  target_edges: 5000
+  target_populated_relations: 10
+  precision_goal: 0.90
+  require_evidence: true
+  reject_uncertain_entity_link: true
+crawl:
+  api_url: https://en.wikipedia.org/w/api.php
+  min_delay_seconds: 1.0
+  retries: 5
+  timeout_seconds: 30
+  use_cache: true
+  maxlag_seconds: 5
+nlp:
+  spacy_model: en_core_web_sm
+  process_batch_size: 100
+  enable_coreference_guessing: false
+inference:
+  teammate_requires_confirmed_senior_roster: true
+  coach_player_requires_verified_overlap: true
+  aggregate_teammates_by_club: true
+output:
+  data_dir: data
+  output_dir: outputs
+

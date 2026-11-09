@@ -1,0 +1,113 @@
+{
+  "entity_types": {
+    "Club": 85,
+    "Person": 15
+  },
+  "extraction_methods": {
+    "club_page": 12,
+    "infobox": 11
+  },
+  "generated_at": "2026-11-09T11:12:19+00:00",
+  "participating_nodes": 20,
+  "populated_relation_types": 3,
+  "relation_types": {
+    "LOANED_TO": 1,
+    "MANAGED_CLUB": 8,
+    "PLAYED_FOR": 14
+  },
+  "social_projection": {
+    "connected_components": 15,
+    "degree_max": 0,
+    "degree_mean": 0.0,
+    "degree_min": 0,
+    "density": 0,
+    "edges": 0,
+    "isolated_nodes": 15,
+    "nodes": 15,
+    "top_20_degree": [
+      {
+        "degree": 0,
+        "entity_id": "wd:Q164038",
+        "name": "Pep Guardiola"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q185572",
+        "name": "Mikel Arteta"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q19665907",
+        "name": "David Raya"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q208104",
+        "name": "Xabi Alonso"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q20830808",
+        "name": "Gianluigi Donnarumma"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q21621168",
+        "name": "Rúben Dias"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q295610",
+        "name": "Unai Emery"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q317282",
+        "name": "Enzo Maresca"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q3275904",
+        "name": "Emiliano Martínez"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q357984",
+        "name": "Kevin De Bruyne"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q542990",
+        "name": "Marco Rose"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q56868118",
+        "name": "William Saliba"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q57242266",
+        "name": "Julián Araujo"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q67498669",
+        "name": "Zion Suzuki"
+      },
+      {
+        "degree": 0,
+        "entity_id": "wd:Q98431212",
+        "name": "Đorđe Petrović (footballer)"
+      }
+    ]
+  },
+  "source_domains": {
+    "en.wikipedia.org": 24
+  },
+  "total_edges": 23,
+  "total_nodes": 100,
+  "verification_status": {
+    "accepted": 23
+  }
+}

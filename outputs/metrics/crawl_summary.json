@@ -1,0 +1,142 @@
+{
+  "active_files": 20,
+  "cache_hits": 20,
+  "failed": 0,
+  "failures": [],
+  "generated_at": "2026-11-09T11:10:56+00:00",
+  "pages": [
+    {
+      "cache_hit": true,
+      "page_id": "2396553",
+      "revision_id": "1383839613",
+      "title": "Pep Guardiola"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "19570009",
+      "revision_id": "1384494052",
+      "title": "Kevin De Bruyne"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "165813",
+      "revision_id": "1383213267",
+      "title": "Manchester City F.C."
+    },
+    {
+      "cache_hit": true,
+      "page_id": "451121",
+      "revision_id": "1383962261",
+      "title": "AFC Bournemouth"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "2174",
+      "revision_id": "1384198313",
+      "title": "Arsenal F.C."
+    },
+    {
+      "cache_hit": true,
+      "page_id": "42173",
+      "revision_id": "1384585134",
+      "title": "Aston Villa F.C."
+    },
+    {
+      "cache_hit": true,
+      "page_id": "7473",
+      "revision_id": "1381752924",
+      "title": "Chelsea F.C."
+    },
+    {
+      "cache_hit": true,
+      "page_id": "5097613",
+      "revision_id": "1384353430",
+      "title": "Enzo Maresca"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "8799193",
+      "revision_id": "1384508590",
+      "title": "Marco Rose"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "1431133",
+      "revision_id": "1384305558",
+      "title": "Mikel Arteta"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "15601232",
+      "revision_id": "1384558397",
+      "title": "Unai Emery"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "1009205",
+      "revision_id": "1384510117",
+      "title": "Xabi Alonso"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "48358672",
+      "revision_id": "1384372041",
+      "title": "Gianluigi Donnarumma"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "65539135",
+      "revision_id": "1384435874",
+      "title": "Đorđe Petrović (footballer)"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "46313438",
+      "revision_id": "1384618345",
+      "title": "David Raya"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "66976582",
+      "revision_id": "1384539086",
+      "title": "Zion Suzuki"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "35727432",
+      "revision_id": "1384585035",
+      "title": "Emiliano Martínez"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "48550453",
+      "revision_id": "1383245389",
+      "title": "Rúben Dias"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "58693316",
+      "revision_id": "1382822302",
+      "title": "Julián Araujo"
+    },
+    {
+      "cache_hit": true,
+      "page_id": "58639532",
+      "revision_id": "1384445533",
+      "title": "William Saliba"
+    }
+  ],
+  "requested": 20,
+  "seeds": {
+    "auto_discover": true,
+    "available": 20,
+    "configured": 3,
+    "discovered": 17,
+    "types": {
+      "clubs": 4,
+      "coaches": 5,
+      "players": 8
+    }
+  },
+  "succeeded": 20
+}

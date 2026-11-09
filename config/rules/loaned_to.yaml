@@ -1,0 +1,8 @@
+relation: LOANED_TO
+version: 1
+argument_types: {subject: Person, object: Club}
+patterns:
+  - {id: joined_on_loan_v1, mode: token_matcher, trigger_lemmas: [join], phrases: [joined on loan, join on loan, joined, join]}
+  - {id: loaned_to_v1, mode: token_matcher, trigger_lemmas: [loan], phrases: [loaned to, loan to, on loan to]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_loan_cue: true}
+review: optional

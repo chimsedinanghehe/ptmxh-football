@@ -1,0 +1,9 @@
+relation: BROKERED_TRANSFER
+version: 1
+argument_types: {subject: Person, object: Person}
+patterns:
+  - {id: brokered_move_v1, mode: dependency_matcher, trigger_lemmas: [broker], phrases: [brokered the move, brokered]}
+  - {id: negotiated_transfer_v1, mode: dependency_matcher, trigger_lemmas: [negotiate], phrases: [negotiated the transfer of]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true, require_destination: true}
+review: required
+

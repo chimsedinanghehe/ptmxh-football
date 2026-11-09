@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Football KG Pipeline Console</title>
+    <link rel="stylesheet" href="/app.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Football KG">
+        <span class="brand-mark" aria-hidden="true">KG</span>
+        <span>
+          <strong>Football KG</strong>
+          <small>Pipeline Console</small>
+        </span>
+      </a>
+      <div class="connection" id="connectionState">
+        <span class="connection-dot" aria-hidden="true"></span>
+        <span>Đang kết nối</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section class="intro" aria-labelledby="pageTitle">
+        <div>
+          <p class="eyebrow">Công cụ chạy cục bộ</p>
+          <h1 id="pageTitle">Chạy pipeline không cần terminal</h1>
+          <p class="intro-copy">
+            Thu thập dữ liệu, trích xuất quan hệ và xuất knowledge graph từ một màn hình.
+          </p>
+        </div>
+
+        <div class="run-panel" aria-label="Điều khiển pipeline">
+          <label class="limit-field" for="crawlLimit">
+            <span>Mục tiêu số trang</span>
+            <input id="crawlLimit" type="number" min="1" max="100" value="3" inputmode="numeric">
+          </label>
+          <div class="run-actions">
+            <button class="button button-primary" id="runRemaining" type="button">Chạy tiếp</button>
+            <button class="button button-secondary" id="runFull" type="button">Chạy lại toàn bộ</button>
+            <button class="button button-danger" id="stopJob" type="button" disabled>Dừng</button>
+          </div>
+          <p class="run-hint">
+            Hệ thống tự tìm Club, rồi lấy cầu thủ và HLV hiện tại từ từng Club. “Chạy tiếp” dùng checkpoint, “Chạy lại toàn bộ” tạo snapshot mới.
+          </p>
+        </div>
+      </section>
+
+      <div class="notice" id="notice" role="status" hidden></div>
+
+      <section class="metrics" aria-label="Tóm tắt dữ liệu">
+        <article class="metric-card">
+          <p>Crawl thành công</p>
+          <strong id="metricCrawl">0</strong>
+          <span id="metricCrawlDetail">0 lỗi, 0 từ cache</span>
+        </article>
+        <article class="metric-card">
+          <p>Thực thể</p>
+          <strong id="metricNodes">Chưa có</strong>
+          <span>Node trong graph đã kiểm định</span>
+        </article>
+        <article class="metric-card">
+          <p>Quan hệ</p>
+          <strong id="metricEdges">Chưa có</strong>
+          <span id="metricRelations">Chưa có thống kê</span>
+        </article>
+      </section>
+
+      <div class="workspace">
+        <section class="panel pipeline-panel" aria-labelledby="pipelineTitle">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Quy trình</p>
+              <h2 id="pipelineTitle">8 bước xử lý</h2>
+            </div>
+            <span class="job-state" id="jobState">Sẵn sàng</span>
+          </div>
+          <ol class="steps" id="stepList" aria-live="polite">
+            <li class="step-placeholder">Đang đọc trạng thái pipeline...</li>
+          </ol>
+        </section>
+
+        <section class="panel log-panel" aria-labelledby="logTitle">
+          <div class="panel-heading log-heading">
+            <div>
+              <p class="eyebrow">Theo dõi</p>
+              <h2 id="logTitle">Nhật ký chạy</h2>
+            </div>
+            <button class="text-button" id="clearLog" type="button">Xóa màn hình</button>
+          </div>
+          <pre class="log-output" id="logOutput" tabindex="0">Chưa có tác vụ nào. Chọn “Chạy tiếp” để bắt đầu.</pre>
+        </section>
+      </div>
+
+      <section class="panel output-panel" aria-labelledby="outputTitle">
+        <div class="panel-heading output-heading">
+          <div>
+            <p class="eyebrow">Kết quả</p>
+            <h2 id="outputTitle">File đầu ra gần đây</h2>
+          </div>
+          <div class="folder-actions" aria-label="Mở thư mục kết quả">
+            <button class="button button-compact button-secondary" data-open="interim" type="button">Dữ liệu trung gian</button>
+            <button class="button button-compact button-secondary" data-open="processed" type="button">Graph kết quả</button>
+            <button class="button button-compact button-secondary" data-open="metrics" type="button">Thống kê</button>
+          </div>
+        </div>
+        <div class="neo4j-bar">
+          <div>
+            <strong>Neo4j graph</strong>
+            <span>Đồng bộ snapshot trong <code>data/processed</code>, thay graph Entity cũ rồi mở trình duyệt.</span>
+          </div>
+          <div class="neo4j-actions">
+            <button class="button button-primary" id="importNeo4j" type="button">Đồng bộ Neo4j</button>
+            <button class="button button-secondary" id="openNeo4j" type="button">Mở Neo4j Browser</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Nhóm</th>
+                <th>Kích thước</th>
+                <th>Cập nhật</th>
+              </tr>
+            </thead>
+            <tbody id="outputRows">
+              <tr><td colspan="4" class="empty-cell">Đang đọc danh sách file...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      Chạy cục bộ tại <code>127.0.0.1</code>. Dữ liệu không được gửi qua giao diện này.
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+relation: PLAYED_FOR
+version: 1
+argument_types: {subject: Person, object: Club}
+patterns:
+  - {id: played_for_v1, mode: token_matcher, trigger_lemmas: [play], phrases: [played for, play for, plays for]}
+  - {id: appearances_for_v1, mode: token_matcher, trigger_lemmas: [make], phrases: [made appearances for]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true}
+review: optional

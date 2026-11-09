@@ -1,0 +1,13 @@
+relation_type,period,temporal_granularity,edges
+LOANED_TO,2023,year,1
+MANAGED_CLUB,2016,year,1
+MANAGED_CLUB,2018,year,1
+MANAGED_CLUB,2022,year,1
+MANAGED_CLUB,2024,year,1
+MANAGED_CLUB,unknown,unknown,4
+PLAYED_FOR,2011,year,1
+PLAYED_FOR,2012,year,2
+PLAYED_FOR,2015,year,1
+PLAYED_FOR,2020,year,1
+PLAYED_FOR,2023,year,1
+PLAYED_FOR,unknown,unknown,8

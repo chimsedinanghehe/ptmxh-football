@@ -1,0 +1,9 @@
+relation: TACTICALLY_INFLUENCED_BY
+version: 1
+argument_types: {subject: Person, object: Person}
+patterns:
+  - {id: tactically_influenced_v1, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by]}
+  - {id: tactical_principles_v1, mode: token_matcher, trigger_lemmas: [learn], phrases: [learned tactical principles from]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_tactical_cue: true}
+review: required
+

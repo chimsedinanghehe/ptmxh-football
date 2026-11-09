@@ -1,0 +1,8 @@
+relation: MANAGED_CLUB
+version: 1
+argument_types: {subject: Person, object: Club}
+patterns:
+  - {id: appointed_manager_v1, mode: token_matcher, trigger_lemmas: [appoint], phrases: [appointed manager of, appoint manager of, appointed head coach of]}
+  - {id: managed_club_v1, mode: token_matcher, trigger_lemmas: [manage], phrases: [managed]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_role_cue: true}
+review: optional

@@ -1,0 +1,8 @@
+entities: []
+# Example schema (not production data):
+# - entity_id: wd:Q123
+#   canonical_name: Example Person
+#   aliases: [Example]
+#   entity_type: Person
+#   roles: [coach]
+

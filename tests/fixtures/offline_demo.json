@@ -1,0 +1,35 @@
+{
+  "entities": [
+    {"entity_id": "fixture:coach-alpha", "entity_type": "Person", "name": "Coach Alpha", "roles": ["coach"], "verification_status": "accepted"},
+    {"entity_id": "fixture:coach-beta", "entity_type": "Person", "name": "Coach Beta", "roles": ["coach"], "verification_status": "accepted"},
+    {"entity_id": "fixture:player-alpha", "entity_type": "Person", "name": "Player Alpha", "roles": ["player"], "verification_status": "accepted"},
+    {"entity_id": "fixture:player-beta", "entity_type": "Person", "name": "Player Beta", "roles": ["player"], "verification_status": "accepted"},
+    {"entity_id": "fixture:player-gamma", "entity_type": "Person", "name": "Player Gamma", "roles": ["player"], "verification_status": "accepted"},
+    {"entity_id": "fixture:agent-z", "entity_type": "Person", "name": "Agent Z", "roles": ["agent"], "verification_status": "accepted"},
+    {"entity_id": "fixture:club-x", "entity_type": "Club", "name": "Club X", "roles": ["club"], "team_level": "senior", "verification_status": "accepted"},
+    {"entity_id": "fixture:club-y", "entity_type": "Club", "name": "Club Y", "roles": ["club"], "team_level": "senior", "verification_status": "accepted"}
+  ],
+  "sentences": [
+    {"text": "Player Alpha played for Club X.", "expected": "PLAYED_FOR"},
+    {"text": "Coach Beta was appointed manager of Club X.", "expected": "MANAGED_CLUB"},
+    {"text": "Player Alpha joined Club Y on loan.", "expected": "LOANED_TO"},
+    {"text": "Player Beta signed for Club Y.", "expected": "TRANSFERRED_TO"},
+    {"text": "Coach Alpha served as assistant to Coach Beta.", "expected": "ASSISTANT_TO"},
+    {"text": "Coach Beta was assisted by Coach Alpha in the first-team coaching staff.", "expected": "ASSISTANT_TO"},
+    {"text": "Coach Alpha was tactically influenced by Coach Beta.", "expected": "TACTICALLY_INFLUENCED_BY"},
+    {"text": "Agent Z brokered Player Alpha's move to Club Y.", "expected": "BROKERED_TRANSFER"},
+    {"text": "Coach Beta clashed with Player Alpha at the football club.", "expected": "CONFLICTED_WITH"},
+    {"text": "Player Gamma might sign for Club Y.", "expected_rejection": "hypothetical"},
+    {"text": "Coach Alpha was not an assistant to Coach Beta.", "expected_rejection": "negation"},
+    {"text": "Player Alpha reportedly signed for Club Y.", "expected_rejection": "speculative_news"}
+  ],
+  "memberships": [
+    {"player_id": "fixture:player-alpha", "club_id": "fixture:club-x", "season_id": "2020/21", "squad_level": "senior", "roster_status": "confirmed"},
+    {"player_id": "fixture:player-beta", "club_id": "fixture:club-x", "season_id": "2020/21", "squad_level": "senior", "roster_status": "confirmed"},
+    {"player_id": "fixture:player-gamma", "club_id": "fixture:club-x", "season_id": "2022/23", "squad_level": "senior", "roster_status": "confirmed"}
+  ],
+  "manager_spells": [
+    {"coach_id": "fixture:coach-beta", "club_id": "fixture:club-x", "seasons": ["2020/21"], "role": "head_coach", "temporal_granularity": "season"}
+  ]
+}
+

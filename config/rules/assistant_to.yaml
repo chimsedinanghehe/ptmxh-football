@@ -1,0 +1,8 @@
+relation: ASSISTANT_TO
+version: 1
+argument_types: {subject: Person, object: Person}
+patterns:
+  - {id: assistant_to_active_v1, mode: token_matcher, trigger_lemmas: [serve, work], phrases: [served as assistant to, worked under, assistant to]}
+  - {id: assistant_to_passive_v1, mode: dependency_matcher, trigger_lemmas: [assist], phrases: [was assisted by]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_role_cue: true}
+review: optional
