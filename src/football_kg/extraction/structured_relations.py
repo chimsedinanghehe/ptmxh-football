@@ -72,18 +72,50 @@ def extract_structured_pages(
         career = page.get("career", {})
         senior = career.get("senior_career", [])
         managerial = career.get("managerial_career", [])
-        if senior or managerial:
-            roles = (["player"] if senior else []) + (["coach"] if managerial else [])
-            person = entity_from_page(page, "Person", roles)
+        if senior or managerial or page.get("entity_type_hint") == "Person":
+            roles = set(str(role) for role in page.get("person_roles", []))
+            if senior:
+                roles.add("player")
+            if managerial:
+                roles.add("coach")
+            person = entity_from_page(page, "Person", sorted(roles))
             entities[person.entity_id] = person
             person_pages.append((page, person))
         elif page.get("entity_type_hint") == "Club":
             club = entity_from_page(page, "Club", ["club"])
             club = club.model_copy(update={"team_level": "senior"})
             entities[club.entity_id] = club
-        elif page.get("entity_type_hint") == "Person":
-            person = entity_from_page(page, "Person", [])
+
+    # Materialize only people occupying an explicit relation target slot. This lets
+    # the text linker resolve historical coaches before their own pages are crawled.
+    related_people = entity_index(
+        [entity for entity in entities.values() if str(entity.entity_type) == "Person"]
+    )
+    for page in pages:
+        for mention in page.get("relation_people", []):
+            title = str(mention.get("title", "")).strip()
+            name = str(mention.get("name", "")).strip() or title
+            role = str(mention.get("role", "coach"))
+            if not title or role not in {"player", "coach"}:
+                continue
+            person = related_people.get(title.casefold())
+            if person is None:
+                person_id = stable_entity_id(None, None, title)
+                person = Entity(
+                    entity_id=person_id,
+                    entity_type="Person",
+                    name=name,
+                    canonical_title=title,
+                    wikipedia_url=str(mention.get("url") or "") or None,
+                    roles=[role],
+                    first_seen_source=str(page.get("url") or "") or None,
+                    verification_status="candidate",
+                )
+            elif role not in person.roles:
+                person = person.model_copy(update={"roles": sorted({*person.roles, role})})
             entities[person.entity_id] = person
+            related_people[title.casefold()] = person
+            related_people[name.casefold()] = person
 
     verified_clubs = [
         entity for entity in entities.values() if str(entity.entity_type) == "Club"
@@ -127,6 +159,9 @@ def extract_structured_pages(
     clubs = [entity for entity in entities.values() if str(entity.entity_type) == "Club"]
     entity_map = {entity.entity_id: entity for entity in entities.values()}
     for page, person in person_pages:
+        career = page.get("career", {})
+        if not career.get("senior_career") and not career.get("managerial_career"):
+            continue
         item = Evidence(
             source_url=str(page.get("url")),
             page_id=str(page.get("page_id")),
@@ -223,6 +258,73 @@ def extract_structured_pages(
                     evidence_refs=[item.evidence_id],
                     source_urls=[item.source_url],
                     event_key=f"current:{page.get('revision_id')}",
+                )
+            )
+
+    # Biography pages often identify a representative through a linked name. Keep the
+    # linked person as a reviewable Agent node immediately; once that page is crawled,
+    # its Wikidata/page identifier replaces the temporary title-based identifier.
+    people = [entity for entity in entities.values() if str(entity.entity_type) == "Person"]
+    people_by_name = entity_index(people)
+    for page in pages:
+        client = people_by_name.get(str(page.get("title", "")).casefold())
+        if client is None or not set(client.roles).intersection({"player", "coach"}):
+            continue
+        for mention in page.get("agent_mentions", []):
+            title = str(mention.get("title", "")).strip()
+            name = str(mention.get("name", "")).strip() or title
+            if not title:
+                continue
+            agent = people_by_name.get(title.casefold())
+            if agent is None:
+                agent_id = stable_entity_id(None, None, title)
+                agent = Entity(
+                    entity_id=agent_id,
+                    entity_type="Person",
+                    name=name,
+                    canonical_title=title,
+                    wikipedia_url=str(mention.get("url") or "") or None,
+                    roles=["agent"],
+                    first_seen_source=str(page.get("url") or "") or None,
+                    verification_status="candidate",
+                )
+            elif "agent" not in agent.roles:
+                agent = agent.model_copy(update={"roles": sorted({*agent.roles, "agent"})})
+            entities[agent.entity_id] = agent
+            people_by_name[title.casefold()] = agent
+            people_by_name[name.casefold()] = agent
+
+            if mention.get("relationship") != "represented_by":
+                continue
+            item = Evidence(
+                source_url=str(page.get("url")),
+                page_id=str(page.get("page_id")),
+                revision_id=str(page.get("revision_id")),
+                section="Biography",
+                sentence=str(mention.get("sentence") or f"{client.name} is represented by {name}."),
+                retrieved_at=str(page.get("retrieved_at")),
+                source_type="wikipedia",
+                source_license=str(page.get("source_license")),
+            )
+            evidence[item.evidence_id] = item
+            status = (
+                "accepted"
+                if str(client.verification_status) == "accepted"
+                and str(agent.verification_status) == "accepted"
+                else "candidate"
+            )
+            relations.append(
+                Relation(
+                    source_id=client.entity_id,
+                    target_id=agent.entity_id,
+                    relation_type="REPRESENTED_BY",
+                    method="wikipedia_anchor",
+                    rule_ids=["explicit_agent_link_v1"],
+                    confidence_tier="structured_high" if status == "accepted" else "needs_review",
+                    verification_status=status,
+                    evidence_refs=[item.evidence_id],
+                    source_urls=[item.source_url],
+                    event_key=f"representation:{page.get('revision_id')}",
                 )
             )
 

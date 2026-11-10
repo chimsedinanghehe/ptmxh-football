@@ -134,12 +134,18 @@ def crawl_wikipedia(
     output: Path = typer.Option(Path("data/raw/wikipedia")),
 ) -> None:
     settings = load_settings(config)
-    titles = configured_titles(seed_file, group)
-    if not titles:
+    configured = configured_titles(seed_file, group)
+    if not configured:
         raise typer.BadParameter(f"no titles in seed group {group}")
-    configured_count = len(titles)
+    completed_titles: set[str] = set()
+    checkpoint_path = output / "checkpoint.json"
+    if resume and checkpoint_path.exists():
+        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        completed_titles = set(checkpoint.get("completed", []))
+    titles = list(configured)
+    configured_count = len(configured)
     discovered_count = 0
-    discovered_types = {"clubs": 0, "players": 0, "coaches": 0}
+    discovered_types = {"clubs": 0, "players": 0, "coaches": 0, "agents": 0}
     with MediaWikiClient(
         api_url=settings.crawl.api_url,
         timeout_seconds=settings.crawl.timeout_seconds,
@@ -147,14 +153,18 @@ def crawl_wikipedia(
         min_delay_seconds=settings.crawl.min_delay_seconds,
         maxlag_seconds=settings.crawl.maxlag_seconds,
     ) as client:
-        if auto_discover and limit and len(titles) < limit:
+        if auto_discover and limit:
             titles, discovered_types = discover_mixed_titles(
                 client,
                 seed_file,
-                titles,
+                configured,
                 limit,
+                exclude_titles=completed_titles,
             )
-            discovered_count = max(0, len(titles) - configured_count)
+            configured_selected = sum(
+                title.casefold() in {item.casefold() for item in configured} for title in titles
+            )
+            discovered_count = max(0, len(titles) - configured_selected)
         summary = crawl_titles(titles, client, output, limit, resume, force_refresh)
     summary["seeds"] = {
         "configured": configured_count,
@@ -162,6 +172,8 @@ def crawl_wikipedia(
         "available": len(titles),
         "auto_discover": auto_discover,
         "types": discovered_types,
+        "previously_completed": len(completed_titles),
+        "new_batch": len(titles),
     }
     summary["generated_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     _json_write("outputs/metrics/crawl_summary.json", summary)
@@ -221,12 +233,14 @@ def extract_text(
             for paragraph in section.get("paragraphs", []):
                 for sentence in extractor.nlp(paragraph).sents:
                     found, items = extractor.extract(
-                        sentence.text,
+                        sentence,
                         str(page.get("url")),
                         str(page.get("page_id")),
                         str(page.get("revision_id")),
                         str(section.get("heading")),
                         "wikipedia",
+                        str(page.get("title")),
+                        page.get("career", {}),
                     )
                     relations.extend(found)
                     evidence.extend(items)

@@ -2,6 +2,7 @@ const elements = {
   connection: document.querySelector("#connectionState"),
   crawlLimit: document.querySelector("#crawlLimit"),
   runRemaining: document.querySelector("#runRemaining"),
+  reprocessSnapshot: document.querySelector("#reprocessSnapshot"),
   runFull: document.querySelector("#runFull"),
   stopJob: document.querySelector("#stopJob"),
   clearLog: document.querySelector("#clearLog"),
@@ -17,6 +18,8 @@ const elements = {
   metricNodes: document.querySelector("#metricNodes"),
   metricEdges: document.querySelector("#metricEdges"),
   metricRelations: document.querySelector("#metricRelations"),
+  discoveredCount: document.querySelector("#discoveredCount"),
+  discoveredList: document.querySelector("#discoveredList"),
 };
 
 let lastLog = "";
@@ -90,7 +93,7 @@ function renderMetrics(summary) {
   const graph = summary?.graph || {};
   const seedTypes = crawl?.seeds?.types || {};
   const seedBreakdown = (crawl?.seeds?.discovered || 0) > 0
-    ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach`
+    ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach, ${seedTypes.agents || 0} Agent`
     : "";
   elements.metricCrawl.textContent = formatNumber(crawl.succeeded || 0);
   elements.metricCrawlDetail.textContent = `${crawl.failed || 0} lỗi, ${crawl.cache_hits || 0} từ cache${seedBreakdown}`;
@@ -143,6 +146,26 @@ function renderSteps(steps, job) {
   }
 }
 
+function renderDiscoveredPages(pages) {
+  const rows = Array.isArray(pages) ? pages : [];
+  elements.discoveredCount.textContent = `${formatNumber(rows.length)} trang`;
+  elements.discoveredList.replaceChildren();
+  if (!rows.length) {
+    const empty = document.createElement("span");
+    empty.className = "discovered-empty";
+    empty.textContent = "Chưa có trang nào trong checkpoint.";
+    elements.discoveredList.append(empty);
+    return;
+  }
+  for (const page of rows) {
+    const item = document.createElement("span");
+    item.className = "discovered-item";
+    item.textContent = page.title;
+    item.title = page.page_id ? `page_id=${page.page_id} · revision=${page.revision_id || "?"}` : page.title;
+    elements.discoveredList.append(item);
+  }
+}
+
 function renderJob(job) {
   const active = jobIsActive(job);
   const nextJobId = job?.job_id || null;
@@ -155,6 +178,7 @@ function renderJob(job) {
   elements.jobState.textContent = label;
   elements.jobState.className = `job-state ${stateClass}`.trim();
   elements.runRemaining.disabled = active;
+  elements.reprocessSnapshot.disabled = active;
   elements.runFull.disabled = active;
   elements.crawlLimit.disabled = active;
   elements.stopJob.disabled = !active;
@@ -214,6 +238,7 @@ async function refresh() {
     const data = await requestJson("/api/status");
     setConnection(true);
     renderMetrics(data.summary);
+    renderDiscoveredPages(data.discovered_pages);
     renderSteps(data.steps || [], data.job);
     renderJob(data.job);
     renderOutputs(data.outputs || []);
@@ -311,6 +336,7 @@ async function openFolder(location) {
 }
 
 elements.runRemaining.addEventListener("click", () => runPipeline("remaining"));
+elements.reprocessSnapshot.addEventListener("click", () => runPipeline("reprocess"));
 elements.runFull.addEventListener("click", () => runPipeline("full"));
 elements.stopJob.addEventListener("click", stopPipeline);
 elements.importNeo4j.addEventListener("click", importNeo4j);

@@ -1,0 +1,9 @@
+relation: LEFT_CLUB_DUE_TO_CONFLICT
+version: 1
+argument_types: {subject: Person, object: Club, context: Person}
+patterns:
+  - {id: left_after_falling_out_v1, mode: token_matcher, trigger_lemmas: [leave, fall], phrases: [after falling out with, left after falling out with, departed after falling out with]}
+  - {id: left_following_dispute_v1, mode: token_matcher, trigger_lemmas: [leave, resign], phrases: [left following a dispute with, resigned after a dispute with, departed following a dispute with]}
+  - {id: left_due_to_conflict_v1, mode: token_matcher, trigger_lemmas: [leave, depart], phrases: [left due to a conflict with, departed due to a conflict with]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true, require_causal_departure: true}
+review: optional

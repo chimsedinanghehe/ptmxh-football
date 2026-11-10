@@ -2,8 +2,7 @@ relation: TACTICALLY_INFLUENCED_BY
 version: 1
 argument_types: {subject: Person, object: Person}
 patterns:
-  - {id: tactically_influenced_v1, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by]}
-  - {id: tactical_principles_v1, mode: token_matcher, trigger_lemmas: [learn], phrases: [learned tactical principles from]}
+  - {id: tactically_influenced_v2, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by, was influenced by]}
+  - {id: tactical_principles_v2, mode: token_matcher, trigger_lemmas: [learn, draw], phrases: [learned tactical principles from, drew tactical inspiration from, drawn from tactical elements used by]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_tactical_cue: true}
-review: required
-
+review: optional

@@ -11,8 +11,8 @@ class Section:
     paragraphs: list[str] = field(default_factory=list)
 
 
-def parse_sections(html: str) -> list[Section]:
-    soup = BeautifulSoup(html, "html.parser")
+def parse_sections(html: str, soup: BeautifulSoup | None = None) -> list[Section]:
+    soup = soup or BeautifulSoup(html, "html.parser")
     for unwanted in soup.select("sup.reference, style, script, .navbox, .mw-editsection"):
         unwanted.decompose()
     sections: list[Section] = [Section("Lead")]
@@ -27,8 +27,8 @@ def parse_sections(html: str) -> list[Section]:
     return [section for section in sections if section.paragraphs]
 
 
-def extract_anchors(html: str) -> list[dict[str, str]]:
-    soup = BeautifulSoup(html, "html.parser")
+def extract_anchors(html: str, soup: BeautifulSoup | None = None) -> list[dict[str, str]]:
+    soup = soup or BeautifulSoup(html, "html.parser")
     result = []
     for anchor in soup.select("a[href]"):
         text = clean_text(anchor.get_text(" ", strip=True))
@@ -36,4 +36,3 @@ def extract_anchors(html: str) -> list[dict[str, str]]:
         if text and title:
             result.append({"text": text, "title": title, "href": anchor["href"]})
     return result
-

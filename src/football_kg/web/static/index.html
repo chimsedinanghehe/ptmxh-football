@@ -34,16 +34,17 @@
 
         <div class="run-panel" aria-label="Điều khiển pipeline">
           <label class="limit-field" for="crawlLimit">
-            <span>Mục tiêu số trang</span>
+            <span>Số trang mới mỗi đợt</span>
             <input id="crawlLimit" type="number" min="1" max="100" value="3" inputmode="numeric">
           </label>
           <div class="run-actions">
-            <button class="button button-primary" id="runRemaining" type="button">Chạy tiếp</button>
-            <button class="button button-secondary" id="runFull" type="button">Chạy lại toàn bộ</button>
+            <button class="button button-primary" id="runRemaining" type="button">Khám phá đợt tiếp</button>
+            <button class="button button-secondary" id="reprocessSnapshot" type="button">Xử lý lại snapshot</button>
+            <button class="button button-secondary" id="runFull" type="button">Tạo lại từ đầu</button>
             <button class="button button-danger" id="stopJob" type="button" disabled>Dừng</button>
           </div>
           <p class="run-hint">
-            Hệ thống tự tìm Club, rồi lấy cầu thủ và HLV hiện tại từ từng Club. “Chạy tiếp” dùng checkpoint, “Chạy lại toàn bộ” tạo snapshot mới.
+            “Khám phá đợt tiếp” lấy thêm trang chưa crawl. “Xử lý lại snapshot” áp dụng code/luật mới lên dữ liệu hiện có, không tải lại Wikipedia. “Tạo lại từ đầu” dựng lại frontier.
           </p>
         </div>
       </section>
@@ -66,6 +67,19 @@
           <strong id="metricEdges">Chưa có</strong>
           <span id="metricRelations">Chưa có thống kê</span>
         </article>
+      </section>
+
+      <section class="panel discovered-panel" aria-labelledby="discoveredTitle">
+        <div class="panel-heading discovered-heading">
+          <div>
+            <p class="eyebrow">Frontier</p>
+            <h2 id="discoveredTitle">Trang đã khám phá</h2>
+          </div>
+          <strong id="discoveredCount">0 trang</strong>
+        </div>
+        <div class="discovered-list" id="discoveredList">
+          <span class="discovered-empty">Chưa có trang nào trong checkpoint.</span>
+        </div>
       </section>
 
       <div class="workspace">

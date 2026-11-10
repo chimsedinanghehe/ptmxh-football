@@ -5,6 +5,7 @@ import pytest
 from football_kg.webapp import (
     build_commands,
     build_neo4j_import_commands,
+    discovered_pages,
     list_outputs,
     pipeline_status,
 )
@@ -45,6 +46,38 @@ def test_build_single_crawl_step_applies_limit(tmp_path: Path) -> None:
     assert commands[0]["command"][-2:] == ["--limit", "7"]
 
 
+def test_build_remaining_discovers_next_batch_when_pipeline_is_complete(tmp_path: Path) -> None:
+    files = (
+        "data/raw/wikipedia/page.json",
+        "data/interim/pages.jsonl",
+        "data/interim/nodes.parquet",
+        "data/interim/evidence.parquet",
+        "data/interim/structured_candidates.parquet",
+        "data/interim/text_candidates.parquet",
+        "data/interim/text_evidence.parquet",
+        "data/interim/inferred_candidates.parquet",
+        "data/processed/nodes.parquet",
+        "data/processed/edges.parquet",
+        "data/processed/evidence.parquet",
+        "data/processed/candidates.parquet",
+        "data/processed/nodes.csv",
+        "data/processed/edges.csv",
+        "data/processed/evidence.csv",
+        "outputs/metrics/graph_summary.json",
+        "outputs/metrics/relation_summary.csv",
+    )
+    for relative in files:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    commands = build_commands("remaining", limit=20, root=tmp_path)
+
+    assert commands[0]["key"] == "crawl"
+    assert "--resume" in commands[0]["command"]
+    assert commands[-1]["key"] == "analyze"
+
+
 def test_build_full_pipeline_restarts_crawl_without_checkpoint(tmp_path: Path) -> None:
     commands = build_commands("full", limit=20, root=tmp_path)
 
@@ -53,6 +86,18 @@ def test_build_full_pipeline_restarts_crawl_without_checkpoint(tmp_path: Path) -
     assert "--resume" not in crawl
     assert "--auto-discover" in crawl
     assert crawl[-2:] == ["--limit", "20"]
+
+
+def test_build_reprocess_uses_snapshot_without_crawling(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "data/raw/wikipedia/checkpoint.json"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_text('{"completed": []}', encoding="utf-8")
+
+    commands = build_commands("reprocess", limit=20, root=tmp_path)
+
+    assert commands[0]["key"] == "preprocess"
+    assert commands[-1]["key"] == "analyze"
+    assert all(command["key"] != "crawl" for command in commands)
 
 
 @pytest.mark.parametrize("limit", [0, 101])
@@ -70,6 +115,29 @@ def test_list_outputs_only_returns_supported_artifacts(tmp_path: Path) -> None:
     outputs = list_outputs(tmp_path)
 
     assert [item["name"] for item in outputs] == ["summary.json"]
+
+
+def test_discovered_pages_reads_only_active_checkpoint_files(tmp_path: Path) -> None:
+    raw = tmp_path / "data/raw/wikipedia"
+    raw.mkdir(parents=True)
+    (raw / "active.json").write_text(
+        '{"title":"Active Player","page_id":"1","revision_id":"2"}',
+        encoding="utf-8",
+    )
+    (raw / "stale.json").write_text('{"title":"Stale Player"}', encoding="utf-8")
+    (raw / "checkpoint.json").write_text(
+        '{"completed":["Active Player"],"files":["active.json"]}',
+        encoding="utf-8",
+    )
+
+    assert discovered_pages(tmp_path) == [
+        {
+            "title": "Active Player",
+            "page_id": "1",
+            "revision_id": "2",
+            "retrieved_at": None,
+        }
+    ]
 
 
 def test_build_neo4j_import_requires_processed_graph(tmp_path: Path) -> None:

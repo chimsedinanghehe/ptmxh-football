@@ -139,11 +139,18 @@ def build_commands(
             raise ValueError("Bước pipeline không hợp lệ")
     elif mode == "remaining":
         states = {item["key"]: item["done"] for item in pipeline_status(root)}
-        first_pending = next(
-            (index for index, item in enumerate(definitions) if not states[item[0]]),
-            len(definitions),
-        )
-        definitions = definitions[first_pending:]
+        if not all(states.values()):
+            first_pending = next(
+                (index for index, item in enumerate(definitions) if not states[item[0]]),
+                len(definitions),
+            )
+            definitions = definitions[first_pending:]
+        # When the previous pipeline is complete, "remaining" means discover the next
+        # incremental batch and rebuild downstream artifacts over the cumulative snapshot.
+    elif mode == "reprocess":
+        if not (root / "data/raw/wikipedia/checkpoint.json").exists():
+            raise ValueError("Chưa có snapshot để xử lý lại; hãy crawl dữ liệu trước")
+        definitions = definitions[1:]
     elif mode != "full":
         raise ValueError("Chế độ chạy không hợp lệ")
 
@@ -206,6 +213,8 @@ def dashboard_summary(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             "succeeded": crawl.get("succeeded", 0),
             "failed": crawl.get("failed", 0),
             "cache_hits": crawl.get("cache_hits", 0),
+            "active_files": crawl.get("active_files", 0),
+            "seeds": crawl.get("seeds", {}),
         },
         "graph": {
             "nodes": graph.get("total_nodes"),
@@ -213,6 +222,27 @@ def dashboard_summary(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             "relation_types": graph.get("populated_relation_types"),
         },
     }
+
+
+def discovered_pages(root: Path = PROJECT_ROOT) -> list[dict[str, Any]]:
+    raw_dir = root / "data/raw/wikipedia"
+    checkpoint = load_json_file(raw_dir / "checkpoint.json")
+    rows: list[dict[str, Any]] = []
+    for filename in checkpoint.get("files", []):
+        page = load_json_file(raw_dir / str(filename))
+        if not page:
+            continue
+        rows.append(
+            {
+                "title": page.get("title", filename),
+                "page_id": page.get("page_id"),
+                "revision_id": page.get("revision_id"),
+                "retrieved_at": page.get("retrieved_at"),
+            }
+        )
+    if not rows:
+        rows = [{"title": title} for title in checkpoint.get("completed", [])]
+    return sorted(rows, key=lambda row: str(row["title"]).casefold())
 
 
 def list_outputs(root: Path = PROJECT_ROOT) -> list[dict[str, Any]]:
@@ -434,6 +464,7 @@ class PipelineHandler(BaseHTTPRequestHandler):
                 {
                     "steps": pipeline_status(),
                     "summary": dashboard_summary(),
+                    "discovered_pages": discovered_pages(),
                     "job": JOB_MANAGER.status(),
                     "outputs": list_outputs(),
                 }

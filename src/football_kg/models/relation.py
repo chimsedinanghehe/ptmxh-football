@@ -14,6 +14,7 @@ class Relation(BaseModel):
     target_id: str
     relation_type: RelationType
     context_club_id: str | None = None
+    context_person_id: str | None = None
     start_date: str | None = None
     end_date: str | None = None
     start_year: int | None = None
@@ -50,7 +51,11 @@ class Relation(BaseModel):
         self.seasons = sorted(set(self.seasons))
         self.derived_from = sorted(set(self.derived_from))
         if not self.edge_id:
-            context = self.context_club_id or ""
+            context = "|".join(
+                value
+                for value in (self.context_club_id, self.context_person_id)
+                if value
+            )
             if self.relation_type == RelationType.TEAMMATE_OF.value:
                 interval = "aggregated-by-club"
             else:
@@ -62,4 +67,3 @@ class Relation(BaseModel):
             )
             self.edge_id = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         return self
-

@@ -6,7 +6,15 @@ from football_kg.models.entity import Entity
 from football_kg.models.relation import Relation
 
 
-SOCIAL_RELATIONS = {"TEAMMATE_OF", "COACHED_PLAYER", "ASSISTANT_TO"}
+SOCIAL_RELATIONS = {
+    "TEAMMATE_OF",
+    "COACHED_PLAYER",
+    "ASSISTANT_TO",
+    "TACTICALLY_INFLUENCED_BY",
+    "REPRESENTED_BY",
+    "BROKERED_TRANSFER",
+    "CONFLICTED_WITH",
+}
 COACH_RELATIONS = {"ASSISTANT_TO", "TACTICALLY_INFLUENCED_BY"}
 
 
@@ -43,4 +51,3 @@ def club_movement(entities: Iterable[Entity], relations: Iterable[Relation]) -> 
         if str(edge.relation_type) in allowed:
             graph.add_edge(edge.source_id, edge.target_id, relation_type=str(edge.relation_type))
     return graph
-

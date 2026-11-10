@@ -10,8 +10,10 @@ from football_kg.preprocessing.time_normalizer import normalize_season
 YEAR_RANGE = re.compile(r"^(\d{4})(?:\s*[–—-]\s*(\d{2,4}|present))?$")
 
 
-def parse_career_tables(html: str) -> dict[str, list[dict[str, Any]]]:
-    soup = BeautifulSoup(html, "html.parser")
+def parse_career_tables(
+    html: str, soup: BeautifulSoup | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    soup = soup or BeautifulSoup(html, "html.parser")
     result: dict[str, list[dict[str, Any]]] = {"senior_career": [], "managerial_career": []}
     table = soup.select_one("table.infobox")
     if not table:
@@ -57,13 +59,15 @@ def parse_career_tables(html: str) -> dict[str, list[dict[str, Any]]]:
 
 
 def infer_entity_type(
-    html: str, career: dict[str, list[dict[str, Any]]] | None = None
+    html: str,
+    career: dict[str, list[dict[str, Any]]] | None = None,
+    soup: BeautifulSoup | None = None,
 ) -> str | None:
     """Infer only high-confidence Person/Club types from a Wikipedia infobox."""
-    career = career or parse_career_tables(html)
+    career = career or parse_career_tables(html, soup)
     if career.get("senior_career") or career.get("managerial_career"):
         return "Person"
-    soup = BeautifulSoup(html, "html.parser")
+    soup = soup or BeautifulSoup(html, "html.parser")
     table = soup.select_one("table.infobox")
     if table is None:
         return None
@@ -78,6 +82,40 @@ def infer_entity_type(
     if labels & person_cues:
         return "Person"
     return None
+
+
+def infer_person_roles(
+    html: str,
+    career: dict[str, list[dict[str, Any]]] | None = None,
+    soup: BeautifulSoup | None = None,
+) -> list[str]:
+    """Infer explicit football roles without treating every occupation as an agent."""
+    career = career or parse_career_tables(html, soup)
+    roles = set()
+    if career.get("senior_career"):
+        roles.add("player")
+    if career.get("managerial_career"):
+        roles.add("coach")
+    soup = soup or BeautifulSoup(html, "html.parser")
+    for row in soup.select("table.infobox tr"):
+        heading = row.find("th", recursive=False)
+        value = row.find("td", recursive=False)
+        if heading is None or value is None:
+            continue
+        label = clean_text(heading.get_text(" ", strip=True)).casefold()
+        text = clean_text(value.get_text(" ", strip=True)).casefold()
+        if label in {"occupation", "profession"} and any(
+            cue in text for cue in ("football agent", "sports agent", "player agent")
+        ):
+            roles.add("agent")
+    lead = soup.select_one("p")
+    if lead and re.search(
+        r"\b(?:football|sports|player) agent\b",
+        clean_text(lead.get_text(" ", strip=True)),
+        re.IGNORECASE,
+    ):
+        roles.add("agent")
+    return sorted(roles)
 
 
 def _end_year(start: str, end: str | None) -> int | None:

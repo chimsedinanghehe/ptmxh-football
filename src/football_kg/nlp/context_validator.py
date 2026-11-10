@@ -24,6 +24,11 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             return "entity_type_mismatch"
         if not any(cue in lowered for cue in ("tactic", "style", "principle")):
             return "insufficient_context"
+    elif match.relation == "REPRESENTED_BY":
+        if not source_roles.intersection({"player", "coach"}) or "agent" not in target_roles:
+            return "entity_type_mismatch"
+        if not any(cue in lowered for cue in ("agent", "represent", "representation")):
+            return "insufficient_context"
     elif match.relation == "BROKERED_TRANSFER":
         if "agent" not in source_roles or "player" not in target_roles or not arguments.context_club:
             return "entity_type_mismatch"
@@ -32,11 +37,26 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             {"player", "coach"}
         ):
             return "entity_type_mismatch"
-        if not any(cue in lowered for cue in ("football", "club", "team", "coach", "player")):
+        if not any(
+            cue in lowered
+            for cue in ("football", "club", "team", "coach", "manager", "player")
+        ):
             return "insufficient_context"
+    elif match.relation == "LEFT_CLUB_DUE_TO_CONFLICT":
+        if (
+            not source_roles.intersection({"player", "coach"})
+            or arguments.target.entity_type != "Club"
+            or arguments.context_person is None
+        ):
+            return "entity_type_mismatch"
+        departure = ("left", "leave", "depart", "resign", "sold", "transfer")
+        conflict = ("falling out", "fell out", "dispute", "conflict", "clashed")
+        if not any(cue in lowered for cue in departure) or not any(
+            cue in lowered for cue in conflict
+        ):
+            return "missing_causal_departure_cue"
     if match.relation == "LOANED_TO" and "loan" not in lowered:
         return "missing_loan_cue"
     if match.relation == "TRANSFERRED_TO" and "loan" in lowered:
         return "wrong_relation_type"
     return None
-

@@ -9,8 +9,9 @@ luật ngữ nghĩa, Infobox và suy diễn thời gian**; dự án không gọi
 Sau khi đã cài đặt môi trường, nhấp đúp file **`START_UI.bat`** ở thư mục gốc. Trình duyệt sẽ
 tự mở tại `http://127.0.0.1:8765`. Trong giao diện:
 
-- **Chạy tiếp**: bắt đầu từ bước đầu tiên chưa có output.
-- **Chạy lại toàn bộ**: tự tìm thêm seed, bỏ checkpoint crawl và chạy tuần tự toàn bộ 8 bước.
+- **Khám phá đợt tiếp**: lấy thêm đúng số trang chưa có trong checkpoint rồi dựng lại graph cộng dồn.
+- **Xử lý lại snapshot**: áp dụng parser/luật mới từ dữ liệu raw hiện có, không crawl Wikipedia.
+- **Tạo lại từ đầu**: bỏ frontier cũ và chạy tuần tự toàn bộ 8 bước.
 - **Chạy bước này**: chỉ chạy một bước được chọn.
 - **Dừng**: kết thúc tác vụ hiện tại; log và file đã tạo vẫn được giữ lại.
 - **Đồng bộ Neo4j**: thay graph `Entity` cũ bằng snapshot mới trong `data/processed`.
@@ -22,9 +23,9 @@ Giao diện cũng hiển thị log, trạng thái từng bước và cho phép m
 
 - Offline fixture pipeline: triển khai, kiểm thử độc lập Internet/Neo4j.
 - MediaWiki client: retry/backoff, User-Agent bắt buộc, cache theo revision, checkpoint/resume.
-- 8 nhóm luật source-backed + 2 luật temporal inference: triển khai.
+- 10 nhóm luật source-backed + 2 luật temporal inference: triển khai.
 - CSV/Parquet, quality gates, NetworkX analytics, annotation workflow: triển khai.
-- Neo4j schema/import idempotent: triển khai; chỉ được xác nhận runtime khi có DB thật.
+- Neo4j schema/import idempotent: đã xác nhận runtime với 945 node/933 cạnh, 0 cạnh thiếu nguồn.
 - KPI 2.000 nodes/5.000 edges/10 populated types và precision ≥90%: **mục tiêu**, chưa phải kết quả.
 
 Xem [PROGRESS.md](docs/PROGRESS.md) để biết phần đã chạy và blocker thực tế.
@@ -75,6 +76,9 @@ python -m football_kg.cli crawl wikipedia --limit 3 --resume
 # Mở rộng tự động: season -> Club -> manager/head coach + current-squad Player
 python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
 
+# Lấy 20 trang CHƯA CÓ tiếp theo; checkpoint hiện tại được giữ và graph sẽ cộng dồn
+python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover
+
 # Chuẩn hóa HTML/sections/anchors/Infobox
 python -m football_kg.cli preprocess --input data/raw/wikipedia
 
@@ -117,7 +121,7 @@ python -m football_kg.cli neo4j import --batch-size 500
 python -m football_kg.cli analyze stats
 ```
 
-Importer chỉ dispatch 10 relationship type trong whitelist, dùng parameterized Cypher và
+Importer chỉ dispatch 12 relationship type trong whitelist, dùng parameterized Cypher và
 `MERGE` theo `entity_id`/`edge_id`. Chạy lại không tạo bản sao. GDS không phải dependency;
 analytics cơ bản dùng NetworkX khi GDS vắng mặt.
 
@@ -134,6 +138,6 @@ Wilson 95%; recall được để trống đến khi có corpus gán nhãn đầ
 ## Bảo đảm dữ liệu
 
 Mỗi production edge phải có endpoint tồn tại, ID deterministic, nguồn/evidence hoặc
-`derived_from`, không self-loop và đúng role endpoint. `TACTICALLY_INFLUENCED_BY`,
-`BROKERED_TRANSFER`, `CONFLICTED_WITH` mặc định là candidate cần người duyệt. Quan hệ bị
-phủ định, giả định hoặc tin đồn được lưu rejected cùng lý do, không xuất vào graph.
+`derived_from`, không self-loop và đúng role endpoint. Luật mạnh cho quan hệ chiến thuật,
+đại diện và mâu thuẫn được tự chấp nhận khi đủ role/ngữ cảnh; quan hệ phủ định, giả định,
+tin đồn hoặc thiếu đối số được lưu candidate/rejected cùng lý do và không xuất vào graph.

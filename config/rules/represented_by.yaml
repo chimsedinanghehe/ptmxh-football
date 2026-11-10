@@ -1,0 +1,9 @@
+relation: REPRESENTED_BY
+version: 1
+argument_types: {subject: Person, object: Person}
+patterns:
+  - {id: represented_by_agent_v1, mode: token_matcher, trigger_lemmas: [represent], phrases: [represented by agent, is represented by, was represented by]}
+  - {id: agent_subject_represents_v1, mode: token_matcher, trigger_lemmas: [represent], phrases: [represents, represented]}
+  - {id: changed_representation_to_v1, mode: token_matcher, trigger_lemmas: [change], phrases: [changed his representation to, changed her representation to]}
+validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true, require_agent_role: true}
+review: optional

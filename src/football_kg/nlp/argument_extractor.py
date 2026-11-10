@@ -9,6 +9,7 @@ class Arguments:
     source: LinkedSpan
     target: LinkedSpan
     context_club: LinkedSpan | None = None
+    context_person: LinkedSpan | None = None
 
 
 def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments | None:
@@ -16,16 +17,39 @@ def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments
     after = [entity for entity in entities if entity.start >= match.end]
     people_before = [entity for entity in before if entity.entity_type == "Person"]
     people_after = [entity for entity in after if entity.entity_type == "Person"]
+    clubs_before = [entity for entity in before if entity.entity_type == "Club"]
     clubs_after = [entity for entity in after if entity.entity_type == "Club"]
 
     if match.relation in {"PLAYED_FOR", "MANAGED_CLUB", "LOANED_TO", "TRANSFERRED_TO"}:
         if people_before and clubs_after:
             return Arguments(people_before[-1], clubs_after[0])
     elif match.relation == "BROKERED_TRANSFER":
-        agents = [entity for entity in people_before if "agent" in entity.roles]
-        players = [entity for entity in people_after if "player" in entity.roles]
-        if agents and players and clubs_after:
-            return Arguments(agents[-1], players[0], clubs_after[-1])
+        agents_before = [entity for entity in people_before if "agent" in entity.roles]
+        agents_after = [entity for entity in people_after if "agent" in entity.roles]
+        players_before = [entity for entity in people_before if "player" in entity.roles]
+        players_after = [entity for entity in people_after if "player" in entity.roles]
+        clubs = [*clubs_before, *clubs_after]
+        if "by_agent" in match.rule_id and agents_after and players_before and clubs:
+            return Arguments(agents_after[0], players_before[-1], clubs[-1])
+        if agents_before and players_after and clubs:
+            return Arguments(agents_before[-1], players_after[0], clubs[-1])
+    elif match.relation == "REPRESENTED_BY":
+        agents_before = [entity for entity in people_before if "agent" in entity.roles]
+        agents_after = [entity for entity in people_after if "agent" in entity.roles]
+        clients_before = [
+            entity
+            for entity in people_before
+            if set(entity.roles).intersection({"player", "coach"})
+        ]
+        clients_after = [
+            entity
+            for entity in people_after
+            if set(entity.roles).intersection({"player", "coach"})
+        ]
+        if "agent_subject" in match.rule_id and agents_before and clients_after:
+            return Arguments(clients_after[0], agents_before[-1])
+        if clients_before and agents_after:
+            return Arguments(clients_before[-1], agents_after[0])
     elif match.relation == "ASSISTANT_TO" and "passive" in match.rule_id:
         if people_before and people_after:
             return Arguments(people_after[0], people_before[-1])
@@ -36,5 +60,18 @@ def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments
     }:
         if people_before and people_after:
             return Arguments(people_before[-1], people_after[0])
+    elif match.relation == "LEFT_CLUB_DUE_TO_CONFLICT":
+        sources = [
+            entity
+            for entity in people_before
+            if set(entity.roles).intersection({"player", "coach"})
+        ]
+        counterparts = [
+            entity
+            for entity in people_after
+            if set(entity.roles).intersection({"player", "coach"})
+        ]
+        clubs = clubs_after or clubs_before
+        if sources and counterparts and clubs:
+            return Arguments(sources[-1], clubs[0], context_person=counterparts[0])
     return None
-

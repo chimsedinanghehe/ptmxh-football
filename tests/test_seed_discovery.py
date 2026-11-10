@@ -1,4 +1,5 @@
 from football_kg.ingestion.seed_discovery import (
+    discover_agents_from_pages,
     discover_club_candidates,
     discover_club_people_candidates,
     discover_mixed_titles,
@@ -85,6 +86,7 @@ def test_mixed_discovery_reserves_capacity_for_people(tmp_path) -> None:
     <h2>Stadiums and locations</h2>
     <table><tr><th>Team</th></tr>
       <tr><td><a href="/wiki/New_Club" title="New Club">New Club</a></td></tr>
+      <tr><td><a href="/wiki/Second_Club" title="Second Club">Second Club</a></td></tr>
     </table>
     """
 
@@ -104,6 +106,7 @@ def test_mixed_discovery_reserves_capacity_for_people(tmp_path) -> None:
                 "Example season": {"url": "season", "html": season_html},
                 "Existing Club": {"url": "existing", "html": club_html("Existing")},
                 "New Club": {"url": "new", "html": club_html("New")},
+                "Second Club": {"url": "second", "html": club_html("Second")},
             }
             return pages[title]
 
@@ -125,4 +128,31 @@ def test_mixed_discovery_reserves_capacity_for_people(tmp_path) -> None:
         "Existing Player",
         "New Player",
     ]
-    assert counts == {"clubs": 1, "players": 2, "coaches": 2}
+    assert counts == {"clubs": 1, "players": 2, "coaches": 2, "agents": 0}
+
+    next_titles, next_counts = discover_mixed_titles(
+        FakeClient(),  # type: ignore[arg-type]
+        seeds,
+        ["Existing Club"],
+        limit=2,
+        exclude_titles=set(titles),
+    )
+
+    assert next_titles == ["Second Club", "Second Coach"]
+    assert next_counts == {"clubs": 1, "players": 0, "coaches": 1, "agents": 0}
+
+
+def test_discover_agents_from_explicit_biography_link() -> None:
+    class FakeClient:
+        def fetch_page(self, title: str) -> dict[str, object]:
+            return {
+                "url": f"https://en.wikipedia.org/wiki/{title}",
+                "html": '<p>Player Alpha is represented by agent <a title="Agent Z">Agent Z</a>.</p>',
+            }
+
+    candidates = discover_agents_from_pages(
+        FakeClient(),  # type: ignore[arg-type]
+        ["Player Alpha"],
+    )
+
+    assert [(row["title"], row["role"]) for row in candidates] == [("Agent Z", "agent")]

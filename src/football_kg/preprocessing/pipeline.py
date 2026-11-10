@@ -1,8 +1,18 @@
 import json
 from pathlib import Path
 
+from bs4 import BeautifulSoup
+
 from football_kg.ingestion.seed_discovery import discover_club_people_candidates
-from football_kg.preprocessing.infobox_parser import infer_entity_type, parse_career_tables
+from football_kg.preprocessing.agent_parser import (
+    parse_agent_mentions,
+    parse_relation_person_mentions,
+)
+from football_kg.preprocessing.infobox_parser import (
+    infer_entity_type,
+    infer_person_roles,
+    parse_career_tables,
+)
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
 
 
@@ -27,8 +37,18 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
             continue
         page = json.loads(path.read_text(encoding="utf-8"))
         html = page.get("html", "")
-        career = parse_career_tables(html)
-        entity_type_hint = infer_entity_type(html, career)
+        soup = BeautifulSoup(html, "html.parser")
+        career = parse_career_tables(html, soup)
+        entity_type_hint = infer_entity_type(html, career, soup)
+        anchors = extract_anchors(html, soup)
+        agent_mentions = parse_agent_mentions(html, soup)
+        relation_people = parse_relation_person_mentions(html, soup)
+        club_people = (
+            discover_club_people_candidates(page, soup)
+            if entity_type_hint == "Club"
+            else []
+        )
+        sections = parse_sections(html, soup)
         pages.append(
             {
                 "title": page.get("title"),
@@ -40,12 +60,13 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
                 "source_type": page.get("source_type", "wikipedia"),
                 "source_license": page.get("source_license"),
                 "entity_type_hint": entity_type_hint,
-                "sections": [section.__dict__ for section in parse_sections(html)],
-                "anchors": extract_anchors(html),
+                "person_roles": infer_person_roles(html, career, soup),
+                "sections": [section.__dict__ for section in sections],
+                "anchors": anchors,
                 "career": career,
-                "club_people": (
-                    discover_club_people_candidates(page) if entity_type_hint == "Club" else []
-                ),
+                "club_people": club_people,
+                "agent_mentions": agent_mentions,
+                "relation_people": relation_people,
             }
         )
     with output_path.open("w", encoding="utf-8") as handle:

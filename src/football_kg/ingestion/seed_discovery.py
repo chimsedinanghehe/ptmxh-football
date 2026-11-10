@@ -6,6 +6,10 @@ from bs4 import BeautifulSoup
 
 from football_kg.config import load_yaml
 from football_kg.ingestion.mediawiki_client import MediaWikiClient
+from football_kg.preprocessing.agent_parser import (
+    parse_agent_mentions,
+    parse_relation_person_mentions,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -86,22 +90,28 @@ def discover_from_seasons(
     seed_path: str | Path = "config/seeds.yaml",
     limit: int | None = None,
     target_candidates: int | None = None,
+    exclude_titles: set[str] | None = None,
 ) -> list[dict[str, str]]:
     titles = configured_titles(seed_path, "seasons")
     if limit:
         titles = titles[:limit]
+    excluded = {title.casefold() for title in (exclude_titles or set())}
     result: dict[str, dict[str, str]] = {}
     for title in titles:
         for candidate in discover_club_candidates(client.fetch_page(title)):
+            if candidate["title"].casefold() in excluded:
+                continue
             result[candidate["title"]] = candidate
         if target_candidates and len(result) >= target_candidates:
             break
     return sorted(result.values(), key=lambda item: item["title"])
 
 
-def discover_club_people_candidates(page: dict[str, object]) -> list[dict[str, str]]:
+def discover_club_people_candidates(
+    page: dict[str, object], soup: BeautifulSoup | None = None
+) -> list[dict[str, str]]:
     """Find the current manager/head coach and current-squad players on a club page."""
-    soup = BeautifulSoup(str(page.get("html", "")), "html.parser")
+    soup = soup or BeautifulSoup(str(page.get("html", "")), "html.parser")
     candidates: dict[str, dict[str, str]] = {}
 
     def add(anchor: object, role: str) -> None:
@@ -162,6 +172,7 @@ def discover_people_from_clubs(
     client: MediaWikiClient,
     club_titles: list[str],
     target_candidates: int | None = None,
+    exclude_titles: set[str] | None = None,
 ) -> list[dict[str, str]]:
     """Discover people round-robin across clubs so one squad cannot consume the limit."""
     per_club: list[list[dict[str, str]]] = []
@@ -175,7 +186,7 @@ def discover_people_from_clubs(
             per_club.append(candidates)
 
     result: list[dict[str, str]] = []
-    seen: set[str] = set()
+    seen = {title.casefold() for title in (exclude_titles or set())}
     index = 0
     while per_club:
         next_round: list[list[dict[str, str]]] = []
@@ -195,47 +206,179 @@ def discover_people_from_clubs(
     return result
 
 
+def discover_agents_from_pages(
+    client: MediaWikiClient,
+    source_titles: list[str],
+    target_candidates: int | None = None,
+    exclude_titles: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Discover explicitly linked agents from already crawled biography pages."""
+    agents, _ = discover_targeted_people_from_pages(
+        client,
+        source_titles,
+        agent_target=target_candidates,
+        relation_target=0,
+        exclude_titles=exclude_titles,
+    )
+    return agents
+
+
+def discover_targeted_people_from_pages(
+    client: MediaWikiClient,
+    source_titles: list[str],
+    agent_target: int | None = None,
+    relation_target: int | None = None,
+    exclude_titles: set[str] | None = None,
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Discover agents and relation targets with one cached HTML parse per source."""
+    seen = {title.casefold() for title in (exclude_titles or set())}
+    agents: list[dict[str, str]] = []
+    related: list[dict[str, str]] = []
+    for source_title in source_titles:
+        try:
+            page = client.fetch_page(source_title)
+            html = str(page.get("html", ""))
+            soup = BeautifulSoup(html, "html.parser")
+            agent_mentions = parse_agent_mentions(html, soup) if agent_target != 0 else []
+            relation_mentions = (
+                parse_relation_person_mentions(html, soup) if relation_target != 0 else []
+            )
+        except Exception as exc:  # a stale/missing cache entry must not stop the frontier
+            LOGGER.debug("Could not discover targeted people from %s: %s", source_title, exc)
+            continue
+        for mention in agent_mentions:
+            title = mention["title"].strip()
+            key = title.casefold()
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            agents.append(
+                {
+                    "title": title,
+                    "url": mention["url"],
+                    "discovered_from": source_title,
+                    "entity_type": "Person",
+                    "role": "agent",
+                    "status": "candidate",
+                }
+            )
+            if agent_target and len(agents) >= agent_target:
+                break
+        for mention in relation_mentions:
+            title = mention["title"].strip()
+            key = title.casefold()
+            if not title or key in seen:
+                continue
+            seen.add(key)
+            related.append(
+                {
+                    "title": title,
+                    "url": mention["url"],
+                    "discovered_from": source_title,
+                    "entity_type": "Person",
+                    "role": mention["role"],
+                    "status": "candidate",
+                }
+            )
+            if relation_target and len(related) >= relation_target:
+                break
+        agents_done = agent_target is not None and len(agents) >= agent_target
+        related_done = relation_target is not None and len(related) >= relation_target
+        if agents_done and related_done:
+            break
+    return agents, related
+
+
 def discover_mixed_titles(
     client: MediaWikiClient,
     seed_path: str | Path,
     configured: list[str],
     limit: int,
+    exclude_titles: set[str] | None = None,
 ) -> tuple[list[str], dict[str, int]]:
-    """Build a crawl set containing clubs plus their current players and coaches."""
-    base = merge_discovered_titles(configured, [], limit)
+    """Build the next crawl batch, excluding titles already present in the frontier."""
+    excluded = {title.casefold() for title in (exclude_titles or set())}
+    base = merge_discovered_titles(
+        [title for title in configured if title.casefold() not in excluded],
+        [],
+        limit,
+    )
     if len(base) >= limit:
-        return base, {"clubs": 0, "players": 0, "coaches": 0}
+        return base, {"clubs": 0, "players": 0, "coaches": 0, "agents": 0}
 
     remaining = limit - len(base)
-    # Roughly 20% new club pages leaves most crawl capacity for people pages. Existing
-    # configured clubs are also used as discovery sources.
-    club_budget = min(remaining, max(1, limit // 5))
-    club_candidates = discover_from_seasons(
-        client,
-        seed_path,
-        target_candidates=max(club_budget, remaining),
+    # Agent pages are rare and directly support the assignment's commercial relation.
+    # Scan completed cached biographies first, reserving at most 10% of each batch.
+    special_budget = min(remaining, max(2, limit // 5))
+    agent_budget = min(special_budget, max(1, limit // 10))
+    relation_budget = max(0, special_budget - agent_budget)
+    agent_sources = sorted(
+        {*configured, *(exclude_titles or set())},
+        key=str.casefold,
     )
-    selected_clubs = club_candidates[:club_budget]
-    with_clubs = merge_discovered_titles(base, selected_clubs, limit)
+    agents, related_people = discover_targeted_people_from_pages(
+        client,
+        agent_sources,
+        agent_target=agent_budget,
+        relation_target=relation_budget,
+        exclude_titles={*excluded, *base},
+    )
+    with_special = merge_discovered_titles(base, [*agents, *related_people], limit)
+    remaining = limit - len(with_special)
+    # Roughly 20% new club pages leaves most crawl capacity for people pages. Previously
+    # crawled clubs remain discovery sources, but cannot consume a new batch slot.
+    club_budget = min(remaining, max(1, limit // 5))
+    all_clubs = discover_from_seasons(client, seed_path)
+    selected_keys = {title.casefold() for title in with_special}
+    unseen_clubs = [
+        row
+        for row in all_clubs
+        if row["title"].casefold() not in excluded | selected_keys
+    ]
+    selected_clubs = unseen_clubs[:club_budget]
+    with_clubs = merge_discovered_titles(with_special, selected_clubs, limit)
 
     discovery_sources = merge_discovered_titles(
-        base,
-        selected_clubs,
+        configured,
+        [
+            *[
+                row
+                for row in all_clubs
+                if row["title"].casefold() in excluded
+            ],
+            *selected_clubs,
+        ],
     )
     people_needed = max(0, limit - len(with_clubs))
-    people = discover_people_from_clubs(client, discovery_sources, people_needed)
+    people = discover_people_from_clubs(
+        client,
+        discovery_sources,
+        people_needed,
+        exclude_titles={*excluded, *with_clubs},
+    )
 
     # Remaining clubs are a fallback when a club has no parseable manager/squad links.
-    all_candidates = [*selected_clubs, *people, *club_candidates[club_budget:]]
+    all_candidates = [
+        *agents,
+        *related_people,
+        *selected_clubs,
+        *people,
+        *unseen_clubs[club_budget:],
+    ]
     titles = merge_discovered_titles(base, all_candidates, limit)
-    selected = {title.casefold() for title in titles[len(base) :]}
+    selected = {title.casefold() for title in titles}
     counts = {
-        "clubs": sum(row["title"].casefold() in selected for row in club_candidates),
+        "clubs": sum(row["title"].casefold() in selected for row in all_clubs),
         "players": sum(
             row["title"].casefold() in selected and row.get("role") == "player" for row in people
         ),
         "coaches": sum(
             row["title"].casefold() in selected and row.get("role") == "coach" for row in people
+        )
+        + sum(
+            row["title"].casefold() in selected and row.get("role") == "coach"
+            for row in related_people
         ),
+        "agents": sum(row["title"].casefold() in selected for row in agents),
     }
     return titles, counts

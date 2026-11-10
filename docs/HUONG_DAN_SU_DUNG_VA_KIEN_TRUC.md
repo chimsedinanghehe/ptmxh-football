@@ -15,7 +15,7 @@ knowledge graph gồm hai loại nút logic:
 - `Person`: cầu thủ, huấn luyện viên hoặc người đại diện. Một người có thể có nhiều vai trò.
 - `Club`: câu lạc bộ hoặc đội bóng, có thể phân biệt cấp đội bằng `team_level`.
 
-Mười quan hệ được hỗ trợ:
+Mười hai quan hệ được hỗ trợ:
 
 | Quan hệ | Ý nghĩa | Cách tạo |
 |---|---|---|
@@ -26,12 +26,15 @@ Mười quan hệ được hỗ trợ:
 | `TEAMMATE_OF` | Hai cầu thủ cùng đội một trong cùng mùa | Suy diễn từ roster đã xác nhận |
 | `COACHED_PLAYER` | HLV quản lý CLB khi cầu thủ thuộc đội một | Giao thời gian spell–roster |
 | `ASSISTANT_TO` | Một HLV làm trợ lý cho HLV khác | Matcher và kiểm tra chiều câu |
-| `TACTICALLY_INFLUENCED_BY` | HLV chịu ảnh hưởng chiến thuật từ HLV khác | Luật văn bản + duyệt thủ công |
-| `BROKERED_TRANSFER` | Người đại diện môi giới thương vụ của cầu thủ | Luật văn bản + duyệt thủ công |
-| `CONFLICTED_WITH` | Hai người có mâu thuẫn nghề nghiệp được mô tả rõ | Luật văn bản + duyệt thủ công |
+| `TACTICALLY_INFLUENCED_BY` | HLV chịu ảnh hưởng chiến thuật từ HLV khác | Luật mạnh + role/context gate |
+| `REPRESENTED_BY` | Cầu thủ/HLV được một Agent đại diện | Anchor/luật đại diện rõ ràng |
+| `BROKERED_TRANSFER` | Người đại diện môi giới thương vụ của cầu thủ | Luật mạnh, bắt buộc có CLB đích |
+| `CONFLICTED_WITH` | Hai người có mâu thuẫn nghề nghiệp được mô tả rõ | Luật mạnh + ngữ cảnh bóng đá |
+| `LEFT_CLUB_DUE_TO_CONFLICT` | Một người rời CLB do mâu thuẫn với người khác | Luật nhân quả + career/context |
 
-Ba quan hệ cuối có ngữ nghĩa nhạy cảm nên mặc định chỉ là `candidate`; chúng không được xuất
-vào production graph cho đến khi có người kiểm tra nguồn.
+Các mẫu đủ endpoint, role, ngữ cảnh và không có phủ định/giả định/tin đồn được tự động
+`accepted`. Mẫu thiếu điều kiện vẫn là `candidate` hoặc `rejected`; đây không phải tuyên bố
+precision ≥90% khi chưa có tập gán nhãn độc lập.
 
 ## 2. Luồng xử lý tổng thể
 
@@ -138,7 +141,7 @@ Các file quan trọng được sinh ra:
 | `outputs/demo/evidence.csv` | Câu chứng cứ và provenance |
 | `outputs/demo/candidates.csv` | Bao gồm accepted, rejected và needs-review |
 | `outputs/demo/metrics/graph_summary.json` | Integrity và thống kê demo |
-| `outputs/demo/metrics/relation_summary.csv` | Phân bố đủ 10 kiểu quan hệ |
+| `outputs/demo/metrics/relation_summary.csv` | Phân bố theo toàn bộ 12 kiểu quan hệ cấu hình |
 
 Không sao chép các số liệu này vào phần kết quả nghiên cứu. Các file đều được đánh dấu là
 fixture và chỉ chứng minh pipeline hoạt động.
@@ -166,13 +169,26 @@ Smoke test ba trang được cấu hình:
 python -m football_kg.cli crawl wikipedia --limit 3 --resume
 ```
 
-Để mở rộng graph tự động, dùng `--auto-discover`. Pipeline dành khoảng 20% dung lượng cho
-Club lấy từ trang season, rồi dùng infobox và bảng đội hình hiện tại của các Club đó để tìm
-`Coach`/`Player`. Ví dụ tạo snapshot 20 trang mới:
+Để mở rộng graph tự động, dùng `--auto-discover`. Frontier ưu tiên một phần nhỏ cho Agent và
+HLV/cầu thủ được nhắc trực tiếp trong câu quan hệ, khoảng 20% cho Club từ trang season, rồi
+dùng infobox và đội hình hiện tại để tìm thêm `Coach`/`Player`. Ví dụ tạo snapshot 20 trang mới:
 
 ```powershell
 python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
 ```
+
+Sau lần đầu, giữ nguyên `--limit 20` và dùng `--resume` để lấy **20 trang mới tiếp theo**.
+Thuật toán loại mọi title đã có trong `checkpoint.json`, tiếp tục frontier
+Club/Player/Coach/Agent/người liên quan và
+giữ toàn bộ file của các đợt trước trong snapshot cộng dồn.
+
+Trong giao diện:
+
+- **Khám phá đợt tiếp**: crawl thêm batch mới rồi chạy toàn bộ phần sau trên snapshot cộng dồn.
+- **Xử lý lại snapshot**: chạy từ preprocess đến analyze, không tải lại trang; dùng khi vừa sửa
+  parser hoặc rule. Với snapshot 360 trang trên máy hiện tại, preprocess khoảng 52 giây và
+  text extraction khoảng 129 giây.
+- **Tạo lại từ đầu**: chỉ dùng khi thật sự muốn dựng lại frontier.
 
 Các tùy chọn chính:
 
@@ -368,7 +384,7 @@ python -m football_kg.cli neo4j import --batch-size 500
 Importer:
 
 - dùng parameterized Cypher;
-- chỉ chấp nhận 10 relation type trong whitelist;
+- chỉ chấp nhận 12 relation type trong whitelist;
 - `MERGE` nodes bằng `entity_id` và edges bằng `edge_id`;
 - gán thêm labels `Person`, `Club`, `Player`, `Coach`, `Agent`;
 - in integrity counts sau import.
@@ -501,7 +517,7 @@ sâu hơn vào pipeline.
 | `mediawiki_client.py` | MediaWiki Action API, User-Agent bắt buộc, serial delay, retry/backoff, maxlag |
 | `cache.py` | Cache JSON atomic theo key; tránh tải lại revision |
 | `crawler.py` | Crawl danh sách title, checkpoint từng trang, tiếp tục khi một trang lỗi |
-| `seed_discovery.py` | Đọc seed mùa giải và tìm club link candidates trong vùng Teams/Clubs |
+| `seed_discovery.py` | Frontier Club/Player/Coach, Agent và người liên quan trong câu quan hệ; loại title đã crawl |
 | `news_source.py` | Chỉ tải URL trong allowlist; từ chối URL không HTTPS/cross-domain redirect |
 | `wikidata_client.py` | Tra metadata QID để hỗ trợ định danh; không thay thế evidence chính |
 
@@ -515,6 +531,7 @@ năng chạy lại.
 | `pipeline.py` | Điều phối đọc raw JSON và ghi `pages.jsonl` |
 | `wiki_parser.py` | Tách sections/paragraphs và anchors; bỏ navigation/citation marker |
 | `infobox_parser.py` | Đọc Senior/Managerial career, loan mark và khoảng năm |
+| `agent_parser.py` | Nhận diện Agent và Person đích trong câu trợ lý/chiến thuật/mâu thuẫn |
 | `roster_parser.py` | Tạo roster candidates từ squad tables; chưa tự xác nhận chúng |
 | `text_cleaner.py` | Chuẩn Unicode, khoảng trắng và citation marker mà không làm mất negation |
 | `time_normalizer.py` | Chuẩn mùa giải, half-open intervals và phép kiểm tra overlap |
@@ -600,7 +617,7 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 | `targeted_articles.yaml` | Allowlist tin tức được chọn thủ công |
 | `entity_aliases.yaml` | Alias đặc biệt đã curate; không merge chỉ vì cùng tên |
 | `stop_patterns.yaml` | Từ phủ định, modal, hypothetical và rumour |
-| `rules/*.yaml` | 8 relation rule groups, pattern IDs, validation và review policy |
+| `rules/*.yaml` | 10 relation rule groups, pattern IDs, validation và publication policy |
 
 ### 10.2 `tests/`
 
@@ -609,7 +626,7 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 | `fixtures/offline_demo.json` | Dữ liệu hư cấu duy nhất cho demo/test |
 | `test_wiki_parser.py` | Infobox, Unicode, loan và sections |
 | `test_entity_linker.py` | Longest alias và tên trùng |
-| `test_rule_matcher.py` | 8 nhóm rule, chiều active/passive và review policy |
+| `test_rule_matcher.py` | Hướng quan hệ, chủ ngữ tiểu sử, career context và publication policy |
 | `test_negation.py` | Negation, hypothetical và speculative news |
 | `test_temporal_inference.py` | Cùng/khác mùa và manager overlap |
 | `test_deduplication.py` | Gộp evidence và idempotency |
@@ -633,7 +650,7 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 | `PROGRESS.md` | Trạng thái đã kiểm chứng, blocker và verification log |
 | `DATA_SOURCES.md` | Chính sách nguồn, crawl và bản quyền |
 | `DATA_DICTIONARY.md` | Ý nghĩa field của nodes/edges/evidence |
-| `RELATION_ONTOLOGY.md` | Định nghĩa và điều kiện 10 relation types |
+| `RELATION_ONTOLOGY.md` | Định nghĩa và điều kiện 12 relation types |
 | `NLP_RULES.md` | Nguyên tắc thiết kế rules và semantic filters |
 | `EVALUATION.md` | Sampling, annotation và precision protocol |
 | `GRAPH_ALGORITHMS.md` | Projection và thuật toán mạng |
@@ -670,7 +687,7 @@ Cần cập nhật đồng bộ:
 - positive/negative/integrity tests;
 - metrics/reporting.
 
-Không thay nghĩa một trong 10 type hiện có chỉ để tăng số populated types.
+Không thay nghĩa một trong 12 type hiện có chỉ để tăng số populated types.
 
 ## 12. Xử lý lỗi thường gặp
 
@@ -722,8 +739,9 @@ khi Neo4j tắt.
 
 ### Relation hiếm không xuất hiện trong `edges`
 
-Kiểm tra `candidates.parquet`. Nếu status là `candidate`, đây là hành vi đúng: relation cần
-manual review chứ không phải lỗi mất dữ liệu.
+Kiểm tra `candidates.parquet`. Nếu status là `candidate`/`rejected`, xem `rejection_reason`:
+thường là endpoint chưa được crawl, thiếu role/context hoặc câu bị phủ định/giả định. Bấm
+**Khám phá đợt tiếp** để resolve seed mới; không hạ quality gate chỉ để tăng số cạnh.
 
 ## 13. Checklist trước khi nộp hoặc bàn giao
 

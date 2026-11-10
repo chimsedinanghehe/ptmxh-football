@@ -20,8 +20,10 @@ class RelationType(StrEnum):
     COACHED_PLAYER = "COACHED_PLAYER"
     ASSISTANT_TO = "ASSISTANT_TO"
     TACTICALLY_INFLUENCED_BY = "TACTICALLY_INFLUENCED_BY"
+    REPRESENTED_BY = "REPRESENTED_BY"
     BROKERED_TRANSFER = "BROKERED_TRANSFER"
     CONFLICTED_WITH = "CONFLICTED_WITH"
+    LEFT_CLUB_DUE_TO_CONFLICT = "LEFT_CLUB_DUE_TO_CONFLICT"
 
 
 class VerificationStatus(StrEnum):
@@ -55,7 +57,8 @@ RELATION_ENDPOINT_TYPES: dict[RelationType, tuple[set[str], set[str]]] = {
     RelationType.COACHED_PLAYER: ({"coach"}, {"player"}),
     RelationType.ASSISTANT_TO: ({"coach"}, {"coach"}),
     RelationType.TACTICALLY_INFLUENCED_BY: ({"coach"}, {"coach"}),
+    RelationType.REPRESENTED_BY: ({"player", "coach"}, {"agent"}),
     RelationType.BROKERED_TRANSFER: ({"agent"}, {"player"}),
     RelationType.CONFLICTED_WITH: ({"player", "coach"}, {"player", "coach"}),
+    RelationType.LEFT_CLUB_DUE_TO_CONFLICT: ({"player", "coach"}, {"club"}),
 }
-

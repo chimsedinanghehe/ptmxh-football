@@ -1,40 +1,64 @@
 # Tiến độ và bằng chứng chạy
 
-Ngày cập nhật: 2026-11-09 (Asia/Saigon).
+Ngày cập nhật: **2026-11-11** (Asia/Saigon).
 
 | Milestone | Trạng thái | Bằng chứng / giới hạn |
 |---|---|---|
-| M0 — scaffold, schema, ontology | Implemented + verified | `pyproject.toml`, `config/`, Pydantic models, docs; config validation forbids `use_llm=true` |
-| M1 — MediaWiki + parse | Implemented + live verified | Crawl 3 trang Wikipedia thành công, lưu page/revision ID; lần chạy lại đạt 3/3 cache hits |
-| M2 — NLP rule extraction | Implemented + verified | 8 YAML rule groups, positive/negative fixtures, manual-review gate; spaCy model 3.8.0 installed locally |
-| M3 — temporal + Neo4j | Offline verified, DB check pending | inference/export/integrity có tests; Docker daemon chưa chạy nên chưa xác nhận import runtime |
-| M4 — scale + manual QA | Not completed | Chưa crawl diện rộng; không có tuyên bố KPI/precision |
-| M5 — report ≥10 pages | Outline only | Cần tên thành viên, số liệu production và nội dung báo cáo thật |
+| M0 — scaffold, schema, ontology | Hoàn thành | Pydantic models, 12 relation types, endpoint gates, cấu hình cấm `use_llm=true` |
+| M1 — MediaWiki + parse | Hoàn thành | Snapshot cộng dồn 360 trang; cache revision, checkpoint/resume và frontier không lặp title |
+| M2 — NLP rule extraction | Hoàn thành về chức năng | 10 nhóm luật YAML, tự phát hiện Agent/HLV liên quan, role/context/negation gates |
+| M3 — temporal + Neo4j | Hoàn thành về hạ tầng | Neo4j đã import 945 node/933 cạnh, `missing_source=0`; temporal inference hiện 0 vì chưa có roster/spell confirmed |
+| M4 — scale + đánh giá | Đang thực hiện | 945/2.000 node, 933/5.000 cạnh, 9/10 loại mục tiêu đã có dữ liệu; chưa có precision study thủ công |
+| M5 — báo cáo ≥10 trang | Chưa hoàn thành | Đã có hướng dẫn/kiến trúc và outline; còn thiếu báo cáo cuối, tên thành viên và kết quả đánh giá |
 
-Các số trong `outputs/demo` chỉ thuộc fixture hư cấu và không phải kết quả nghiên cứu.
-`outputs/metrics` chỉ được cập nhật từ lần chạy thật tương ứng. Không có LLM dependency/API
-trong extraction pipeline.
+## Snapshot production hiện tại
+
+- 360 trang Wikipedia trong checkpoint.
+- 945 node: 341 `Person`, 604 `Club`.
+- 933 cạnh accepted, 9 loại đã có dữ liệu:
+  - `PLAYED_FOR`: 558
+  - `LOANED_TO`: 181
+  - `TRANSFERRED_TO`: 94
+  - `MANAGED_CLUB`: 86
+  - `ASSISTANT_TO`: 9
+  - `TACTICALLY_INFLUENCED_BY`: 2
+  - `REPRESENTED_BY`: 1
+  - `CONFLICTED_WITH`: 1
+  - `LEFT_CLUB_DUE_TO_CONFLICT`: 1
+- `BROKERED_TRANSFER`, `TEAMMATE_OF`, `COACHED_PLAYER` chưa có cạnh accepted trong snapshot.
+- Social projection: 341 node, 13 cạnh, 328 thành phần liên thông, 320 node cô lập.
+- Neo4j: 945 node, 933 cạnh, 543 node cô lập, 0 cạnh thiếu nguồn.
+
+## Thay đổi mới đã kiểm chứng
+
+- Frontier tự lấy Agent được nêu trực tiếp và các HLV/cầu thủ nằm trong câu trợ lý, chiến thuật,
+  mâu thuẫn; người dùng không cần tự thêm seed cho các trường hợp này.
+- Thêm `REPRESENTED_BY` và `LEFT_CLUB_DUE_TO_CONFLICT`, cùng `context_person_id` cho người liên
+  quan trong sự kiện rời CLB.
+- Trang tiểu sử được dùng để khôi phục chủ ngữ viết bằng đại từ/họ; career row giúp xác định
+  CLB rời đi và giữ CLB đến ở context.
+- Giao diện có nút **Xử lý lại snapshot**: chạy từ preprocess đến analyze, không crawl lại.
+- Tiền xử lý 360 trang giảm từ khoảng 258 giây xuống 52 giây; text extraction giảm từ khoảng
+  279 giây xuống 129 giây trên máy hiện tại nhờ tái sử dụng parse HTML/spaCy.
 
 ## Verification log
 
 - `python -m ruff check src tests`: passed.
-- `python -m pytest -q`: **30 passed**.
+- `python -m pytest -q`: **68 passed**.
 - `python -m compileall -q src`: passed.
-- `bash scripts/run_fixture_demo.sh`: passed under Windows/WSL interoperability.
-- Fixture demo run twice: `outputs/demo/edges.csv` SHA-256 remained
-  `619DAFA65707BADD533DE6D03C72A9834210B4D25F0E4292A449DB64D7BB999B`.
-- Demo integrity: 8 nodes, 8 accepted edges, 7 populated types, 0 integrity errors.
-  The 3 rare semantic types are implemented and emitted as review candidates, deliberately
-  excluded from accepted edges until a human review exists.
-- Source/dependency scan found no OpenAI/Gemini/Claude/Ollama/vLLM import or dependency.
-- Live smoke crawl 2026-11-09: Pep Guardiola (`page_id=2396553`,
-  `revision_id=1383839613`), Kevin De Bruyne (`page_id=19570009`,
-  `revision_id=1384494052`) và Manchester City F.C. (`page_id=165813`,
-  `revision_id=1383213267`); 3 thành công, 0 thất bại. Lần chạy lại đọc cache 3/3.
+- `python -m football_kg.cli validate`: 933 accepted/reviewed edges, report hợp lệ.
+- `python -m football_kg.cli neo4j import --batch-size 500 --replace`: 945 node, 933 cạnh,
+  `missing_source=0`.
+- Không có OpenAI/Gemini/Claude/Ollama/vLLM dependency trong extraction pipeline.
 
-## Blockers cần người dùng xử lý
+## Việc còn lại
 
-- Điền tên thành viên thật trong `TEAM_ASSIGNMENTS.md`.
-- Xác nhận với giảng viên KPI “2.000” hay “2.000.000” nodes.
-- Khởi động Docker Desktop/Neo4j để xác nhận import runtime; lần kiểm tra 2026-11-02 không
-  kết nối được Docker daemon.
+- Tiếp tục bấm **Khám phá đợt tiếp** để frontier resolve các node `unresolved:*`, ưu tiên Agent
+  và HLV liên quan; sau đó đồng bộ Neo4j.
+- Bổ sung nguồn có thương vụ cụ thể để sinh `BROKERED_TRANSFER` thay vì hạ điều kiện.
+- Chuẩn bị roster/spell confirmed nếu muốn có `TEAMMATE_OF` và `COACHED_PLAYER`.
+- Gán nhãn một mẫu độc lập trước khi công bố precision; hiện chưa được phép khẳng định ≥90%.
+- Điền tên thành viên thật và xác nhận KPI “2.000” hay “2.000.000” node với giảng viên.
+
+Các số trong `outputs/demo` chỉ thuộc fixture hư cấu. Số production ở trên lấy từ
+`outputs/metrics` và lần import Neo4j ngày 2026-11-11.

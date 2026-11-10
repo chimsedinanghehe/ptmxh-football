@@ -1,5 +1,12 @@
 # KẾ HOẠCH TRIỂN KHAI DỰ ÁN — FOOTBALL RELATION KNOWLEDGE GRAPH
 
+> **Ghi chú triển khai 11/11/2026:** đặc tả gốc bên dưới giữ nguyên để truy vết baseline 10
+> quan hệ. Bản chạy hiện tại mở rộng thêm `REPRESENTED_BY` và
+> `LEFT_CLUB_DUE_TO_CONFLICT` theo yêu cầu đề tài; các mẫu mạnh được tự chấp nhận sau role,
+> context, negation/hypothetical/rumour gates vì hiện chưa thể duyệt tay. Xem số liệu thật và
+> giới hạn đánh giá trong `docs/PROGRESS.md` và ontology hiện hành trong
+> `docs/RELATION_ONTOLOGY.md`.
+
 > **Tài liệu đặc tả cho Codex triển khai trực tiếp.** Ngôn ngữ tài liệu: tiếng Việt; tên class, bảng, cột, quan hệ và hàm sử dụng tiếng Anh.  
 > **Đề tài số 7:** Xây dựng mạng lưới cầu thủ và huấn luyện viên bóng đá quốc tế bằng xử lý ngôn ngữ tự nhiên.  
 > **Phiên bản kế hoạch:** 1.0 — 02/11/2026. **Hạn nộp giai đoạn 1:** trước 23:59 ngày 11/11/2026 (Asia/Bangkok).  
@@ -951,4 +958,3 @@ Các liên kết này dành cho Codex tra cứu API tương ứng; khi triển k
 ## 19. PROMPT MẪU ĐỂ DÁN CHO CODEX
 
 > Hãy đọc toàn bộ file `PROJECT_PLAN.md` trong repo này. Triển khai dự án theo đúng đặc tả, **tuyệt đối không dùng LLM để trích xuất quan hệ**, chỉ dùng spaCy NER/Matcher/DependencyMatcher, quy tắc xử lý Infobox và suy diễn thời gian có bằng chứng. Khởi tạo repository, environment, cấu hình, Pydantic schemas, fixtures và tests trước. Sau đó làm pipeline Wikipedia crawl → preprocessing → entity linking → relation candidates → validation → exported graph → Neo4j → statistics. Làm tuần tự theo milestone M0–M5, ghi tiến độ và output thực trong `docs/PROGRESS.md`. Không bịa dữ liệu để đạt KPI. Nếu không truy cập Internet/Neo4j, vẫn hoàn thành offline fixture pipeline và hướng dẫn chạy production, đồng thời ghi rõ phần chưa được kiểm thử. Khi mỗi bước hoàn tất, chạy tests, sửa lỗi, rồi chuyển bước. Kết thúc tạo README với đầy đủ lệnh chạy và bảng tình trạng nghiệm thu.
-

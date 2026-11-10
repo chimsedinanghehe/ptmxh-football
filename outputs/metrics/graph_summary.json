@@ -1,113 +1,145 @@
 {
   "entity_types": {
-    "Club": 85,
-    "Person": 15
+    "Club": 604,
+    "Person": 341
   },
   "extraction_methods": {
-    "club_page": 12,
-    "infobox": 11
+    "club_page": 323,
+    "infobox": 384,
+    "spacy_matcher": 226
   },
-  "generated_at": "2026-11-09T11:12:19+00:00",
-  "participating_nodes": 20,
-  "populated_relation_types": 3,
+  "generated_at": "2026-11-10T18:29:41+00:00",
+  "participating_nodes": 402,
+  "populated_relation_types": 9,
   "relation_types": {
-    "LOANED_TO": 1,
-    "MANAGED_CLUB": 8,
-    "PLAYED_FOR": 14
+    "ASSISTANT_TO": 9,
+    "CONFLICTED_WITH": 1,
+    "LEFT_CLUB_DUE_TO_CONFLICT": 1,
+    "LOANED_TO": 181,
+    "MANAGED_CLUB": 86,
+    "PLAYED_FOR": 558,
+    "REPRESENTED_BY": 1,
+    "TACTICALLY_INFLUENCED_BY": 2,
+    "TRANSFERRED_TO": 94
   },
   "social_projection": {
-    "connected_components": 15,
-    "degree_max": 0,
-    "degree_mean": 0.0,
+    "connected_components": 328,
+    "degree_max": 3,
+    "degree_mean": 0.07624633431085044,
     "degree_min": 0,
-    "density": 0,
-    "edges": 0,
-    "isolated_nodes": 15,
-    "nodes": 15,
+    "density": 0.00022425392444367777,
+    "edges": 13,
+    "isolated_nodes": 320,
+    "nodes": 341,
     "top_20_degree": [
       {
-        "degree": 0,
-        "entity_id": "wd:Q164038",
-        "name": "Pep Guardiola"
-      },
-      {
-        "degree": 0,
+        "degree": 3,
         "entity_id": "wd:Q185572",
         "name": "Mikel Arteta"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q19665907",
-        "name": "David Raya"
+        "degree": 2,
+        "entity_id": "wd:Q136700977",
+        "name": "Tonda Eckert"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q208104",
-        "name": "Xabi Alonso"
+        "degree": 2,
+        "entity_id": "wd:Q316704",
+        "name": "Keith Andrews (footballer)"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q20830808",
-        "name": "Gianluigi Donnarumma"
+        "degree": 2,
+        "entity_id": "wd:Q47068280",
+        "name": "Kim Hellberg"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q21621168",
-        "name": "Rúben Dias"
+        "degree": 1,
+        "entity_id": "unresolved:0728dbcfdc676ac9ad7867e7",
+        "name": "Roger Schmidt"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q295610",
-        "name": "Unai Emery"
+        "degree": 1,
+        "entity_id": "unresolved:208e54c2bc5cdc9b23f09418",
+        "name": "Rikard Norling"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q317282",
-        "name": "Enzo Maresca"
+        "degree": 1,
+        "entity_id": "unresolved:34341045c63f8986ce545a5e",
+        "name": "Stephen Kenny"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q3275904",
-        "name": "Emiliano Martínez"
+        "degree": 1,
+        "entity_id": "unresolved:40abb08b711c0594ac9fb8ef",
+        "name": "José Mourinho"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q357984",
-        "name": "Kevin De Bruyne"
+        "degree": 1,
+        "entity_id": "unresolved:41db3971c48df7a59613d7c8",
+        "name": "Arsène Wenger"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q542990",
-        "name": "Marco Rose"
+        "degree": 1,
+        "entity_id": "unresolved:9f49c9fe7bbe8dbb6d9d043e",
+        "name": "Michel Preud'homme"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q56868118",
-        "name": "William Saliba"
+        "degree": 1,
+        "entity_id": "unresolved:d5a2e4e8b8d9201a3de364b9",
+        "name": "Mino Raiola"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q57242266",
-        "name": "Julián Araujo"
+        "degree": 1,
+        "entity_id": "unresolved:e0ca388ea49c4c0114d32b62",
+        "name": "Jens Gustafsson"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q67498669",
-        "name": "Zion Suzuki"
+        "degree": 1,
+        "entity_id": "unresolved:edb5f90535d18b9e50cdc7e2",
+        "name": "John Deehan"
       },
       {
-        "degree": 0,
-        "entity_id": "wd:Q98431212",
-        "name": "Đorđe Petrović (footballer)"
+        "degree": 1,
+        "entity_id": "unresolved:f345d613952f39fe070eda6a",
+        "name": "Karl Robinson"
+      },
+      {
+        "degree": 1,
+        "entity_id": "unresolved:f952d3b9c0c4151857784859",
+        "name": "Alexander Blessin"
+      },
+      {
+        "degree": 1,
+        "entity_id": "unresolved:f9b5e9aab62502f885c271ca",
+        "name": "Gerhard Struber"
+      },
+      {
+        "degree": 1,
+        "entity_id": "wd:Q1338480",
+        "name": "Philippe Clement"
+      },
+      {
+        "degree": 1,
+        "entity_id": "wd:Q164038",
+        "name": "Pep Guardiola"
+      },
+      {
+        "degree": 1,
+        "entity_id": "wd:Q1900410",
+        "name": "Mark Robins"
+      },
+      {
+        "degree": 1,
+        "entity_id": "wd:Q65925174",
+        "name": "Xavi Simons"
       }
     ]
   },
   "source_domains": {
-    "en.wikipedia.org": 24
+    "en.wikipedia.org": 944
   },
-  "total_edges": 23,
-  "total_nodes": 100,
+  "total_edges": 933,
+  "total_nodes": 945,
   "verification_status": {
-    "accepted": 23
+    "accepted": 933
   }
 }
