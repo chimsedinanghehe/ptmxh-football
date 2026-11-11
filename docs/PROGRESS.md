@@ -9,7 +9,7 @@ Ngày cập nhật: **2026-11-11** (Asia/Saigon).
 | M2 — NLP rule extraction | Hoàn thành về chức năng | YAML thực thi phrase/lemma/dependency modes, tự phát hiện Agent/HLV liên quan, role/context/negation gates |
 | M3 — temporal + Neo4j | Hoàn thành pipeline | 121 roster membership + 34 manager spell sinh từ Wikipedia; temporal inference tạo 306 cạnh accepted |
 | M4 — scale + đánh giá | Đang thực hiện | 1.176/2.000 node, 1.403/5.000 cạnh, đủ 12 loại có dữ liệu; chưa có precision study thủ công |
-| M5 — báo cáo ≥10 trang | Chưa hoàn thành | Đã có hướng dẫn/kiến trúc và outline; còn thiếu báo cáo cuối, tên thành viên và kết quả đánh giá |
+| M5 — báo cáo ≥10 trang | Gần hoàn thành | Đã có `report/main.tex` gồm 12 chương/phụ lục và 7.000+ từ; còn phải điền tên/MSSV thật và biên dịch PDF trên máy có TeX |
 
 ## Snapshot production hiện tại
 

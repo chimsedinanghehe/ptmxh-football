@@ -1,0 +1,1026 @@
+% !TeX program = xelatex
+% Báo cáo được sinh từ snapshot production của repository ngày 11/11/2026.
+\documentclass[12pt,a4paper,openany]{report}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+  \usepackage[vietnamese]{babel}
+\else
+  \usepackage{fontspec}
+  \usepackage{polyglossia}
+  \setdefaultlanguage{vietnamese}
+  \setotherlanguage{english}
+  \IfFontExistsTF{Times New Roman}
+    {\setmainfont{Times New Roman}}
+    {\setmainfont{TeX Gyre Termes}}
+  \IfFontExistsTF{Consolas}
+    {\setmonofont{Consolas}}
+    {\setmonofont{Latin Modern Mono}}
+\fi
+
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=3cm,right=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{url}
+
+\definecolor{Primary}{HTML}{17324D}
+\definecolor{Secondary}{HTML}{2E6F95}
+\definecolor{Accent}{HTML}{D97706}
+\definecolor{LightBlue}{HTML}{EAF2F8}
+\definecolor{LightGray}{HTML}{F3F4F6}
+\definecolor{CodeBg}{HTML}{F7F7F8}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=Primary,
+  citecolor=Secondary,
+  urlcolor=Secondary,
+  pdftitle={Xây dựng mạng quan hệ bóng đá từ Wikipedia},
+  pdfauthor={Nhóm sinh viên}
+}
+\urlstyle{same}
+\setstretch{1.3}
+\setlength{\parindent}{1.2cm}
+\setlength{\parskip}{0.25em}
+\setlist[itemize]{leftmargin=1.5cm,itemsep=0.25em}
+\setlist[enumerate]{leftmargin=1.5cm,itemsep=0.25em}
+\graphicspath{{../outputs/plots/}{outputs/plots/}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Mạng quan hệ bóng đá từ Wikipedia}
+\fancyhead[R]{\small Báo cáo đồ án}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{15pt}
+
+\lstdefinestyle{projectcode}{
+  backgroundcolor=\color{CodeBg},
+  basicstyle=\ttfamily\small,
+  frame=single,
+  rulecolor=\color{LightGray},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  keywordstyle=\color{Secondary}\bfseries,
+  commentstyle=\color{gray}
+}
+\lstset{style=projectcode}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% -----------------------------------------------------------------------------
+% THÔNG TIN CẦN ĐIỀN TRƯỚC KHI NỘP
+% Không suy diễn tên thật/MSSV từ tài khoản GitHub.
+% -----------------------------------------------------------------------------
+\newcommand{\University}{\textbf{[ĐIỀN TÊN TRƯỜNG]}}
+\newcommand{\Faculty}{\textbf{[ĐIỀN KHOA/BỘ MÔN]}}
+\newcommand{\CourseName}{Phân tích mạng xã hội}
+\newcommand{\Instructor}{\textbf{[ĐIỀN TÊN GIẢNG VIÊN]}}
+\newcommand{\GroupName}{\textbf{[ĐIỀN TÊN/SỐ NHÓM]}}
+\newcommand{\MemberOne}{\textbf{[ĐIỀN HỌ TÊN -- MSSV]}}
+\newcommand{\MemberTwo}{\textbf{[ĐIỀN HỌ TÊN -- MSSV]}}
+\newcommand{\MemberThree}{\textbf{[ĐIỀN HỌ TÊN -- MSSV]}}
+\newcommand{\MemberFour}{\textbf{[ĐIỀN HỌ TÊN -- MSSV]}}
+\newcommand{\GithubRepo}{https://github.com/chimsedinanghehe/ptmxh-football}
+\newcommand{\SnapshotDate}{11/11/2026}
+
+\begin{document}
+
+\begin{titlepage}
+  \begin{center}
+    {\large \University\\[0.3cm]}
+    {\large \Faculty\\[1.5cm]}
+
+    {\Large \textbf{BÁO CÁO ĐỒ ÁN MÔN HỌC}}\\[0.5cm]
+    {\large \CourseName}\\[1.5cm]
+
+    \rule{\textwidth}{1.2pt}\\[0.5cm]
+    {\Huge \bfseries XÂY DỰNG MẠNG QUAN HỆ BÓNG ĐÁ\\[0.25cm]
+    TỪ DỮ LIỆU WIKIPEDIA}\\[0.5cm]
+    \rule{\textwidth}{1.2pt}\\[1.4cm]
+
+    \begin{tabular}{L{4.5cm}L{9cm}}
+      \textbf{Giảng viên hướng dẫn:} & \Instructor \\
+      \textbf{Nhóm thực hiện:} & \GroupName \\
+      \textbf{Thành viên 1:} & \MemberOne \\
+      \textbf{Thành viên 2:} & \MemberTwo \\
+      \textbf{Thành viên 3:} & \MemberThree \\
+      \textbf{Thành viên 4:} & \MemberFour \\
+    \end{tabular}
+
+    \vfill
+    {\large Việt Nam, năm 2026}
+  \end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+
+\chapter*{Thông tin về phiên bản báo cáo}
+\addcontentsline{toc}{chapter}{Thông tin về phiên bản báo cáo}
+
+Báo cáo này sử dụng kết quả production được tạo từ repository tại thời điểm
+\SnapshotDate. Snapshot gồm 449 trang Wikipedia đã tiền xử lý, 1.198 node và 1.436 cạnh
+được chấp nhận. Các con số được đọc trực tiếp từ thư mục
+\texttt{outputs/metrics}; không dùng số liệu fixture hoặc chỉ tiêu mục tiêu để thay thế kết
+quả thực nghiệm.
+
+Repository hiện không chứa họ tên và mã số sinh viên. Vì vậy các macro
+\texttt{MemberOne} đến \texttt{MemberFour} ở đầu file được để dưới dạng placeholder. Nhóm
+cần điền thông tin thật và điều chỉnh bảng phân công theo lịch sử đóng góp trước khi nộp.
+Lịch sử Git hiện ghi nhận một định danh tác giả là \texttt{chimsedinanghehe}; báo cáo không
+dùng định danh này để suy đoán tên pháp lý của thành viên.
+
+\chapter*{Tóm tắt}
+\addcontentsline{toc}{chapter}{Tóm tắt}
+
+Đồ án xây dựng một mạng tri thức quan hệ bóng đá theo hướng ``evidence-first'', trong đó
+mỗi cạnh phải truy ngược được về câu văn, bảng thông tin hoặc bản ghi đội hình trên
+Wikipedia. Hai nhóm node chính là \emph{Person} và \emph{Club}; node người có thể mang các
+vai trò cầu thủ, huấn luyện viên hoặc người đại diện. Mạng hỗ trợ 12 loại quan hệ, từ các
+quan hệ sự nghiệp phổ biến như \texttt{PLAYED\_FOR}, \texttt{MANAGED\_CLUB} đến các quan hệ
+thưa hơn như \texttt{BROKERED\_TRANSFER}, \texttt{CONFLICTED\_WITH} và
+\texttt{TACTICALLY\_INFLUENCED\_BY}.
+
+Hệ thống chỉ sử dụng Wikipedia làm nguồn chứng cứ production. MediaWiki Action API đảm
+nhận thu thập; Beautiful Soup xử lý HTML; spaCy PhraseMatcher, Matcher và
+DependencyMatcher nhận diện quan hệ trong văn bản; Pydantic kiểm tra schema; Pandas và
+Parquet lưu dữ liệu trung gian; NetworkX tính thống kê mạng; Neo4j lưu trữ và trực quan hóa
+đồ thị. Không sử dụng mô hình ngôn ngữ sinh để trích xuất quan hệ.
+
+Kết quả mới nhất có 1.198 node, 1.436 cạnh accepted và đủ dữ liệu cho 12/12 loại quan hệ.
+Mạng chiếu xã hội gồm 423 node người và 341 cạnh, nhưng vẫn có 340 node cô lập. Kết quả cho
+thấy pipeline đã chạy được từ thu thập đến Neo4j, có provenance và quality gate rõ ràng;
+tuy nhiên độ phủ của các quan hệ hiếm, tỷ lệ định danh được resolve và đánh giá precision
+thủ công vẫn là các hạn chế cần tiếp tục xử lý.
+
+\noindent\textbf{Từ khóa:} phân tích mạng xã hội, knowledge graph, Wikipedia, bóng đá,
+spaCy, Neo4j, NetworkX, trích xuất quan hệ.
+
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+\pagenumbering{arabic}
+
+% =============================================================================
+\chapter{Giới thiệu đề tài}
+\label{chap:introduction}
+
+\section{Bối cảnh và động cơ}
+
+Dữ liệu bóng đá trên Internet rất phong phú nhưng thường được trình bày dưới dạng văn bản
+tự do, bảng sự nghiệp và các trang tiểu sử rời rạc. Một trang cầu thủ có thể mô tả lịch sử
+thi đấu, các lần cho mượn, chuyển nhượng và người đại diện; một trang huấn luyện viên có thể
+nêu trợ lý, ảnh hưởng chiến thuật hoặc mâu thuẫn nghề nghiệp. Nếu chỉ lưu từng trang độc
+lập, người dùng khó trả lời các câu hỏi mang tính mạng như: ai từng là đồng đội, huấn luyện
+viên nào từng dẫn dắt cầu thủ nào, hoặc một người đại diện đã môi giới thương vụ nào.
+
+Đồ án chuyển các thông tin rời rạc đó thành một đồ thị có node, cạnh, ngữ cảnh và chứng cứ.
+Thiết kế ưu tiên tính kiểm chứng thay vì tăng số lượng bằng suy đoán. Một cạnh không chỉ gồm
+hai định danh; nó còn lưu loại quan hệ, nguồn, luật trích xuất, mức chính xác thời gian và
+trạng thái kiểm chứng. Cách tiếp cận này phù hợp với yêu cầu của phân tích mạng xã hội vì
+cho phép vừa thực hiện thống kê cấu trúc, vừa truy ngược ý nghĩa của từng liên kết.
+
+\section{Mục tiêu}
+
+Các mục tiêu chính của đồ án gồm:
+
+\begin{enumerate}
+  \item xây dựng ontology node và cạnh cho mạng quan hệ bóng đá;
+  \item thu thập dữ liệu Wikipedia có kiểm soát, cache và provenance;
+  \item trích xuất quan hệ bằng luật cấu trúc, luật văn bản và suy diễn thời gian;
+  \item loại bỏ phủ định, giả định, tin đồn và endpoint chưa được xác minh khỏi graph công bố;
+  \item xuất dữ liệu sang Parquet/CSV và đồng bộ vào Neo4j;
+  \item tính các thống kê mô tả và đánh giá những phần đã đạt, chưa đạt.
+\end{enumerate}
+
+\section{Phạm vi dữ liệu}
+
+Các seed mùa giải tập trung vào Premier League từ mùa 2015--16 đến 2024--25. Từ seed ban
+đầu, frontier tự động mở rộng tới trang câu lạc bộ, cầu thủ, huấn luyện viên, người đại diện
+và trang club-season. Do liên kết tiểu sử có thể dẫn tới câu lạc bộ và nhân vật ngoài Premier
+League, graph thực tế có phạm vi rộng hơn giải đấu gốc. Đây là mở rộng có kiểm soát từ
+Wikipedia, không phải tập bài báo chọn thủ công.
+
+Nguồn chứng cứ production chỉ gồm Wikipedia tiếng Anh. Wikidata được dùng để hỗ trợ định
+danh QID và alias; một statement Wikidata đơn lẻ không được xem là bằng chứng đủ để công
+bố quan hệ. Các URL tin tức và bài báo ngoài Wikipedia không tham gia pipeline production.
+
+\section{Câu hỏi phân tích}
+
+Mạng được thiết kế để hỗ trợ các nhóm câu hỏi sau:
+
+\begin{itemize}
+  \item Cầu thủ và câu lạc bộ nào xuất hiện nhiều nhất trong dữ liệu thu thập?
+  \item Các quan hệ sự nghiệp phổ biến có lấn át các quan hệ xã hội đặc biệt hay không?
+  \item Mạng người--người có mức liên thông và cô lập như thế nào?
+  \item Những quan hệ nào còn thưa và nguyên nhân nằm ở thiếu nguồn, thiếu endpoint hay luật
+        trích xuất?
+  \item Có thể tái tạo một cạnh từ nguồn Wikipedia và luật xử lý cụ thể hay không?
+\end{itemize}
+
+% =============================================================================
+\chapter{Phân công công việc trong nhóm}
+\label{chap:team}
+
+\section{Nguyên tắc phân công}
+
+Đồ án được chia theo các lớp độc lập: thu thập dữ liệu, xử lý NLP, xây dựng đồ thị, kiểm thử
+và báo cáo. Cách chia này giúp mỗi thành viên có đầu ra kiểm chứng được bằng file mã nguồn,
+test hoặc artifact. Bảng~\ref{tab:assignments} là khung phân công đề xuất theo kiến trúc hiện
+tại. Trước khi nộp, nhóm phải thay placeholder bằng họ tên/MSSV thật và chỉnh lại phần việc
+đúng với đóng góp thực tế.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Phân công công việc theo module}
+  \label{tab:assignments}
+  \small
+  \begin{tabularx}{\textwidth}{L{3.4cm}Y Y}
+    \toprule
+    \textbf{Thành viên} & \textbf{Phần việc chính} & \textbf{Bằng chứng trong repository} \\
+    \midrule
+    \MemberOne & Thu thập MediaWiki, cache, checkpoint, frontier Wikipedia và chính sách nguồn
+      & \texttt{ingestion/}, \texttt{config/seeds.yaml}, kiểm thử MediaWiki/seed discovery \\
+    \MemberTwo & Tiền xử lý, entity linking, luật spaCy và các quan hệ Agent/HLV/mâu thuẫn
+      & \texttt{preprocessing/}, \texttt{nlp/}, \texttt{config/rules/}, test rule matcher \\
+    \MemberThree & Suy diễn thời gian, schema graph, Neo4j, NetworkX và thống kê
+      & \texttt{extraction/}, \texttt{storage/}, \texttt{analysis/}, Cypher schema \\
+    \MemberFour & Quality gate, kiểm thử tích hợp, giao diện chạy pipeline, tài liệu và báo cáo
+      & \texttt{quality\_gates.py}, \texttt{tests/}, \texttt{webapp.py}, \texttt{docs/} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Nếu nhóm có ít hơn bốn thành viên, các vai trò có thể gộp lại nhưng không nên xóa bằng chứng
+đóng góp. Nếu có nhiều hơn bốn thành viên, nên tách riêng phần đánh giá thủ công, trực quan
+hóa và vận hành Neo4j.
+
+\section{Quy trình phối hợp}
+
+Mỗi thay đổi quan trọng đi theo chu trình: sửa cấu hình hoặc mã nguồn, bổ sung regression
+test, chạy toàn bộ test, chạy lại pipeline trên snapshot, kiểm tra metric và cuối cùng đồng
+bộ Neo4j. Dữ liệu raw/interim/processed lớn được gitignore; repository lưu mã nguồn, cấu
+hình, metric tổng hợp và biểu đồ. Điều này giúp tránh commit nội dung Wikipedia lớn nhưng
+vẫn giữ khả năng tái tạo kết quả.
+
+Ba commit gần nhất trong lịch sử hiện tại có thông điệp \emph{finish mvp}, \emph{add new
+relation} và \emph{improve sparse relations}. Khi hoàn thiện bảng phân công, nhóm nên đối
+chiếu thêm lịch sử commit, pull request hoặc nhật ký làm việc để không gán sai đóng góp.
+
+\section{Quản lý chất lượng công việc}
+
+Các thành viên thống nhất không sửa trực tiếp số liệu metric và không hạ quality gate chỉ để
+đạt số cạnh. Mọi số liệu báo cáo phải xuất phát từ lệnh \texttt{analyze stats}. Các luật mới
+phải có ít nhất một positive fixture và, khi có nguy cơ nhập nhằng, một negative fixture.
+Trước phiên bản báo cáo này, bộ kiểm thử tự động đạt 86 test; snapshot sau đó được mở rộng
+thêm, còn validation graph mới nhất vẫn báo \texttt{valid=true} và không có lỗi integrity.
+
+% =============================================================================
+\chapter{Thiết kế mạng: lựa chọn node và cạnh}
+\label{chap:ontology}
+
+\section{Mô hình tổng quát}
+
+Mạng được biểu diễn bởi đồ thị thuộc tính
+\begin{equation}
+  G=(V,E), \qquad V=V_{Person}\cup V_{Club}.
+\end{equation}
+Mỗi node có định danh ổn định, tên, alias, loại thực thể, vai trò và trạng thái kiểm chứng.
+Mỗi cạnh có loại quan hệ, endpoint, ngữ cảnh, thời gian, phương pháp trích xuất, danh sách
+luật và danh sách chứng cứ.
+
+\section{Lựa chọn node}
+
+Hai loại node được lựa chọn vì chúng vừa đủ để mô hình hóa mạng bóng đá mà vẫn kiểm soát
+được schema:
+
+\begin{description}
+  \item[Person:] nhân vật có trang hoặc liên kết Wikipedia, mang một hay nhiều role
+  \texttt{player}, \texttt{coach}, \texttt{agent}. Một cựu cầu thủ trở thành huấn luyện viên
+  hoặc người đại diện có thể mang nhiều role.
+  \item[Club:] câu lạc bộ xuất hiện trong infobox, bảng sự nghiệp, trang mùa giải hoặc ngữ
+  cảnh một thương vụ.
+\end{description}
+
+Thứ tự ưu tiên định danh là Wikidata QID, tiếp theo là Wikipedia page ID, cuối cùng mới là
+\texttt{unresolved:hash}. Tên không được dùng làm khóa duy nhất vì có thể trùng, đổi tên
+hoặc có nhiều biến thể dấu. Chỉ endpoint đã resolve và accepted mới được phép xuất thành
+cạnh production; node unresolved vẫn có thể tồn tại ở tầng candidate để frontier xử lý ở
+batch sau.
+
+\section{Lựa chọn cạnh}
+
+Bảng~\ref{tab:ontology} trình bày 12 loại quan hệ. Quan hệ được chọn dựa trên ba tiêu chí:
+có ý nghĩa trong phân tích mạng bóng đá, có khả năng tìm bằng chứng trên Wikipedia và có
+thể định nghĩa quality gate đủ rõ.
+
+\begin{longtable}{L{3.8cm}L{3.8cm}L{7.0cm}}
+  \caption{Ontology các loại quan hệ}\label{tab:ontology}\\
+  \toprule
+  \textbf{Quan hệ} & \textbf{Hướng} & \textbf{Điều kiện công bố} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Quan hệ} & \textbf{Hướng} & \textbf{Điều kiện công bố} \\
+  \midrule
+  \endhead
+  \texttt{PLAYED\_FOR} & Player $\rightarrow$ Club & Infobox hoặc câu nêu sự nghiệp đã hoàn tất. \\
+  \texttt{MANAGED\_CLUB} & Coach $\rightarrow$ Club & Có vai trò manager/head coach rõ ràng. \\
+  \texttt{LOANED\_TO} & Player $\rightarrow$ Club & Có tín hiệu cho mượn; không nhập nhầm chuyển nhượng. \\
+  \texttt{TRANSFERRED\_TO} & Player $\rightarrow$ Club & Thương vụ hoàn tất; loại tin đồn và giả định. \\
+  \texttt{TEAMMATE\_OF} & Player $\leftrightarrow$ Player & Cùng đội một, cùng câu lạc bộ và giao mùa xác nhận. \\
+  \texttt{COACHED\_PLAYER} & Coach $\rightarrow$ Player & Manager spell giao với roster membership. \\
+  \texttt{ASSISTANT\_TO} & Coach $\rightarrow$ Coach & Câu nêu trực tiếp vai trò trợ lý/phó. \\
+  \texttt{TACTICALLY\_INFLUENCED\_BY} & Coach $\rightarrow$ Coach & Có tín hiệu ảnh hưởng và ngữ cảnh chiến thuật. \\
+  \texttt{REPRESENTED\_BY} & Player/Coach $\rightarrow$ Agent & Nêu trực tiếp agent, representation hoặc client. \\
+  \texttt{BROKERED\_TRANSFER} & Agent $\rightarrow$ Player & Có hành động môi giới và câu lạc bộ đích. \\
+  \texttt{CONFLICTED\_WITH} & Person $\rightarrow$ Person & Mâu thuẫn bóng đá được nêu trực tiếp. \\
+  \texttt{LEFT\_CLUB\_DUE\_TO\_CONFLICT} & Person $\rightarrow$ Club & Có mâu thuẫn, hành động rời đi và người liên quan. \\
+  \bottomrule
+\end{longtable}
+
+\section{Cạnh có thời gian và cạnh suy diễn}
+
+\texttt{TEAMMATE\_OF} và \texttt{COACHED\_PLAYER} không được tạo chỉ vì hai người cùng xuất
+hiện trên trang câu lạc bộ. Pipeline yêu cầu roster membership, season và manager spell có
+nguồn. Khoảng thời gian dùng quy ước nửa mở $[start,end)$ để tránh đếm trùng biên. Cặp đồng
+đội được chuẩn hóa theo thứ tự định danh để không tạo hai cạnh đối xứng trùng nhau.
+
+Snapshot hiện có 132 roster membership, 38 manager spell và 369 candidate suy diễn thời
+gian. Sau quality gate và deduplication, graph có 259 cạnh \texttt{TEAMMATE\_OF} và 52 cạnh
+\texttt{COACHED\_PLAYER}.
+
+\section{Chứng cứ và quality gate}
+
+Mỗi evidence lưu URL, page ID, revision ID, section, câu nguồn, thời điểm thu thập, loại
+nguồn, giấy phép và phiên bản extractor. Một cạnh bị loại hoặc giữ ở candidate nếu gặp một
+trong các trường hợp:
+
+\begin{itemize}
+  \item endpoint chưa resolve hoặc role không phù hợp ontology;
+  \item câu chứa phủ định, giả định hay tín hiệu tin đồn;
+  \item thiếu ngữ cảnh bắt buộc, ví dụ thiếu câu lạc bộ đích của thương vụ;
+  \item self-loop, orphan endpoint, evidence không tồn tại hoặc trùng edge ID;
+  \item từ khóa trùng hình thức nhưng sai nghĩa, ví dụ ``represent a club'' không phải được
+        người đại diện đại diện.
+\end{itemize}
+
+% =============================================================================
+\chapter{Stack công nghệ}
+\label{chap:stack}
+
+\section{Các thành phần chính}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Stack công nghệ của hệ thống}
+  \label{tab:stack}
+  \small
+  \begin{tabularx}{\textwidth}{L{3.2cm}L{3.2cm}Y}
+    \toprule
+    \textbf{Thành phần} & \textbf{Phiên bản/công cụ} & \textbf{Vai trò} \\
+    \midrule
+    Ngôn ngữ & Python 3.10--3.13 & CLI, crawler, NLP, suy diễn và phân tích. \\
+    Thu thập & httpx 0.28.1 & Gọi MediaWiki API, timeout, retry và HTTP headers. \\
+    Phân tích HTML & Beautiful Soup 4.15 & Infobox, anchor, bảng squad và đoạn văn. \\
+    NLP & spaCy 3.8.18 & Tokenization, lemma, dependency, Matcher và PhraseMatcher. \\
+    Schema & Pydantic 2.13.4 & Kiểm tra Entity, Relation, Evidence và membership. \\
+    Dữ liệu bảng & Pandas 2.3.3, PyArrow 25 & Đọc/ghi Parquet, CSV và thống kê. \\
+    Mạng & NetworkX 3.4.2 & Projection, component, degree và density. \\
+    Cơ sở dữ liệu & Neo4j 2026.10.1 & Lưu trữ, truy vấn và trực quan hóa graph. \\
+    Biểu đồ & Matplotlib 3.10.9 & Phân bố node và cạnh. \\
+    Vận hành & Typer 0.27.3, Docker Compose & CLI tái lập và dịch vụ Neo4j. \\
+    Kiểm thử & pytest 9.1.1, Ruff 0.14.3 & Regression test và static lint. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Lý do lựa chọn}
+
+MediaWiki Action API cung cấp page ID, revision ID và canonical URL, phù hợp hơn việc scrape
+giao diện trình duyệt. Beautiful Soup linh hoạt với các bảng Wikipedia không hoàn toàn đồng
+nhất. spaCy hỗ trợ luật xác định và dependency pattern, giúp giải thích vì sao một câu tạo
+ra cạnh. Parquet giữ được kiểu dữ liệu danh sách và giảm kích thước so với CSV ở tầng trung
+gian. Neo4j thuận tiện cho truy vấn đường đi và trực quan hóa; NetworkX phù hợp với phân tích
+offline và kiểm thử nhanh.
+
+Hệ thống không dùng LLM cho extraction. Quyết định này giúp kết quả có tính xác định, chi phí
+thấp và dễ viết regression test. Đổi lại, recall phụ thuộc vào độ phủ của luật và cách diễn
+đạt trên Wikipedia; đây là một hạn chế được thảo luận ở Chương~\ref{chap:evaluation}.
+
+\section{Tổ chức lưu trữ}
+
+Dữ liệu được chia thành ba tầng:
+
+\begin{description}
+  \item[Raw:] JSON phản hồi Wikipedia và checkpoint trong \texttt{data/raw/wikipedia}.
+  \item[Interim:] \texttt{pages.jsonl}, node sơ bộ, evidence, candidate, roster membership và
+  manager spell.
+  \item[Processed:] node, edge, evidence và candidate đã deduplicate/validate ở dạng Parquet;
+  CSV được xuất phục vụ kiểm tra thủ công.
+\end{description}
+
+Metric và hình được lưu riêng tại \texttt{outputs/metrics} và \texttt{outputs/plots}. Tách
+artifact khỏi mã nguồn giúp repository nhẹ hơn và tránh vô tình commit nội dung có bản quyền
+ở quy mô lớn.
+
+% =============================================================================
+\chapter{Thu thập dữ liệu Wikipedia}
+\label{chap:collection}
+
+\section{MediaWiki client và phép lịch sự khi crawl}
+
+Crawler gửi User-Agent có thông tin ứng dụng/liên hệ, thực hiện request tuần tự, chờ giữa
+hai request và tôn trọng \texttt{maxlag}. Các lỗi 429, 502, 503 và 504 được retry với
+exponential backoff. Mỗi revision được cache; checkpoint lưu title đã hoàn thành để lệnh
+\texttt{--resume} chỉ tải trang mới.
+
+Mỗi raw page lưu tối thiểu: title, page ID, revision ID, Wikidata ID, URL, HTML, wikitext,
+sections, links, thời điểm lấy, loại nguồn và giấy phép CC BY-SA. Nhờ đó, evidence có thể
+truy về đúng revision thay vì chỉ lưu một URL có nội dung thay đổi theo thời gian.
+
+\section{Seed và Wikipedia frontier}
+
+Seed ban đầu gồm các mùa Premier League và một nhóm smoke test. Frontier tự động quyết định
+batch tiếp theo theo bốn nguồn:
+
+\begin{enumerate}
+  \item kết quả tìm kiếm MediaWiki bằng truy vấn chung theo loại quan hệ;
+  \item endpoint được liên kết trong câu trợ lý, chiến thuật, đại diện, môi giới hoặc mâu
+        thuẫn của các trang đã cache;
+  \item manager và current squad từ trang câu lạc bộ;
+  \item trang club-season được tạo từ mùa giải và câu lạc bộ đã khám phá.
+\end{enumerate}
+
+Frontier không chứa danh sách bài viết chọn thủ công cho Agent/Broker/Tactical/Conflict.
+Các query chỉ mô tả kiểu nội dung, chẳng hạn \texttt{"assistant to" football manager} hoặc
+\texttt{football agent brokered transfer}; Wikipedia trả về title thực tế. Kết quả được xen
+kẽ theo loại quan hệ và đa dạng theo trang nguồn để một quan hệ phổ biến hoặc một trang
+Agent dài không chiếm hết crawl budget.
+
+\section{Trạng thái snapshot}
+
+Tại thời điểm báo cáo, preprocessing đã ghi 449 trang vào \texttt{pages.jsonl}. Batch gần
+nhất yêu cầu 10 trang, thành công 10, thất bại 0 và có 2 cache hit. Trong số trang được chọn,
+3 trang đến từ tìm kiếm theo quan hệ và 2 trang là endpoint cầu thủ. Các batch là cộng dồn:
+trang mới không thay thế raw page cũ trừ khi revision được refresh.
+
+\section{Giới hạn hiện tại của frontier}
+
+Khâu tải trang là incremental, nhưng việc chọn endpoint đặc biệt hiện vẫn quét HTML cache
+của nhiều trang cũ. Quan trọng hơn, các bước preprocess và extraction phía sau vẫn rebuild
+toàn bộ snapshot. Điều này bảo đảm tính nhất quán nhưng làm thời gian chạy tăng tuyến tính
+theo số trang. Một hướng cải tiến là cache kết quả theo khóa \texttt{page\_id:revision\_id}
+và chỉ xử lý lại trang thay đổi.
+
+% =============================================================================
+\chapter{Tiền xử lý và trích xuất quan hệ}
+\label{chap:pipeline}
+
+\section{Luồng xử lý tổng thể}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    node distance=0.65cm,
+    box/.style={rectangle,rounded corners,draw=Primary,fill=LightBlue,
+                minimum width=11.5cm,minimum height=0.85cm,align=center},
+    arrow/.style={-{Latex[length=2.5mm]},thick,color=Secondary}
+  ]
+    \node[box] (crawl) {MediaWiki crawl + cache + checkpoint + frontier};
+    \node[box,below=of crawl] (pre) {Tiền xử lý HTML: infobox, anchor, section, role, roster};
+    \node[box,below=of pre] (entity) {Chuẩn hóa và liên kết Entity: QID $>$ page ID $>$ unresolved hash};
+    \node[box,below=of entity] (extract) {Structured rules + spaCy text rules + temporal inference};
+    \node[box,below=of extract] (qa) {Semantic filter + endpoint gate + deduplication + integrity validation};
+    \node[box,below=of qa] (out) {Parquet/CSV + Neo4j + NetworkX + metrics/plots};
+    \draw[arrow] (crawl) -- (pre);
+    \draw[arrow] (pre) -- (entity);
+    \draw[arrow] (entity) -- (extract);
+    \draw[arrow] (extract) -- (qa);
+    \draw[arrow] (qa) -- (out);
+  \end{tikzpicture}
+  \caption{Pipeline từ Wikipedia tới graph production}
+  \label{fig:pipeline}
+\end{figure}
+
+\section{Các bước tiền xử lý}
+
+\subsection{Đọc snapshot và chuẩn hóa trang}
+
+Preprocessor đọc danh sách active file trong checkpoint, parse toàn bộ HTML bằng Beautiful
+Soup và ghi một record JSONL cho mỗi trang. Các ký tự khoảng trắng, reference marker và
+biến thể dấu gạch mùa giải được chuẩn hóa trước khi matcher hoạt động.
+
+\subsection{Infobox và bảng sự nghiệp}
+
+Infobox được dùng để suy ra Person/Club và các role. Bảng senior career tạo dữ liệu
+\texttt{PLAYED\_FOR}, \texttt{LOANED\_TO}, \texttt{TRANSFERRED\_TO}; bảng managerial career
+tạo \texttt{MANAGED\_CLUB} và manager spell. Parser xử lý khoảng năm, ``present'', dấu gạch
+khác nhau và marker ``loan''.
+
+\subsection{Anchor và liên kết thực thể}
+
+Anchor cung cấp title chuẩn và alias hiển thị. Entity linker ánh xạ span văn bản vào entity
+theo tên, canonical title và alias. Trang tiểu sử được dùng làm page subject để khôi phục chủ
+ngữ viết bằng đại từ hoặc họ, ví dụ ``he'', ``his'' hay ``Mendes''.
+
+\subsection{Role Agent và người liên quan}
+
+Agent parser tìm các cấu trúc \emph{represented by agent}, \emph{his agent}, \emph{clients
+include}. Relation-person parser phát hiện endpoint trong câu assistant, tactical influence,
+brokered transfer và conflict. Một lỗi thực tế đã được sửa là Wikipedia đôi khi có thẻ
+\texttt{<p>} rỗng trước lead paragraph; hệ thống hiện chọn đoạn không rỗng đầu tiên để không
+bỏ sót role \emph{sports agent}.
+
+\subsection{Roster theo mùa}
+
+Trang club-season được nhận diện từ title. Các bảng squad tạo roster membership gồm player,
+club, season, squad level và source URL. Chỉ đội một có ngữ cảnh đủ rõ mới dùng cho suy diễn
+đồng đội.
+
+\section{Ba nhóm phương pháp trích xuất}
+
+\subsection{Structured extraction}
+
+Structured extraction ưu tiên dữ liệu có cấu trúc: infobox, career table, club page và
+Wikipedia anchor. Đây là nguồn chính của quan hệ player--club và coach--club. Rule có thể
+trích xuất thời gian năm hoặc mùa; khi không đủ chi tiết, temporal granularity được ghi rõ
+thay vì tạo ngày giả.
+
+\subsection{Text extraction bằng spaCy}
+
+Các file YAML mô tả phrase, trigger lemma, mode và validation. PhraseMatcher là fallback xác
+định; Matcher dùng lemma để nhận diện biến thể hình thái; DependencyMatcher phát hiện trigger
+trong cấu trúc câu. Argument extractor xác định hướng quan hệ dựa trên role và vị trí trước/
+sau trigger. Các danh sách phối hợp như ``Pep Guardiola, Carlo Ancelotti and José Mourinho''
+được tách thành nhiều cạnh khi endpoint đã resolve.
+
+Semantic filter loại phủ định, giả định và tin đồn theo cấu hình. Context validator kiểm tra
+role và cue riêng cho từng relation. Ví dụ \texttt{BROKERED\_TRANSFER} bắt buộc source là
+Agent, target là Player và có destination club; \texttt{TACTICALLY\_INFLUENCED\_BY} yêu cầu
+ngữ cảnh tactic/style/philosophy/mentor.
+
+\subsection{Temporal inference}
+
+Teammate inference nhóm roster theo $(club,season)$ rồi tạo các cặp player chuẩn hóa. Coach--
+player inference lấy giao giữa manager spell và roster membership. Cả hai giữ \texttt{derived
+from} để truy về bản ghi đầu vào.
+
+\section{Validation và xuất graph}
+
+Candidate từ ba nguồn được gộp, tạo edge ID ổn định rồi deduplicate. Validation kiểm tra
+duplicate, orphan endpoint, self-loop, missing evidence, endpoint type và verification status.
+Chỉ \texttt{accepted} hoặc \texttt{reviewed} được xuất thành edge production. Snapshot mới
+nhất có 1.690 evidence, 1.436 relation production và danh sách lỗi rỗng.
+
+% =============================================================================
+\chapter{Thống kê mạng đã xây dựng}
+\label{chap:statistics}
+
+\section{Tổng quan snapshot}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Các chỉ số tổng quan của graph production}
+  \label{tab:overview}
+  \begin{tabular}{L{8cm}r}
+    \toprule
+    \textbf{Chỉ số} & \textbf{Giá trị} \\
+    \midrule
+    Trang Wikipedia đã tiền xử lý & 449 \\
+    Tổng node & 1.198 \\
+    Node Person & 423 \\
+    Node Club & 775 \\
+    Tổng cạnh accepted/reviewed & 1.436 \\
+    Loại quan hệ có dữ liệu & 12/12 \\
+    Node tham gia ít nhất một cạnh & 416 \\
+    Evidence record & 1.690 \\
+    Candidate trước khi công bố & 3.602 \\
+    Candidate bị từ chối & 492 \\
+    Candidate cần resolve/review & 1.674 \\
+    Tỷ lệ node có resolved ID & 36,31\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Trong 423 node Person, thống kê role ghi nhận 379 player, 98 coach và 10 agent. Tổng role
+lớn hơn số Person vì một người có thể có nhiều vai trò. Chỉ 416/1.198 node tham gia ít nhất
+một cạnh production, tương đương khoảng 34,72\%. Các node còn lại chủ yếu là câu lạc bộ hoặc
+nhân vật được materialize từ anchor/career nhưng chưa có candidate đủ quality gate.
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../outputs/plots/entities_by_type.png}
+    {\includegraphics[width=0.78\textwidth]{entities_by_type.png}}
+    {\IfFileExists{outputs/plots/entities_by_type.png}
+      {\includegraphics[width=0.78\textwidth]{entities_by_type.png}}
+      {\fbox{\parbox[c][5cm][c]{0.75\textwidth}{\centering Không tìm thấy biểu đồ entities\_by\_type.png}}}}
+  \caption{Phân bố node theo loại thực thể}
+  \label{fig:entity-dist}
+\end{figure}
+
+\section{Phân bố cạnh theo quan hệ}
+
+\begin{longtable}{L{5.7cm}r r}
+  \caption{Số cạnh production theo loại quan hệ}\label{tab:relation-counts}\\
+  \toprule
+  \textbf{Quan hệ} & \textbf{Số cạnh} & \textbf{Tỷ trọng (\%)} \\
+  \midrule
+  \endfirsthead
+  \toprule
+  \textbf{Quan hệ} & \textbf{Số cạnh} & \textbf{Tỷ trọng (\%)} \\
+  \midrule
+  \endhead
+  \texttt{PLAYED\_FOR} & 664 & 46,24 \\
+  \texttt{TEAMMATE\_OF} & 259 & 18,04 \\
+  \texttt{LOANED\_TO} & 189 & 13,16 \\
+  \texttt{MANAGED\_CLUB} & 144 & 10,03 \\
+  \texttt{TRANSFERRED\_TO} & 92 & 6,41 \\
+  \texttt{COACHED\_PLAYER} & 52 & 3,62 \\
+  \texttt{ASSISTANT\_TO} & 11 & 0,77 \\
+  \texttt{TACTICALLY\_INFLUENCED\_BY} & 10 & 0,70 \\
+  \texttt{REPRESENTED\_BY} & 9 & 0,63 \\
+  \texttt{CONFLICTED\_WITH} & 4 & 0,28 \\
+  \texttt{BROKERED\_TRANSFER} & 1 & 0,07 \\
+  \texttt{LEFT\_CLUB\_DUE\_TO\_CONFLICT} & 1 & 0,07 \\
+  \midrule
+  \textbf{Tổng} & \textbf{1.436} & \textbf{100,00} \\
+  \bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+  \centering
+  \IfFileExists{../outputs/plots/edges_by_relation.png}
+    {\includegraphics[width=0.98\textwidth]{edges_by_relation.png}}
+    {\IfFileExists{outputs/plots/edges_by_relation.png}
+      {\includegraphics[width=0.98\textwidth]{edges_by_relation.png}}
+      {\fbox{\parbox[c][6cm][c]{0.9\textwidth}{\centering Không tìm thấy biểu đồ edges\_by\_relation.png}}}}
+  \caption{Phân bố cạnh theo quan hệ}
+  \label{fig:edge-dist}
+\end{figure}
+
+Quan hệ sự nghiệp có cấu trúc chiếm ưu thế: riêng \texttt{PLAYED\_FOR} đã chiếm 46,24\%.
+Các quan hệ thưa không thể tăng chỉ bằng cách crawl thêm squad; chúng cần trang tiểu sử có
+câu văn phù hợp và đủ endpoint. Dù vậy, graph đã populated đủ 12 loại. Ví dụ cạnh
+\texttt{BROKERED\_TRANSFER} hiện tại là Jorge Mendes $\rightarrow$ Nuno Espírito Santo, với
+destination club Deportivo de La Coruña và câu Wikipedia nêu rõ Mendes đã môi giới thương
+vụ này.
+
+\section{Phân bố theo phương pháp trích xuất}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Nguồn tạo cạnh production}
+  \label{tab:methods}
+  \begin{tabular}{L{7cm}r}
+    \toprule
+    \textbf{Phương pháp} & \textbf{Số cạnh} \\
+    \midrule
+    Infobox/career table & 501 \\
+    Club page & 382 \\
+    Temporal inference & 311 \\
+    spaCy Matcher/PhraseMatcher & 237 \\
+    Wikipedia anchor & 4 \\
+    Dependency rule & 1 \\
+    \midrule
+    \textbf{Tổng} & \textbf{1.436} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Structured extraction và temporal inference tạo phần lớn graph. Text rules chỉ tạo khoảng
+16,5\% số cạnh nhưng đóng vai trò quyết định với các quan hệ xã hội đặc biệt. Số dependency
+rule production thấp không có nghĩa parser không hoạt động; nhiều câu đã được bắt trước bởi
+linear matcher cụ thể hơn và pipeline ưu tiên rule cụ thể để tránh duplicate.
+
+\section{Mạng chiếu xã hội Person--Person}
+
+Projection xã hội giữ các cạnh người--người như teammate, coached player, assistant,
+tactical influence, representation, broker và conflict. Kết quả gồm 423 node, 341 cạnh, 351
+thành phần liên thông và 340 node cô lập. Density bằng 0,00382; degree trung bình 1,612 và
+degree lớn nhất 29.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Một số node có degree cao trong social projection}
+  \label{tab:top-degree}
+  \small
+  \begin{tabular}{L{9cm}r}
+    \toprule
+    \textbf{Node} & \textbf{Degree} \\
+    \midrule
+    Lewis Cook (footballer, born 1997) & 29 \\
+    Mark Travers & 29 \\
+    David Brooks (footballer) & 28 \\
+    Chris Mepham & 25 \\
+    Jefferson Lerma & 22 \\
+    Jack Stacey & 21 \\
+    Jack Wilshere & 19 \\
+    Harry Arter & 18 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Các node đứng đầu chủ yếu thuộc các mùa AFC Bournemouth đã có bảng đội hình đầy đủ. Vì
+vậy degree phản ánh độ phủ nguồn nhiều không kém vị thế xã hội thực tế. Báo cáo không diễn
+giải degree cao thành ``người ảnh hưởng nhất bóng đá'' nếu chưa kiểm soát sampling bias.
+
+% =============================================================================
+\chapter{Đánh giá kết quả và hạn chế}
+\label{chap:evaluation}
+
+\section{Các kết quả đã đạt được}
+
+\begin{enumerate}
+  \item Hoàn thành pipeline từ MediaWiki tới Parquet/CSV, NetworkX và Neo4j.
+  \item Xây dựng ontology 12 quan hệ và đã có ít nhất một cạnh accepted cho cả 12 loại.
+  \item Mọi cạnh production đều có evidence/source; validation mới nhất có
+        \texttt{errors=[]} và \texttt{valid=true}.
+  \item Frontier tự tìm Agent, coach, player, club-season và trang giàu quan hệ mà không cần
+        chọn thủ công bài báo.
+  \item Tách candidate khỏi production; không hạ endpoint gate để tăng số liệu.
+  \item Có regression test cho hướng quan hệ, phủ định, role, danh sách phối hợp, suy diễn
+        thời gian và graph integrity.
+  \item Neo4j cho phép truy vấn trực quan các quan hệ; metric và hình được tạo tái lập bằng
+        CLI.
+\end{enumerate}
+
+\section{Những vấn đề chưa đạt}
+
+\subsection{Chưa hoàn thành đánh giá precision thủ công}
+
+Graph có trạng thái accepted theo luật nhưng chưa có mẫu gán nhãn độc lập đủ lớn để khẳng
+định precision 90\% hoặc một ngưỡng cụ thể. Cần lấy mẫu phân tầng theo relation, cho ít nhất
+hai người gán nhãn đúng/sai/không chắc chắn và báo cáo agreement. Do đó, từ ``accepted'' ở
+đây mang nghĩa vượt quality gate xác định, không phải xác suất đúng đã hiệu chuẩn.
+
+\subsection{Quan hệ hiếm vẫn còn rất ít}
+
+\texttt{BROKERED\_TRANSFER} và \texttt{LEFT\_CLUB\_DUE\_TO\_CONFLICT} mới có một cạnh;
+\texttt{CONFLICTED\_WITH} có bốn cạnh. Wikipedia ít khi viết trực tiếp các sự kiện này, và
+nhiều câu thiếu destination club hoặc endpoint chưa có trang trong snapshot. Giải pháp phù
+hợp là frontier thích nghi theo relation count, mở rộng query theo nhiều cách diễn đạt và
+khai thác anchor trong cùng câu, nhưng vẫn giữ quality gate.
+
+\subsection{Độ phủ định danh còn thấp}
+
+Resolved ID rate toàn node là 36,31\%. Nhiều node Club được materialize từ tên trong bảng
+hoặc anchor nhưng chưa ánh xạ QID/page ID đầy đủ. Production edge đã chặn endpoint chưa
+resolve, song tỷ lệ thấp làm tăng candidate chưa công bố. Cần canonicalization tốt hơn cho
+tên câu lạc bộ, redirect, dấu và hậu tố \texttt{F.C.}.
+
+\subsection{Sampling bias và mạng phân mảnh}
+
+Social projection có 340/423 node cô lập và 351 connected component. Snapshot tập trung vào
+một số mùa/CLB đã crawl đầy đủ; vì vậy mạng chưa đại diện đồng đều cho toàn bộ bóng đá. Việc
+so sánh centrality giữa node có độ phủ nguồn khác nhau phải được thực hiện thận trọng.
+
+\subsection{Pipeline downstream chưa incremental}
+
+Crawler chỉ tải trang mới khi dùng \texttt{--resume}, nhưng preprocess, structured extraction,
+text extraction, inference, validation và analysis đều chạy lại toàn snapshot. Text extraction
+là bước tốn thời gian nhất. Cần chuyển sang artifact per-page/per-revision và chỉ recompute
+phần graph bị ảnh hưởng.
+
+\section{Phân tích candidate}
+
+Trước khi xuất graph, hệ thống ghi nhận 3.602 candidate: 1.436 accepted, 492 rejected và
+1.674 needs-review/unresolved. Tỷ lệ accepted khoảng 39,9\%. Đây không phải precision; nó
+cho thấy quality gate chủ động giữ lại một lượng lớn dữ liệu chưa đủ điều kiện. Các quan hệ
+structured cũng có nhiều candidate vì bảng/anchor tạo node chưa resolve hoặc câu chuyển
+nhượng chứa ngữ cảnh loan/tin đồn.
+
+\section{Rủi ro về nguồn và đạo đức dữ liệu}
+
+Wikipedia có thể sai hoặc thiên lệch; provenance giúp kiểm tra lại nhưng không biến nguồn
+thành sự thật tuyệt đối. Các quan hệ conflict cần đặc biệt cẩn trọng vì có thể ảnh hưởng danh
+tiếng cá nhân. Báo cáo chỉ lặp lại mô tả có nguồn, không suy đoán động cơ và không dùng cạnh
+candidate như kết luận. Raw content được gitignore; khi công bố sample cần giữ attribution và
+tuân thủ CC BY-SA.
+
+% =============================================================================
+\chapter{Kết luận và hướng phát triển}
+\label{chap:conclusion}
+
+Đồ án đã chứng minh có thể xây dựng một mạng quan hệ bóng đá có chứng cứ từ Wikipedia bằng
+pipeline luật xác định. Kết quả 1.198 node, 1.436 cạnh và 12/12 quan hệ populated cho thấy sự
+kết hợp giữa structured extraction, text matcher và temporal inference là khả thi. Việc lưu
+revision, evidence, rule ID và verification status giúp graph có khả năng kiểm toán tốt hơn
+một tập cạnh chỉ có source--target.
+
+Điểm mạnh nổi bật là chính sách Wikipedia-only rõ ràng, frontier tự động, quality gate chặt
+và khả năng tái lập bằng CLI. Mạng đã hỗ trợ cả quan hệ sự nghiệp phổ biến và quan hệ xã hội
+đặc biệt. Neo4j và NetworkX bổ sung hai góc nhìn: truy vấn/hiển thị tương tác và phân tích
+offline.
+
+Tuy nhiên, đồ án chưa thể xem là hoàn tất về mặt nghiên cứu thực nghiệm. Đánh giá precision
+thủ công chưa được thực hiện; quan hệ hiếm vẫn ít; resolved ID rate thấp; graph bị phân mảnh
+và pipeline chưa incremental. Các hạn chế này được ghi nhận thay vì che giấu bằng dữ liệu
+giả hoặc nới lỏng luật.
+
+Các hướng phát triển ưu tiên gồm:
+
+\begin{enumerate}
+  \item xây dựng tập gán nhãn độc lập và báo cáo precision/recall theo relation;
+  \item phân bổ crawl budget thích nghi theo số cạnh và số candidate unresolved;
+  \item bổ sung canonicalization/redirect resolution cho Club và Person;
+  \item cache preprocess/extraction theo page revision để chạy incremental;
+  \item mở rộng club-season cân bằng giữa các câu lạc bộ và mùa;
+  \item thêm dashboard error analysis và provenance drill-down trong Neo4j;
+  \item nghiên cứu community detection và link prediction sau khi giảm sampling bias.
+\end{enumerate}
+
+% =============================================================================
+\appendix
+\chapter{Hướng dẫn tái tạo kết quả}
+\label{app:reproduce}
+
+\section{Cài đặt}
+
+\begin{lstlisting}[language=bash,caption={Cài đặt môi trường Python và khởi động Neo4j}]
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -e .
+python -m spacy download en_core_web_sm
+docker compose up -d
+\end{lstlisting}
+
+Cần khai báo \texttt{WIKI\_USER\_AGENT}, \texttt{NEO4J\_USER},
+\texttt{NEO4J\_PASSWORD} và \texttt{NEO4J\_URI} trong file \texttt{.env}. Không commit
+credential thật lên GitHub.
+
+\section{Chạy pipeline}
+
+\begin{lstlisting}[language=bash,caption={Thu thập batch mới và dựng lại graph}]
+python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover
+python -m football_kg.cli preprocess
+python -m football_kg.cli extract structured
+python -m football_kg.cli extract text
+python -m football_kg.cli infer social
+python -m football_kg.cli validate
+python -m football_kg.cli export graph --format csv
+python -m football_kg.cli analyze stats
+python -m football_kg.cli neo4j import --batch-size 500 --replace
+\end{lstlisting}
+
+\section{Kiểm thử}
+
+\begin{lstlisting}[language=bash,caption={Kiểm tra mã nguồn và regression test}]
+python -m pytest -q
+python -m ruff check src tests
+python -m compileall -q src
+\end{lstlisting}
+
+\chapter{Một số truy vấn Cypher}
+\label{app:cypher}
+
+\begin{lstlisting}[caption={Đếm cạnh theo loại quan hệ}]
+MATCH ()-[r]->()
+RETURN type(r) AS relation, count(*) AS edges
+ORDER BY edges DESC;
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Xem các quan hệ đặc biệt còn thưa}]
+MATCH p=(a)-[r]->(b)
+WHERE type(r) IN [
+  'ASSISTANT_TO',
+  'TACTICALLY_INFLUENCED_BY',
+  'REPRESENTED_BY',
+  'BROKERED_TRANSFER',
+  'CONFLICTED_WITH',
+  'LEFT_CLUB_DUE_TO_CONFLICT'
+]
+RETURN p
+LIMIT 100;
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Kiểm tra chứng cứ của một cạnh môi giới chuyển nhượng}]
+MATCH (agent:Agent)-[r:BROKERED_TRANSFER]->(person:Person)
+RETURN agent.name, person.name, r.context_club_id,
+       r.source_urls, r.rule_ids, r.verification_status;
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Các node có degree cao nhất}]
+MATCH (n:Entity)
+OPTIONAL MATCH (n)-[r]-()
+RETURN n.name AS node, labels(n) AS labels, count(r) AS degree
+ORDER BY degree DESC
+LIMIT 20;
+\end{lstlisting}
+
+\chapter{Repository và từ điển dữ liệu rút gọn}
+\label{app:repository}
+
+\section{Link GitHub}
+
+Mã nguồn xử lý, cấu hình luật, kiểm thử và hướng dẫn chạy được lưu tại:
+
+\begin{center}
+  \Large\href{\GithubRepo}{\texttt{github.com/chimsedinanghehe/ptmxh-football}}
+\end{center}
+
+Remote được đọc trực tiếp từ \texttt{.git/config} của repository tại thời điểm viết báo cáo.
+
+\section{Các bảng dữ liệu chính}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Từ điển artifact chính}
+  \small
+  \begin{tabularx}{\textwidth}{L{4.8cm}Y}
+    \toprule
+    \textbf{Artifact} & \textbf{Nội dung} \\
+    \midrule
+    \texttt{data/interim/pages.jsonl} & Trang đã parse: section, paragraph, anchor, career,
+      role, relation mention và roster. \\
+    \texttt{nodes.parquet} & Entity ID, type, name, alias, role, canonical title và status. \\
+    \texttt{edges.parquet} & Endpoint, relation, context, time, method, rule, evidence và status. \\
+    \texttt{evidence.parquet} & URL, page/revision, section, sentence, retrieval time và license. \\
+    \texttt{candidates.parquet} & Toàn bộ accepted/rejected/needs-review sau deduplication. \\
+    \texttt{relation\_summary.csv} & Candidate và edge count theo relation. \\
+    \texttt{graph\_summary.json} & Tổng node/cạnh, projection, component, density và top degree. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Cấu trúc mã nguồn}
+
+\begin{description}
+  \item[\texttt{ingestion/}] MediaWiki client, cache, crawler và seed/frontier discovery.
+  \item[\texttt{preprocessing/}] HTML parser, infobox, roster, agent/relation mention.
+  \item[\texttt{nlp/}] spaCy pipeline, entity linker, matcher, argument/context và negation.
+  \item[\texttt{extraction/}] structured/text/temporal relation, dedup và quality gate.
+  \item[\texttt{storage/}] Parquet/CSV và Neo4j schema/importer.
+  \item[\texttt{analysis/}] projection, centrality, community, statistics và plots.
+  \item[\texttt{tests/}] unit, regression, integration và graph integrity tests.
+\end{description}
+
+% =============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{mediawiki-api}
+MediaWiki,
+\emph{MediaWiki Action API},
+\url{https://www.mediawiki.org/wiki/API:Main_page},
+truy cập ngày \SnapshotDate.
+
+\bibitem{wikipedia-license}
+Creative Commons,
+\emph{Attribution-ShareAlike 4.0 International},
+\url{https://creativecommons.org/licenses/by-sa/4.0/},
+truy cập ngày \SnapshotDate.
+
+\bibitem{spacy-matcher}
+Explosion AI,
+\emph{Rule-based matching -- spaCy Usage Documentation},
+\url{https://spacy.io/usage/rule-based-matching},
+truy cập ngày \SnapshotDate.
+
+\bibitem{neo4j-docs}
+Neo4j,
+\emph{Neo4j Documentation},
+\url{https://neo4j.com/docs/},
+truy cập ngày \SnapshotDate.
+
+\bibitem{networkx-docs}
+NetworkX Developers,
+\emph{NetworkX Documentation},
+\url{https://networkx.org/documentation/stable/},
+truy cập ngày \SnapshotDate.
+
+\bibitem{beautifulsoup-docs}
+Leonard Richardson,
+\emph{Beautiful Soup Documentation},
+\url{https://www.crummy.com/software/BeautifulSoup/bs4/doc/},
+truy cập ngày \SnapshotDate.
+
+\bibitem{wikipedia}
+Wikimedia Foundation,
+\emph{Wikipedia, the free encyclopedia},
+\url{https://en.wikipedia.org/},
+truy cập ngày \SnapshotDate.
+
+\end{thebibliography}
+
+\end{document}
