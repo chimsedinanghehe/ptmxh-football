@@ -93,7 +93,7 @@ function renderMetrics(summary) {
   const graph = summary?.graph || {};
   const seedTypes = crawl?.seeds?.types || {};
   const seedBreakdown = (crawl?.seeds?.discovered || 0) > 0
-    ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach, ${seedTypes.agents || 0} Agent`
+    ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach, ${seedTypes.agents || 0} Agent, ${seedTypes.relation_pages || 0} trang theo quan hệ`
     : "";
   elements.metricCrawl.textContent = formatNumber(crawl.succeeded || 0);
   elements.metricCrawlDetail.textContent = `${crawl.failed || 0} lỗi, ${crawl.cache_hits || 0} từ cache${seedBreakdown}`;

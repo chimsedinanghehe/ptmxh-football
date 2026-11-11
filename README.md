@@ -1,7 +1,7 @@
 # Football Relation Knowledge Graph
 
-Pipeline xây dựng knowledge graph cầu thủ–huấn luyện viên bóng đá từ Wikipedia và các
-URL tin tức đã duyệt. Toàn bộ relation extraction dùng **spaCy Matcher/PhraseMatcher,
+Pipeline xây dựng knowledge graph cầu thủ–huấn luyện viên bóng đá chỉ từ Wikipedia.
+Toàn bộ relation extraction dùng **spaCy Matcher/PhraseMatcher/DependencyMatcher,
 luật ngữ nghĩa, Infobox và suy diễn thời gian**; dự án không gọi hoặc phụ thuộc LLM.
 
 ## Mở giao diện không cần lệnh
@@ -100,15 +100,16 @@ Các club chỉ suy ra từ tên Infobox được giữ ở trạng thái `unres
 không tự động vào `edges.parquet` trước khi entity linking được duyệt. Dữ liệu roster phải
 có `squad_level=senior`, `roster_status=confirmed`, season và evidence refs.
 
-## Seed discovery và bài báo
+## Seed discovery Wikipedia
 
 ```powershell
 python -m football_kg.cli seeds discover --config config/project.yaml --limit 1
-python -m football_kg.cli crawl articles --input config/targeted_articles.yaml
 ```
 
-Crawler tin tức chỉ đọc URL HTTPS trong allowlist, không tìm toàn web, không vượt paywall
-hoặc anti-bot. Chỉ commit metadata/trích đoạn chứng cứ ngắn khi giấy phép cho phép.
+Production không crawl bài báo hoặc URL ngoài Wikipedia. Các trang Agent, HLV và cầu thủ
+liên quan được phát hiện từ liên kết có ngữ cảnh trong chính các trang Wikipedia đã crawl.
+Frontier còn chạy các truy vấn Wikipedia chung theo loại quan hệ trong `config/seeds.yaml`;
+đây là kết quả tìm kiếm động, không phải danh sách bài viết chọn thủ công.
 
 ## Neo4j
 

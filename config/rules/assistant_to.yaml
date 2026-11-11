@@ -4,5 +4,9 @@ argument_types: {subject: Person, object: Person}
 patterns:
   - {id: assistant_to_active_v2, mode: token_matcher, trigger_lemmas: [serve, work, appoint], phrases: [assistant to, served as assistant to, serving as an assistant to, worked under as assistant, worked as assistant under, assistant coach to, assistant manager to, appointed an assistant coach to, appointed as an assistant coach to, deputy to, deputies to]}
   - {id: assistant_to_passive_v1, mode: dependency_matcher, trigger_lemmas: [assist], phrases: [was assisted by]}
+  - {id: assistant_as_possessive_v1, mode: token_matcher, trigger_lemmas: [appoint, name], phrases: [as his assistant, as her assistant, as their assistant, as his assistant manager, as her assistant manager, as their assistant manager, as his assistant coach, as her assistant coach, as their assistant coach]}
+  - {id: assistant_becoming_possessive_v1, mode: token_matcher, trigger_lemmas: [become], phrases: [becoming his assistant, becoming her assistant, becoming their assistant, became his assistant, became her assistant, became their assistant]}
+  - {id: assistant_under_manager_v1, mode: token_matcher, trigger_lemmas: [work], phrases: [assistant manager under, assistant coach under, worked as an assistant under, worked under]}
+  - {id: assistant_of_manager_v1, mode: token_matcher, trigger_lemmas: [be], phrases: [assistant of manager, assistant to manager, assistant to head coach]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_role_cue: true}
 review: optional

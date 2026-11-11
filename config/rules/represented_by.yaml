@@ -5,5 +5,7 @@ patterns:
   - {id: represented_by_agent_v1, mode: token_matcher, trigger_lemmas: [represent], phrases: [represented by agent, is represented by, was represented by]}
   - {id: agent_subject_represents_v1, mode: token_matcher, trigger_lemmas: [represent], phrases: [represents, represented]}
   - {id: changed_representation_to_v1, mode: token_matcher, trigger_lemmas: [change], phrases: [changed his representation to, changed her representation to]}
+  - {id: possessive_agent_v1, mode: token_matcher, trigger_lemmas: [agent], phrases: [his agent, her agent, their agent, the player's agent, the manager's agent]}
+  - {id: agent_clients_v1, mode: token_matcher, trigger_lemmas: [client], phrases: [clients include, clients including, clients included, whose clients include, his clients include, her clients include]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true, require_agent_role: true}
 review: optional

@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+import re
 from urllib.parse import quote
 
 from bs4 import BeautifulSoup
@@ -12,6 +13,7 @@ from football_kg.preprocessing.agent_parser import (
 )
 
 LOGGER = logging.getLogger(__name__)
+_LEAGUE_SEASON = re.compile(r"^(\d{4}[–—-]\d{2})\s+Premier League$", re.IGNORECASE)
 
 
 def configured_titles(path: str | Path, group: str = "live_smoke") -> list[str]:
@@ -105,6 +107,42 @@ def discover_from_seasons(
         if target_candidates and len(result) >= target_candidates:
             break
     return sorted(result.values(), key=lambda item: item["title"])
+
+
+def discover_club_season_pages(
+    client: MediaWikiClient,
+    seed_path: str | Path = "config/seeds.yaml",
+) -> list[dict[str, str]]:
+    """Construct verifiable Wikipedia club-season article candidates round-robin."""
+    per_season: list[list[dict[str, str]]] = []
+    for season_title in configured_titles(seed_path, "seasons"):
+        match = _LEAGUE_SEASON.match(season_title)
+        if match is None:
+            continue
+        page = client.fetch_page(season_title)
+        rows: list[dict[str, str]] = []
+        for club in discover_club_candidates(page):
+            title = f"{match.group(1)} {club['title']} season"
+            rows.append(
+                {
+                    "title": title,
+                    "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_")),
+                    "discovered_from": str(page.get("url", "")),
+                    "entity_type": "RosterSource",
+                    "role": "roster_source",
+                    "status": "candidate",
+                }
+            )
+        if rows:
+            per_season.append(rows)
+
+    # Interleave seasons so a bounded crawl does not exhaust its budget on one year.
+    result: list[dict[str, str]] = []
+    for index in range(max((len(rows) for rows in per_season), default=0)):
+        for rows in per_season:
+            if index < len(rows):
+                result.append(rows[index])
+    return result
 
 
 def discover_club_people_candidates(
@@ -223,6 +261,66 @@ def discover_agents_from_pages(
     return agents
 
 
+def discover_relation_search_candidates(
+    client: MediaWikiClient,
+    seed_path: str | Path = "config/seeds.yaml",
+    target_candidates: int | None = None,
+    exclude_titles: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Discover relation-rich pages from generic Wikipedia search queries.
+
+    This deliberately stores queries, not hand-picked article titles. Results are
+    interleaved so one abundant relation cannot consume the entire crawl batch.
+    """
+    search = getattr(client, "search_titles", None)
+    if not callable(search):
+        return []
+    config = load_yaml(seed_path)
+    queries = [row for row in config.get("relation_searches", []) if row.get("query")]
+    excluded = {title.casefold() for title in (exclude_titles or set())}
+    per_query: list[list[dict[str, str]]] = []
+    for row in queries:
+        query = str(row["query"])
+        try:
+            titles = search(query, limit=25)
+        except Exception as exc:  # one search must not stop the crawl frontier
+            LOGGER.warning("Could not search Wikipedia for %r: %s", query, exc)
+            continue
+        candidates: list[dict[str, str]] = []
+        for title in titles:
+            if title.casefold() in excluded or title.casefold().startswith("list of "):
+                continue
+            candidates.append(
+                {
+                    "title": title,
+                    "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_")),
+                    "discovered_from": f"wikipedia-search:{query}",
+                    "entity_type": "Person",
+                    "role": str(row.get("role", "person")),
+                    "relation_type": str(row.get("relation_type", "")),
+                    "status": "candidate",
+                }
+            )
+        if candidates:
+            per_query.append(candidates)
+
+    result: list[dict[str, str]] = []
+    seen = set(excluded)
+    for index in range(max((len(rows) for rows in per_query), default=0)):
+        for rows in per_query:
+            if index >= len(rows):
+                continue
+            candidate = rows[index]
+            key = candidate["title"].casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(candidate)
+            if target_candidates and len(result) >= target_candidates:
+                return result
+    return result
+
+
 def discover_targeted_people_from_pages(
     client: MediaWikiClient,
     source_titles: list[str],
@@ -233,7 +331,7 @@ def discover_targeted_people_from_pages(
     """Discover agents and relation targets with one cached HTML parse per source."""
     seen = {title.casefold() for title in (exclude_titles or set())}
     agents: list[dict[str, str]] = []
-    related: list[dict[str, str]] = []
+    related_by_kind: dict[str, list[dict[str, str]]] = {}
     for source_title in source_titles:
         try:
             page = client.fetch_page(source_title)
@@ -270,7 +368,8 @@ def discover_targeted_people_from_pages(
             if not title or key in seen:
                 continue
             seen.add(key)
-            related.append(
+            relationship = mention.get("relationship", "other")
+            related_by_kind.setdefault(relationship, []).append(
                 {
                     "title": title,
                     "url": mention["url"],
@@ -280,12 +379,57 @@ def discover_targeted_people_from_pages(
                     "status": "candidate",
                 }
             )
+        agents_done = agent_target is not None and len(agents) >= agent_target
+        # When relation endpoints are requested, scan every cached page. Otherwise
+        # abundant assistant mentions near the start of the alphabet starve rare
+        # agent-transfer and conflict endpoints later in the corpus.
+        if agents_done and relation_target == 0:
+            break
+
+    # Interleave each relation bucket by source biography. A long agent page can
+    # list dozens of deals; source diversity ensures another agent's endpoint is
+    # crawled before the first page consumes every reserved slot.
+    for relationship, rows in related_by_kind.items():
+        by_source: dict[str, list[dict[str, str]]] = {}
+        for row in rows:
+            by_source.setdefault(row["discovered_from"], []).append(row)
+        interleaved: list[dict[str, str]] = []
+        for index in range(max((len(items) for items in by_source.values()), default=0)):
+            for items in by_source.values():
+                if index < len(items):
+                    interleaved.append(items[index])
+        related_by_kind[relationship] = interleaved
+
+    priority = [
+        "brokered_transfer",
+        "represented_client",
+        "conflict",
+        "assistant",
+        "tactical",
+    ]
+    related: list[dict[str, str]] = []
+    # Reserve two slots for the only still-empty ontology relation, then continue
+    # round-robin so every sparse relation family receives crawl capacity.
+    brokered = related_by_kind.get("brokered_transfer", [])
+    related.extend(brokered[:2])
+    offsets = {key: (2 if key == "brokered_transfer" else 0) for key in priority}
+    while relation_target is None or len(related) < relation_target:
+        added = False
+        remaining_kinds = sorted(set(related_by_kind) - set(priority))
+        for key in [*priority, *remaining_kinds]:
+            rows = related_by_kind.get(key, [])
+            index = offsets.get(key, 0)
+            if index >= len(rows):
+                continue
+            related.append(rows[index])
+            offsets[key] = index + 1
+            added = True
             if relation_target and len(related) >= relation_target:
                 break
-        agents_done = agent_target is not None and len(agents) >= agent_target
-        related_done = relation_target is not None and len(related) >= relation_target
-        if agents_done and related_done:
+        if not added:
             break
+    if relation_target is not None:
+        related = related[:relation_target]
     return agents, related
 
 
@@ -304,12 +448,27 @@ def discover_mixed_titles(
         limit,
     )
     if len(base) >= limit:
-        return base, {"clubs": 0, "players": 0, "coaches": 0, "agents": 0}
+        return base, {
+            "clubs": 0,
+            "players": 0,
+            "coaches": 0,
+            "agents": 0,
+            "relation_pages": 0,
+        }
 
     remaining = limit - len(base)
+    relation_page_budget = min(remaining, max(2, (limit * 3) // 10))
+    relation_pages = discover_relation_search_candidates(
+        client,
+        seed_path,
+        target_candidates=relation_page_budget,
+        exclude_titles={*excluded, *base},
+    )
+    with_relation_pages = merge_discovered_titles(base, relation_pages, limit)
+    remaining = limit - len(with_relation_pages)
     # Agent pages are rare and directly support the assignment's commercial relation.
-    # Scan completed cached biographies first, reserving at most 10% of each batch.
-    special_budget = min(remaining, max(2, limit // 5))
+    # Scan completed cached biographies to resolve endpoints linked by earlier pages.
+    special_budget = min(remaining, max(2, (limit * 2) // 5))
     agent_budget = min(special_budget, max(1, limit // 10))
     relation_budget = max(0, special_budget - agent_budget)
     agent_sources = sorted(
@@ -321,22 +480,37 @@ def discover_mixed_titles(
         agent_sources,
         agent_target=agent_budget,
         relation_target=relation_budget,
-        exclude_titles={*excluded, *base},
+        exclude_titles={*excluded, *with_relation_pages},
     )
-    with_special = merge_discovered_titles(base, [*agents, *related_people], limit)
+    with_special = merge_discovered_titles(
+        with_relation_pages, [*agents, *related_people], limit
+    )
     remaining = limit - len(with_special)
+    season_page_budget = min(remaining, max(1, limit // 5))
+    all_season_pages = discover_club_season_pages(client, seed_path)
+    unseen_season_pages = [
+        row
+        for row in all_season_pages
+        if row["title"].casefold() not in excluded
+        and row["title"].casefold() not in {title.casefold() for title in with_special}
+    ]
+    selected_season_pages = unseen_season_pages[:season_page_budget]
+    with_season_pages = merge_discovered_titles(
+        with_special, selected_season_pages, limit
+    )
+    remaining = limit - len(with_season_pages)
     # Roughly 20% new club pages leaves most crawl capacity for people pages. Previously
     # crawled clubs remain discovery sources, but cannot consume a new batch slot.
     club_budget = min(remaining, max(1, limit // 5))
     all_clubs = discover_from_seasons(client, seed_path)
-    selected_keys = {title.casefold() for title in with_special}
+    selected_keys = {title.casefold() for title in with_season_pages}
     unseen_clubs = [
         row
         for row in all_clubs
         if row["title"].casefold() not in excluded | selected_keys
     ]
     selected_clubs = unseen_clubs[:club_budget]
-    with_clubs = merge_discovered_titles(with_special, selected_clubs, limit)
+    with_clubs = merge_discovered_titles(with_season_pages, selected_clubs, limit)
 
     discovery_sources = merge_discovered_titles(
         configured,
@@ -347,6 +521,7 @@ def discover_mixed_titles(
                 if row["title"].casefold() in excluded
             ],
             *selected_clubs,
+            *selected_season_pages,
         ],
     )
     people_needed = max(0, limit - len(with_clubs))
@@ -359,8 +534,10 @@ def discover_mixed_titles(
 
     # Remaining clubs are a fallback when a club has no parseable manager/squad links.
     all_candidates = [
+        *relation_pages,
         *agents,
         *related_people,
+        *selected_season_pages,
         *selected_clubs,
         *people,
         *unseen_clubs[club_budget:],
@@ -379,6 +556,13 @@ def discover_mixed_titles(
             row["title"].casefold() in selected and row.get("role") == "coach"
             for row in related_people
         ),
-        "agents": sum(row["title"].casefold() in selected for row in agents),
+        "agents": sum(row["title"].casefold() in selected for row in agents)
+        + sum(
+            row["title"].casefold() in selected and row.get("role") == "agent"
+            for row in relation_pages
+        ),
+        "relation_pages": sum(
+            row["title"].casefold() in selected for row in relation_pages
+        ),
     }
     return titles, counts

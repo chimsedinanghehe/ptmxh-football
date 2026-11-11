@@ -1,6 +1,7 @@
 import pytest
 
 from football_kg.extraction.text_relations import TextRelationExtractor
+from football_kg.models.entity import Entity
 
 
 @pytest.mark.parametrize(
@@ -112,3 +113,132 @@ def test_conflict_departure_uses_career_club_and_keeps_destination_context(entit
     )
     assert relation.target_id == "fixture:club-x"
     assert relation.context_club_id == "fixture:club-y"
+
+
+def test_wikipedia_assistant_as_possessive_direction(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Coach Beta appointed Coach Alpha as his assistant manager.",
+        "fixture://wikipedia-assistant",
+        page_title="Coach Beta",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "ASSISTANT_TO")
+    assert relation.source_id == "fixture:coach-alpha"
+    assert relation.target_id == "fixture:coach-beta"
+
+
+def test_wikipedia_inflected_tactical_influence_matches_dependency_rule(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Coach Alpha's tactics are influenced by Coach Beta.",
+        "fixture://wikipedia-tactics",
+    )
+
+    relation = next(
+        row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
+    )
+    assert relation.source_id == "fixture:coach-alpha"
+    assert relation.target_id == "fixture:coach-beta"
+
+
+def test_coordinated_tactical_targets_are_all_extracted(entities) -> None:
+    expanded = [
+        *entities,
+        Entity(
+            entity_id="fixture:coach-gamma",
+            entity_type="Person",
+            name="Coach Gamma",
+            roles=["coach"],
+        ),
+        Entity(
+            entity_id="fixture:coach-delta",
+            entity_type="Person",
+            name="Coach Delta",
+            roles=["coach"],
+        ),
+    ]
+    rows, _ = TextRelationExtractor(expanded).extract(
+        "Coach Alpha's tactics are influenced by Coach Beta, Coach Gamma, and Coach Delta.",
+        "fixture://wikipedia-coordinated-tactics",
+    )
+
+    targets = {
+        row.target_id
+        for row in rows
+        if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
+    }
+    assert targets == {
+        "fixture:coach-beta",
+        "fixture:coach-gamma",
+        "fixture:coach-delta",
+    }
+
+
+def test_wikipedia_possessive_agent_relation(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Player Alpha said his agent Agent Z handled the talks.",
+        "fixture://wikipedia-agent",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "REPRESENTED_BY")
+    assert relation.source_id == "fixture:player-alpha"
+    assert relation.target_id == "fixture:agent-z"
+
+
+def test_agent_client_list_creates_multiple_representation_relations(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Agent Z's clients include Player Alpha and Player Beta.",
+        "fixture://wikipedia-agent-clients",
+        page_title="Agent Z",
+    )
+
+    sources = {
+        row.source_id
+        for row in rows
+        if str(row.relation_type) == "REPRESENTED_BY"
+        and str(row.verification_status) == "accepted"
+    }
+    assert sources == {"fixture:player-alpha", "fixture:player-beta"}
+    assert {
+        row.target_id
+        for row in rows
+        if str(row.relation_type) == "REPRESENTED_BY"
+    } == {"fixture:agent-z"}
+
+
+def test_agent_oversaw_transfer_is_brokered_transfer(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Agent Z oversaw the transfer of Player Alpha from Club X to Club Y.",
+        "fixture://wikipedia-agent-transfer",
+        page_title="Agent Z",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "BROKERED_TRANSFER")
+    assert relation.source_id == "fixture:agent-z"
+    assert relation.target_id == "fixture:player-alpha"
+    assert relation.context_club_id == "fixture:club-y"
+    assert str(relation.verification_status) == "accepted"
+
+
+def test_wikipedia_plural_dispute_relation(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Coach Beta had disputes with Player Alpha at the football club.",
+        "fixture://wikipedia-conflict",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "CONFLICTED_WITH")
+    assert relation.source_id == "fixture:coach-beta"
+    assert relation.target_id == "fixture:player-alpha"
+
+
+def test_wikipedia_conflict_before_departure_order(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "After clashing with Coach Beta, Player Alpha agreed to leave Club X.",
+        "fixture://wikipedia-conflict-departure",
+    )
+
+    relation = next(
+        row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT"
+    )
+    assert relation.source_id == "fixture:player-alpha"
+    assert relation.target_id == "fixture:club-x"
+    assert relation.context_person_id == "fixture:coach-beta"

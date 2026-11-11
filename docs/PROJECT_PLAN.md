@@ -6,6 +6,10 @@
 > context, negation/hypothetical/rumour gates vì hiện chưa thể duyệt tay. Xem số liệu thật và
 > giới hạn đánh giá trong `docs/PROGRESS.md` và ontology hiện hành trong
 > `docs/RELATION_ONTOLOGY.md`.
+>
+> **Cập nhật chính sách nguồn:** production chỉ sử dụng trang Wikipedia. Agent, môi giới
+> chuyển nhượng, ảnh hưởng chiến thuật và mâu thuẫn phải có evidence từ Wikipedia; không
+> duy trì hoặc yêu cầu danh sách bài báo chọn thủ công.
 
 > **Tài liệu đặc tả cho Codex triển khai trực tiếp.** Ngôn ngữ tài liệu: tiếng Việt; tên class, bảng, cột, quan hệ và hàm sử dụng tiếng Anh.  
 > **Đề tài số 7:** Xây dựng mạng lưới cầu thủ và huấn luyện viên bóng đá quốc tế bằng xử lý ngôn ngữ tự nhiên.  
@@ -199,7 +203,7 @@ Lưu evidence trong `data/processed/evidence.parquet` với: `evidence_id`, `sou
 - Viết `seed_discovery.py`: đọc liên kết theo mục Teams / Clubs / Squads và lọc tên trang; log nguồn mỗi seed. Không giả định HTML/mục trang năm nào cũng giống nhau.
 - Từ CLB và danh sách đội hình có nguồn, thu thập `roster_records` theo mùa, Player, Coach, và link đến Wikipedia biography.
 - Crawl biography sau khi xác minh là Player/Coach liên quan phạm vi; có cơ chế lọc disambiguation pages, người cùng tên, người không chơi bóng đá.
-- Với các quan hệ hiếm, duy trì `config/targeted_articles.yaml`: URL bài báo đã được nhóm lựa chọn thủ công, chủ đề ảnh hưởng chiến thuật, trợ lý HLV, môi giới, mâu thuẫn; **không lấy tin đồn chưa xác thực**.
+- Với các quan hệ hiếm, mở rộng frontier từ liên kết có ngữ cảnh trong các trang Wikipedia đã crawl; **không lấy tin đồn chưa xác thực và không dùng bài báo ngoài Wikipedia**.
 
 ### 3.3 Client Wikimedia/API
 
@@ -353,7 +357,7 @@ football-relation-kg/
 ├── config/
 │   ├── project.yaml                # mùa giải, ngưỡng, đường dẫn, batch sizes
 │   ├── seeds.yaml                  # Wikipedia seed URLs
-│   ├── targeted_articles.yaml      # bài báo được cho phép, do người rà soát
+│   ├── targeted_articles.yaml      # legacy, để rỗng theo chính sách Wikipedia-only
 │   ├── entity_aliases.yaml         # curated aliases / exceptional cases
 │   ├── stop_patterns.yaml          # denylist rumor/hypothetical/negation
 │   └── rules/
@@ -379,7 +383,7 @@ football-relation-kg/
 │   ├── ingestion/
 │   │   ├── mediawiki_client.py
 │   │   ├── wikidata_client.py
-│   │   ├── news_source.py          # allowlisted sources only
+│   │   ├── news_source.py          # legacy; production CLI không sử dụng
 │   │   ├── seed_discovery.py
 │   │   ├── crawler.py
 │   │   └── cache.py
@@ -646,10 +650,7 @@ python -m football_kg.cli seeds discover --config config/project.yaml
 # 2. Crawl Wikipedia theo seed, có thể giới hạn chạy thử
 python -m football_kg.cli crawl wikipedia --limit 30 --resume
 
-# 3. Crawl URL news có trong allowlist (không tự tìm toàn web)
-python -m football_kg.cli crawl articles --input config/targeted_articles.yaml
-
-# 4. Tiền xử lý
+# 3. Tiền xử lý
 python -m football_kg.cli preprocess --input data/raw
 
 # 5. NER/linking và trích xuất facts từ bảng Infobox

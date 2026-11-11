@@ -4,5 +4,8 @@ argument_types: {subject: Person, object: Person}
 patterns:
   - {id: clashed_with_v1, mode: dependency_matcher, trigger_lemmas: [clash], phrases: [clashed with]}
   - {id: public_dispute_v2, mode: token_matcher, trigger_lemmas: [have, fall], phrases: [had a public dispute with, fell out with, falling out with, after falling out with, following a dispute with]}
+  - {id: direct_dispute_v1, mode: dependency_matcher, trigger_lemmas: [dispute], phrases: [dispute with, disputes with, had a dispute with, following disputes with]}
+  - {id: professional_rift_v1, mode: token_matcher, trigger_lemmas: [develop], phrases: [rift with, developed a rift with, relationship broke down with, strained relationship with]}
+  - {id: argument_with_v1, mode: token_matcher, trigger_lemmas: [argue], phrases: [argument with, heated argument with, row with, public row with]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_football_context: true}
 review: optional

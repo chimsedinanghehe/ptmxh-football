@@ -22,12 +22,14 @@ from football_kg.evaluation.sampling import annotation_rows, stratified_sample
 from football_kg.extraction.coach_player_inference import infer_coached_players
 from football_kg.extraction.deduplicator import deduplicate_relations
 from football_kg.extraction.quality_gates import accepted_relations, validate_graph
-from football_kg.extraction.structured_relations import extract_structured_pages
+from football_kg.extraction.structured_relations import (
+    extract_structured_pages,
+    extract_temporal_inputs,
+)
 from football_kg.extraction.teammate_inference import infer_teammates
 from football_kg.extraction.text_relations import TextRelationExtractor
 from football_kg.ingestion.crawler import crawl_titles
 from football_kg.ingestion.mediawiki_client import MediaWikiClient
-from football_kg.ingestion.news_source import fetch_allowlisted
 from football_kg.ingestion.seed_discovery import (
     configured_titles,
     discover_from_seasons,
@@ -145,7 +147,13 @@ def crawl_wikipedia(
     titles = list(configured)
     configured_count = len(configured)
     discovered_count = 0
-    discovered_types = {"clubs": 0, "players": 0, "coaches": 0, "agents": 0}
+    discovered_types = {
+        "clubs": 0,
+        "players": 0,
+        "coaches": 0,
+        "agents": 0,
+        "relation_pages": 0,
+    }
     with MediaWikiClient(
         api_url=settings.crawl.api_url,
         timeout_seconds=settings.crawl.timeout_seconds,
@@ -187,11 +195,10 @@ def crawl_articles(
     input: Path = typer.Option(Path("config/targeted_articles.yaml"), exists=True),
     output: Path = typer.Option(Path("data/raw/articles")),
 ) -> None:
-    user_agent = os.getenv("WIKI_USER_AGENT", "")
-    if not user_agent:
-        raise typer.BadParameter("WIKI_USER_AGENT must be configured")
-    written = fetch_allowlisted(input, output, user_agent)
-    typer.echo(f"Fetched {len(written)} allowlisted articles")
+    del input, output
+    raise typer.BadParameter(
+        "article crawling is disabled: production evidence is Wikipedia-only"
+    )
 
 
 @app.command("preprocess")
@@ -211,10 +218,22 @@ def extract_structured(
 ) -> None:
     pages = read_preprocessed(input)
     entities, evidence, relations = extract_structured_pages(pages)
+    memberships, spells, temporal_evidence = extract_temporal_inputs(pages, entities)
+    evidence.extend(temporal_evidence)
     write_table(entities, output / "nodes.parquet", model=Entity)
     write_table(evidence, output / "evidence.parquet", model=Evidence)
     write_table(relations, output / "structured_candidates.parquet", model=Relation)
-    typer.echo(f"Structured extraction: {len(entities)} entities, {len(relations)} candidates")
+    write_table(
+        memberships,
+        output / "roster_memberships.parquet",
+        model=RosterMembership,
+    )
+    write_table(spells, output / "manager_spells.parquet", model=ManagerSpell)
+    typer.echo(
+        "Structured extraction: "
+        f"{len(entities)} entities, {len(relations)} candidates, "
+        f"{len(memberships)} roster memberships, {len(spells)} manager spells"
+    )
 
 
 @extract_app.command("text")
@@ -228,22 +247,29 @@ def extract_text(
     extractor = TextRelationExtractor(entities, rules_dir=rules)
     relations: list[Relation] = []
     evidence: list[Evidence] = []
+    paragraphs: list[tuple[str, dict[str, object], dict[str, object]]] = []
     for page in read_preprocessed(pages):
         for section in page.get("sections", []):
             for paragraph in section.get("paragraphs", []):
-                for sentence in extractor.nlp(paragraph).sents:
-                    found, items = extractor.extract(
-                        sentence,
-                        str(page.get("url")),
-                        str(page.get("page_id")),
-                        str(page.get("revision_id")),
-                        str(section.get("heading")),
-                        "wikipedia",
-                        str(page.get("title")),
-                        page.get("career", {}),
-                    )
-                    relations.extend(found)
-                    evidence.extend(items)
+                paragraphs.append((str(paragraph), page, section))
+    docs = extractor.nlp.pipe(
+        (paragraph for paragraph, _, _ in paragraphs),
+        batch_size=64,
+    )
+    for doc, (_, page, section) in zip(docs, paragraphs, strict=True):
+        for sentence in doc.sents:
+            found, items = extractor.extract(
+                sentence,
+                str(page.get("url")),
+                str(page.get("page_id")),
+                str(page.get("revision_id")),
+                str(section.get("heading")),
+                "wikipedia",
+                str(page.get("title")),
+                page.get("career", {}),
+            )
+            relations.extend(found)
+            evidence.extend(items)
     write_table(relations, output, model=Relation)
     write_table(evidence, output.with_name("text_evidence.parquet"), model=Evidence)
     typer.echo(f"Text extraction: {len(relations)} candidates")

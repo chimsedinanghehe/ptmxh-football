@@ -1,624 +1,86 @@
 {
-  "active_files": 360,
-  "cache_hits": 0,
+  "active_files": 449,
+  "cache_hits": 2,
   "failed": 0,
   "failures": [],
-  "generated_at": "2026-11-10T17:35:04+00:00",
+  "generated_at": "2026-11-11T07:42:01+00:00",
   "pages": [
     {
       "cache_hit": false,
-      "page_id": "56584892",
-      "revision_id": "1383644340",
-      "title": "Lisandro Martínez"
+      "page_id": "416895",
+      "revision_id": "1384015528",
+      "title": "Kit Symons"
     },
     {
       "cache_hit": false,
-      "page_id": "64527008",
-      "revision_id": "1384710674",
-      "title": "Sebastian Berhalter"
+      "page_id": "15228585",
+      "revision_id": "1382372503",
+      "title": "Kang Chul"
     },
     {
       "cache_hit": false,
-      "page_id": "68484618",
-      "revision_id": "1382672993",
-      "title": "Nico González (footballer, born 2002)"
+      "page_id": "23866703",
+      "revision_id": "1383844369",
+      "title": "Thomas Tuchel"
     },
     {
       "cache_hit": false,
-      "page_id": "77394761",
-      "revision_id": "1384487152",
-      "title": "Lucien Mahovo"
+      "page_id": "67171068",
+      "revision_id": "1382739029",
+      "title": "Liel Abada"
     },
     {
       "cache_hit": false,
-      "page_id": "54028601",
-      "revision_id": "1382876105",
-      "title": "Nicolás Domínguez"
+      "page_id": "739547",
+      "revision_id": "1384917968",
+      "title": "José Mourinho"
     },
     {
       "cache_hit": false,
-      "page_id": "45497152",
-      "revision_id": "1384600430",
-      "title": "Joe Rothwell"
+      "page_id": "50228240",
+      "revision_id": "1383652154",
+      "title": "Dean David"
     },
     {
-      "cache_hit": false,
-      "page_id": "71586916",
-      "revision_id": "1384310370",
-      "title": "Zach Abbott"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "48705943",
-      "revision_id": "1383640919",
-      "title": "Svante Ingelsson"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "59552530",
-      "revision_id": "1384726858",
-      "title": "Brian Brobbey"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65921555",
-      "revision_id": "1384812819",
-      "title": "Marko Stamenić"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "61423411",
-      "revision_id": "1384484324",
-      "title": "Conor Gallagher"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "61575562",
-      "revision_id": "1382180840",
-      "title": "Mattie Pollock"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "56257453",
-      "revision_id": "1383724436",
-      "title": "Felix Horn Myhre"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65614414",
-      "revision_id": "1384448270",
-      "title": "Arne Engels"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "69190244",
-      "revision_id": "1382754953",
-      "title": "Jordan James (footballer, born 2004)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "54333646",
-      "revision_id": "1384849908",
-      "title": "Erling Haaland"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "51923340",
-      "revision_id": "1382736236",
-      "title": "David Brooks (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "59196657",
-      "revision_id": "1384507677",
-      "title": "Bukayo Saka"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "37434748",
-      "revision_id": "1384703425",
-      "title": "John McGinn"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "47944642",
-      "revision_id": "1384083780",
-      "title": "Mathias Jensen"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72648908",
-      "revision_id": "1381891794",
-      "title": "Stefanos Tzimas"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "32335947",
-      "revision_id": "1383720309",
-      "title": "Jamie Vardy"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "71300069",
-      "revision_id": "1384330943",
-      "title": "Yousef Salech"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "54132604",
-      "revision_id": "1384503143",
-      "title": "Pedro Neto"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "47516223",
-      "revision_id": "1383504855",
-      "title": "Jefferson Lerma"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "40522842",
-      "revision_id": "1384798314",
-      "title": "Jack Grealish"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "74725554",
-      "revision_id": "1384594678",
-      "title": "Gonzalo García (footballer, born 2004)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "47627982",
-      "revision_id": "1382376804",
-      "title": "Lynden Gooch"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "66747564",
-      "revision_id": "1382652687",
-      "title": "Sorba Thomas"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "67219687",
-      "revision_id": "1384578379",
-      "title": "Abdul Fatawu"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "54260773",
-      "revision_id": "1382736148",
-      "title": "Daniel James (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "44706599",
-      "revision_id": "1383184845",
-      "title": "Conor Chaplin"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "63996605",
-      "revision_id": "1384517048",
-      "title": "Florian Wirtz"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "75257337",
-      "revision_id": "1384308855",
-      "title": "Jake Richards (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "55038279",
-      "revision_id": "1383835428",
-      "title": "Mason Mount"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72814027",
-      "revision_id": "1383756274",
-      "title": "Will Lankshear"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "46903611",
-      "revision_id": "1382903937",
-      "title": "Joelinton"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "61901982",
-      "revision_id": "1383684131",
-      "title": "Darlin Yongwa"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "22373864",
-      "revision_id": "1383526496",
-      "title": "Chris Wood (footballer, born 1991)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "49747864",
-      "revision_id": "1384335427",
-      "title": "Hamza Choudhury"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "71389397",
-      "revision_id": "1384311627",
-      "title": "Léo Scienza"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "63321816",
-      "revision_id": "1384798342",
-      "title": "Jack McGlynn"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "69233740",
-      "revision_id": "1383534696",
-      "title": "Nilson Angulo"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "76195694",
-      "revision_id": "1383162284",
-      "title": "Melker Widell"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "47469008",
-      "revision_id": "1382742400",
-      "title": "Richarlison"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "76977959",
-      "revision_id": "1384688047",
-      "title": "Othmane Maamma"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "55310867",
-      "revision_id": "1382754546",
-      "title": "Jayson Molumby"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "53414007",
-      "revision_id": "1384382792",
-      "title": "Joël Piroe"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "33596980",
-      "revision_id": "1384819890",
-      "title": "Raúl Jiménez"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "62104208",
-      "revision_id": "1384813494",
-      "title": "Rayan Cherki"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "67497758",
-      "revision_id": "1383108132",
-      "title": "Alex Scott (footballer, born 2003)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "42786704",
-      "revision_id": "1384305962",
-      "title": "Martin Ødegaard"
+      "cache_hit": true,
+      "page_id": "57488558",
+      "revision_id": "1384515913",
+      "title": "2018–19 Arsenal F.C. season"
     },
     {
-      "cache_hit": false,
-      "page_id": "54068737",
-      "revision_id": "1384833390",
-      "title": "Boubacar Kamara"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "62928637",
-      "revision_id": "1384796898",
-      "title": "Igor Thiago"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65426039",
-      "revision_id": "1384841815",
-      "title": "Georginio Rutter"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "18674058",
-      "revision_id": "1384608440",
-      "title": "Marcus Edwards"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "66746760",
-      "revision_id": "1384467677",
-      "title": "Rubin Colwill"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "60453906",
-      "revision_id": "1382799275",
-      "title": "João Pedro (footballer, born 2001)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "55376908",
-      "revision_id": "1384702426",
-      "title": "Eddie Nketiah"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "73099119",
-      "revision_id": "1384296550",
-      "title": "Thierno Barry (footballer, born 2002)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "73415150",
-      "revision_id": "1383515163",
-      "title": "César Palacios (footballer, born 2004)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "58166022",
-      "revision_id": "1383639458",
-      "title": "Archie Collins"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65433412",
-      "revision_id": "1382736602",
-      "title": "Eliot Matazo"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72874978",
-      "revision_id": "1382193325",
-      "title": "Sindre Walle Egeli"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "53016129",
-      "revision_id": "1383097488",
-      "title": "Sean Longstaff"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "74626623",
-      "revision_id": "1383813389",
-      "title": "Admir Bristrić"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "54622721",
-      "revision_id": "1384559446",
-      "title": "Dominik Szoboszlai"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "49058953",
-      "revision_id": "1384309007",
-      "title": "Liam Walsh (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "37898553",
-      "revision_id": "1384704166",
-      "title": "Bruno Fernandes"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "49851422",
-      "revision_id": "1384615542",
-      "title": "Riley McGree"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "80770618",
-      "revision_id": "1383878464",
-      "title": "Aladji Bamba"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "61544130",
-      "revision_id": "1384487197",
-      "title": "Ben Chrisene"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "52800908",
-      "revision_id": "1383526249",
-      "title": "Morgan Gibbs-White"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72049220",
-      "revision_id": "1383721112",
-      "title": "Tom Cannon (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "69858579",
-      "revision_id": "1382581204",
-      "title": "Caspar Jander"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "61704622",
-      "revision_id": "1384311806",
-      "title": "Ethan Galbraith"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72688989",
-      "revision_id": "1384528899",
-      "title": "Chris Rigg"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "62353982",
-      "revision_id": "1383162368",
-      "title": "Elijah Just"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "43552949",
-      "revision_id": "1382668393",
-      "title": "James Maddison"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "67621505",
-      "revision_id": "1382035689",
-      "title": "Edoardo Bove"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "82305026",
-      "revision_id": "1381577720",
-      "title": "Barney Stewart"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "57974460",
-      "revision_id": "1384448332",
-      "title": "Manor Solomon"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "41809630",
-      "revision_id": "1384225440",
-      "title": "Adam Armstrong (footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "59155375",
-      "revision_id": "1384845665",
-      "title": "Jérémy Doku"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "62320704",
-      "revision_id": "1384698325",
-      "title": "Evanilson (footballer, born 1999)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "52923407",
-      "revision_id": "1384305865",
-      "title": "Eberechi Eze"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "44612006",
-      "revision_id": "1383650778",
-      "title": "Emiliano Buendía"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "55297338",
-      "revision_id": "1382904164",
-      "title": "Josh Dasilva"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "72333530",
-      "revision_id": "1384841397",
-      "title": "Yankuba Minteh"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "68427926",
-      "revision_id": "1384462819",
-      "title": "Zeki Amdouni"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "70839236",
-      "revision_id": "1384482893",
-      "title": "Ollie Tanner"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65462052",
-      "revision_id": "1384511342",
-      "title": "Cole Palmer"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "65654082",
-      "revision_id": "1383952461",
-      "title": "Yeremy Pino"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "60163660",
-      "revision_id": "1383032655",
-      "title": "Mark Travers"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "64503398",
-      "revision_id": "1384479041",
-      "title": "Rodrigo Muniz (Brazilian footballer)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "70268028",
-      "revision_id": "1383639475",
-      "title": "Joe Taylor (footballer, born 2002)"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "40341061",
-      "revision_id": "1384484542",
-      "title": "Oli McBurnie"
-    },
-    {
-      "cache_hit": false,
-      "page_id": "55295512",
-      "revision_id": "1384623119",
-      "title": "Zian Flemming"
+      "cache_hit": true,
+      "page_id": "59941006",
+      "revision_id": "1376892605",
+      "title": "2019–20 Arsenal F.C. season"
     },
     {
       "cache_hit": false,
-      "page_id": "46519908",
-      "revision_id": "1382736441",
-      "title": "Dominic Calvert-Lewin"
+      "page_id": "52748696",
+      "revision_id": "1382759717",
+      "title": "Yoane Wissa"
     },
     {
       "cache_hit": false,
-      "page_id": "58310837",
-      "revision_id": "1384081413",
-      "title": "Liam Cullen"
+      "page_id": "78292154",
+      "revision_id": "1382394803",
+      "title": "Ruairi McConville"
     }
   ],
-  "requested": 100,
+  "requested": 10,
   "seeds": {
     "auto_discover": true,
-    "available": 100,
+    "available": 10,
     "configured": 3,
-    "discovered": 100,
-    "new_batch": 100,
-    "previously_completed": 260,
+    "discovered": 10,
+    "new_batch": 10,
+    "previously_completed": 440,
     "types": {
+      "agents": 0,
       "clubs": 0,
       "coaches": 0,
-      "players": 100
+      "players": 2,
+      "relation_pages": 3
     }
   },
-  "succeeded": 100
+  "succeeded": 10
 }

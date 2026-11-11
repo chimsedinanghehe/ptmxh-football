@@ -29,6 +29,11 @@ _ASSISTANT_STAFF_TARGET = re.compile(
     r"\b(?:head\s+coach|manager)\s*$",
     re.IGNORECASE,
 )
+_AFTER_ASSISTANT_ROLE = re.compile(
+    r"^[\s,()–—-]*(?:as\s+(?:his|her|their)\s+|as\s+(?:an?\s+)?)"
+    r"assistant(?:\s+coach|\s+manager)?\b",
+    re.IGNORECASE,
+)
 _TACTICAL_TARGET = re.compile(
     r"\b(?:playing\s+under|tactically\s+influenced\s+by|influenced\s+by|"
     r"tactical\s+(?:elements\s+)?used\s+by|tactical\s+inspiration\s+from|"
@@ -36,8 +41,19 @@ _TACTICAL_TARGET = re.compile(
     re.IGNORECASE,
 )
 _CONFLICT_TARGET = re.compile(
-    r"\b(?:falling\s+out\s+with|fell\s+out\s+with|dispute\s+with|clashed\s+with)"
+    r"\b(?:falling\s+out\s+with|fell\s+out\s+with|disputes?\s+with|"
+    r"clash(?:ed|ing)?\s+with|rift\s+with)"
     r"(?:.{0,45}\b(?P<role>manager|coach|player)\b)?\s*$",
+    re.IGNORECASE,
+)
+_BROKERED_PLAYER_TARGET = re.compile(
+    r"\b(?:brokered|(?:negotiated|arranged|handled|oversaw)\s+(?:the\s+)?"
+    r"(?:transfer|move|deal)(?:\s+of)?|transfer\s+of|move\s+of)\s*$",
+    re.IGNORECASE,
+)
+_AGENT_CLIENT_TARGET = re.compile(
+    r"\b(?:clients?\s+(?:include|including|included)|"
+    r"represented\s+players?\s+such\s+as)\s*$",
     re.IGNORECASE,
 )
 
@@ -108,7 +124,18 @@ def parse_relation_person_mentions(
                 "falling out with",
                 "fell out with",
                 "dispute with",
+                "disputes with",
                 "clashed with",
+                "clashing with",
+                "rift with",
+                "brokered",
+                "negotiated the transfer",
+                "arranged the transfer",
+                "handled the transfer",
+                "oversaw the transfer",
+                "clients include",
+                "clients including",
+                "clients included",
             )
         ):
             continue
@@ -131,8 +158,18 @@ def parse_relation_person_mentions(
                     relationship = "assistant"
             elif _ASSISTANT_STAFF_TARGET.search(before):
                 relationship = "assistant"
+            elif _AFTER_ASSISTANT_ROLE.search(after):
+                # The linked person is the assistant in constructions such as
+                # "appointed Pako Ayestarán as his assistant manager".
+                relationship = "assistant"
             elif _TACTICAL_TARGET.search(before):
                 relationship = "tactical"
+            elif _BROKERED_PLAYER_TARGET.search(before):
+                relationship = "brokered_transfer"
+                role = "player"
+            elif _AGENT_CLIENT_TARGET.search(before):
+                relationship = "represented_client"
+                role = "player"
             else:
                 conflict = _CONFLICT_TARGET.search(before)
                 if conflict:

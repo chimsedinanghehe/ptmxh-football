@@ -1,3 +1,3 @@
-# Add only manually reviewed URLs whose terms permit collection.
+# Production source policy is Wikipedia-only. This legacy file intentionally remains empty
+# so older commands fail closed instead of introducing article evidence into the graph.
 articles: []
-

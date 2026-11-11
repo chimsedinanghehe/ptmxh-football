@@ -14,3 +14,33 @@ live_smoke:
   - title: Kevin De Bruyne
   - title: Manchester City F.C.
 
+# Generic Wikipedia queries, never a hand-selected article list. Results are
+# refreshed/cached by MediaWiki and interleaved across sparse relation types.
+relation_searches:
+  - relation_type: ASSISTANT_TO
+    role: coach
+    query: '"assistant to" football manager'
+  - relation_type: ASSISTANT_TO
+    role: coach
+    query: '"assistant manager under" football'
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"managerial style" "influenced by" football'
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactical approach" "influenced by" football manager'
+  - relation_type: REPRESENTED_BY
+    role: agent
+    query: 'football agent clients represents players'
+  - relation_type: BROKERED_TRANSFER
+    role: agent
+    query: 'football agent brokered transfer'
+  - relation_type: BROKERED_TRANSFER
+    role: agent
+    query: 'football agent "negotiated the transfer"'
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"fell out with" football manager'
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"clashed with" football manager'

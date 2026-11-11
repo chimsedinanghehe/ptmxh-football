@@ -26,6 +26,15 @@ def test_role_inference_recognizes_explicit_football_agent() -> None:
     assert infer_person_roles(html) == ["agent"]
 
 
+def test_role_inference_skips_empty_paragraph_before_agent_lead() -> None:
+    html = """
+    <p></p>
+    <p>Example is a retired footballer currently working as a sports agent.</p>
+    """
+
+    assert infer_person_roles(html) == ["agent"]
+
+
 def test_relation_person_parser_finds_historical_coach_targets() -> None:
     html = """
     <p>He served as an assistant to <a title="Coach Alpha">Coach Alpha</a>.</p>
@@ -50,3 +59,17 @@ def test_relation_person_parser_skips_club_between_assistant_and_head_coach() ->
     mentions = parse_relation_person_mentions(html)
 
     assert [row["title"] for row in mentions] == ["Coach Alpha"]
+
+
+def test_relation_person_parser_finds_brokered_player_and_agent_client() -> None:
+    html = """
+    <p>Agent Z brokered <a title="Player Alpha">Player Alpha</a>'s move to Club Y.</p>
+    <p>His clients include <a title="Player Beta">Player Beta</a>.</p>
+    """
+
+    mentions = parse_relation_person_mentions(html)
+
+    assert [(row["title"], row["relationship"], row["role"]) for row in mentions] == [
+        ("Player Alpha", "brokered_transfer", "player"),
+        ("Player Beta", "represented_client", "player"),
+    ]

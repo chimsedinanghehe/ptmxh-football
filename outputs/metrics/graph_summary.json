@@ -1,145 +1,151 @@
 {
   "entity_types": {
-    "Club": 604,
-    "Person": 341
+    "Club": 775,
+    "Person": 423
   },
   "extraction_methods": {
-    "club_page": 323,
-    "infobox": 384,
-    "spacy_matcher": 226
+    "club_page": 382,
+    "dependency_rule": 1,
+    "infobox": 501,
+    "spacy_matcher": 237,
+    "temporal_inference": 311,
+    "wikipedia_anchor": 4
   },
-  "generated_at": "2026-11-10T18:29:41+00:00",
-  "participating_nodes": 402,
-  "populated_relation_types": 9,
+  "generated_at": "2026-11-11T07:49:09+00:00",
+  "participating_nodes": 416,
+  "populated_relation_types": 12,
   "relation_types": {
-    "ASSISTANT_TO": 9,
-    "CONFLICTED_WITH": 1,
+    "ASSISTANT_TO": 11,
+    "BROKERED_TRANSFER": 1,
+    "COACHED_PLAYER": 52,
+    "CONFLICTED_WITH": 4,
     "LEFT_CLUB_DUE_TO_CONFLICT": 1,
-    "LOANED_TO": 181,
-    "MANAGED_CLUB": 86,
-    "PLAYED_FOR": 558,
-    "REPRESENTED_BY": 1,
-    "TACTICALLY_INFLUENCED_BY": 2,
-    "TRANSFERRED_TO": 94
+    "LOANED_TO": 189,
+    "MANAGED_CLUB": 144,
+    "PLAYED_FOR": 664,
+    "REPRESENTED_BY": 9,
+    "TACTICALLY_INFLUENCED_BY": 10,
+    "TEAMMATE_OF": 259,
+    "TRANSFERRED_TO": 92
   },
   "social_projection": {
-    "connected_components": 328,
-    "degree_max": 3,
-    "degree_mean": 0.07624633431085044,
+    "connected_components": 351,
+    "degree_max": 29,
+    "degree_mean": 1.612293144208038,
     "degree_min": 0,
-    "density": 0.00022425392444367777,
-    "edges": 13,
-    "isolated_nodes": 320,
-    "nodes": 341,
+    "density": 0.0038205998677915587,
+    "edges": 341,
+    "isolated_nodes": 340,
+    "nodes": 423,
     "top_20_degree": [
       {
-        "degree": 3,
-        "entity_id": "wd:Q185572",
-        "name": "Mikel Arteta"
+        "degree": 29,
+        "entity_id": "wd:Q17496370",
+        "name": "Lewis Cook (footballer, born 1997)"
       },
       {
-        "degree": 2,
-        "entity_id": "wd:Q136700977",
-        "name": "Tonda Eckert"
+        "degree": 29,
+        "entity_id": "wd:Q59913688",
+        "name": "Mark Travers"
       },
       {
-        "degree": 2,
-        "entity_id": "wd:Q316704",
-        "name": "Keith Andrews (footballer)"
+        "degree": 28,
+        "entity_id": "wd:Q27909737",
+        "name": "David Brooks (footballer)"
       },
       {
-        "degree": 2,
-        "entity_id": "wd:Q47068280",
-        "name": "Kim Hellberg"
+        "degree": 25,
+        "entity_id": "wd:Q40351320",
+        "name": "Chris Mepham"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:0728dbcfdc676ac9ad7867e7",
-        "name": "Roger Schmidt"
+        "degree": 22,
+        "entity_id": "wd:Q16300824",
+        "name": "Jefferson Lerma"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:208e54c2bc5cdc9b23f09418",
-        "name": "Rikard Norling"
+        "degree": 21,
+        "entity_id": "wd:Q18128311",
+        "name": "Jack Stacey"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:34341045c63f8986ce545a5e",
-        "name": "Stephen Kenny"
+        "degree": 19,
+        "entity_id": "wd:Q15199",
+        "name": "Jack Wilshere"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:40abb08b711c0594ac9fb8ef",
-        "name": "José Mourinho"
+        "degree": 18,
+        "entity_id": "wd:Q10413488",
+        "name": "Harry Arter"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:41db3971c48df7a59613d7c8",
-        "name": "Arsène Wenger"
+        "degree": 17,
+        "entity_id": "wd:Q16235643",
+        "name": "Tyrone Mings"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:9f49c9fe7bbe8dbb6d9d043e",
-        "name": "Michel Preud'homme"
+        "degree": 17,
+        "entity_id": "wd:Q1755683",
+        "name": "Nathan Aké"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:d5a2e4e8b8d9201a3de364b9",
-        "name": "Mino Raiola"
+        "degree": 17,
+        "entity_id": "wd:Q207800",
+        "name": "Artur Boruc"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:e0ca388ea49c4c0114d32b62",
-        "name": "Jens Gustafsson"
+        "degree": 17,
+        "entity_id": "wd:Q23413053",
+        "name": "Marcos Senesi"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:edb5f90535d18b9e50cdc7e2",
-        "name": "John Deehan"
+        "degree": 17,
+        "entity_id": "wd:Q317756",
+        "name": "Dan Gosling"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:f345d613952f39fe070eda6a",
-        "name": "Karl Robinson"
+        "degree": 17,
+        "entity_id": "wd:Q507852",
+        "name": "Andrew Surman"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:f952d3b9c0c4151857784859",
-        "name": "Alexander Blessin"
+        "degree": 17,
+        "entity_id": "wd:Q5336135",
+        "name": "Eddie Howe"
       },
       {
-        "degree": 1,
-        "entity_id": "unresolved:f9b5e9aab62502f885c271ca",
-        "name": "Gerhard Struber"
+        "degree": 17,
+        "entity_id": "wd:Q60734582",
+        "name": "James Hill (footballer, born 2002)"
       },
       {
-        "degree": 1,
-        "entity_id": "wd:Q1338480",
-        "name": "Philippe Clement"
+        "degree": 17,
+        "entity_id": "wd:Q6755802",
+        "name": "Marc Pugh"
       },
       {
-        "degree": 1,
-        "entity_id": "wd:Q164038",
-        "name": "Pep Guardiola"
+        "degree": 17,
+        "entity_id": "wd:Q7518777",
+        "name": "Simon Francis (footballer)"
       },
       {
-        "degree": 1,
-        "entity_id": "wd:Q1900410",
-        "name": "Mark Robins"
+        "degree": 16,
+        "entity_id": "wd:Q276208",
+        "name": "Benik Afobe"
       },
       {
-        "degree": 1,
-        "entity_id": "wd:Q65925174",
-        "name": "Xavi Simons"
+        "degree": 16,
+        "entity_id": "wd:Q7612264",
+        "name": "Steve Cook"
       }
     ]
   },
   "source_domains": {
-    "en.wikipedia.org": 944
+    "en.wikipedia.org": 1906
   },
-  "total_edges": 933,
-  "total_nodes": 945,
+  "total_edges": 1436,
+  "total_nodes": 1198,
   "verification_status": {
-    "accepted": 933
+    "accepted": 1436
   }
 }

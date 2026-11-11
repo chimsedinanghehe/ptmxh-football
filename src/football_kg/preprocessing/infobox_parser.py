@@ -108,10 +108,20 @@ def infer_person_roles(
             cue in text for cue in ("football agent", "sports agent", "player agent")
         ):
             roles.add("agent")
-    lead = soup.select_one("p")
-    if lead and re.search(
+    # Some Wikipedia biographies contain an empty hatnote paragraph before the
+    # actual lead. Use the first non-empty paragraph so explicit agent roles are
+    # not silently lost (common on former-player/agent biographies).
+    lead_text = next(
+        (
+            clean_text(paragraph.get_text(" ", strip=True))
+            for paragraph in soup.select("p")[:5]
+            if clean_text(paragraph.get_text(" ", strip=True))
+        ),
+        "",
+    )
+    if re.search(
         r"\b(?:football|sports|player) agent\b",
-        clean_text(lead.get_text(" ", strip=True)),
+        lead_text,
         re.IGNORECASE,
     ):
         roles.add("agent")

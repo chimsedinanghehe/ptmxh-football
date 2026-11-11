@@ -31,6 +31,7 @@ class QualitySection(BaseModel):
 
 class CrawlSection(BaseModel):
     api_url: str = "https://en.wikipedia.org/w/api.php"
+    wikipedia_only: bool = True
     min_delay_seconds: float = Field(default=1.0, ge=0)
     retries: int = Field(default=5, ge=0)
     timeout_seconds: float = Field(default=30, gt=0)
@@ -76,4 +77,3 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 def load_settings(path: str | Path = "config/project.yaml") -> Settings:
     return Settings.model_validate(load_yaml(path))
-

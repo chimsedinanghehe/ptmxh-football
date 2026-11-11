@@ -2,7 +2,10 @@ from football_kg.ingestion.seed_discovery import (
     discover_agents_from_pages,
     discover_club_candidates,
     discover_club_people_candidates,
+    discover_club_season_pages,
     discover_mixed_titles,
+    discover_relation_search_candidates,
+    discover_targeted_people_from_pages,
     merge_discovered_titles,
 )
 
@@ -128,7 +131,13 @@ def test_mixed_discovery_reserves_capacity_for_people(tmp_path) -> None:
         "Existing Player",
         "New Player",
     ]
-    assert counts == {"clubs": 1, "players": 2, "coaches": 2, "agents": 0}
+    assert counts == {
+        "clubs": 1,
+        "players": 2,
+        "coaches": 2,
+        "agents": 0,
+        "relation_pages": 0,
+    }
 
     next_titles, next_counts = discover_mixed_titles(
         FakeClient(),  # type: ignore[arg-type]
@@ -139,7 +148,13 @@ def test_mixed_discovery_reserves_capacity_for_people(tmp_path) -> None:
     )
 
     assert next_titles == ["Second Club", "Second Coach"]
-    assert next_counts == {"clubs": 1, "players": 0, "coaches": 1, "agents": 0}
+    assert next_counts == {
+        "clubs": 1,
+        "players": 0,
+        "coaches": 1,
+        "agents": 0,
+        "relation_pages": 0,
+    }
 
 
 def test_discover_agents_from_explicit_biography_link() -> None:
@@ -156,3 +171,90 @@ def test_discover_agents_from_explicit_biography_link() -> None:
     )
 
     assert [(row["title"], row["role"]) for row in candidates] == [("Agent Z", "agent")]
+
+
+def test_relation_endpoint_discovery_diversifies_broker_sources() -> None:
+    class FakeClient:
+        def fetch_page(self, title: str) -> dict[str, object]:
+            players = {
+                "Agent A": ["Player One", "Player Two"],
+                "Agent B": ["Player Three"],
+            }[title]
+            paragraphs = "".join(
+                f'<p>Agent brokered <a title="{player}">{player}</a> move to Club.</p>'
+                for player in players
+            )
+            return {"url": title, "html": paragraphs}
+
+    _, related = discover_targeted_people_from_pages(
+        FakeClient(),  # type: ignore[arg-type]
+        ["Agent A", "Agent B"],
+        agent_target=0,
+        relation_target=2,
+    )
+
+    assert [row["title"] for row in related] == ["Player One", "Player Three"]
+
+
+def test_relation_search_discovery_interleaves_queries_and_excludes_seen(tmp_path) -> None:
+    class FakeClient:
+        def search_titles(self, query: str, limit: int = 25) -> list[str]:
+            assert limit == 25
+            return {
+                "assistant query": ["Seen Coach", "Coach One", "Coach Two"],
+                "agent query": ["Agent One", "Agent Two"],
+            }[query]
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_searches:
+  - relation_type: ASSISTANT_TO
+    role: coach
+    query: assistant query
+  - relation_type: BROKERED_TRANSFER
+    role: agent
+    query: agent query
+""",
+        encoding="utf-8",
+    )
+
+    rows = discover_relation_search_candidates(
+        FakeClient(),  # type: ignore[arg-type]
+        seeds,
+        target_candidates=3,
+        exclude_titles={"Seen Coach"},
+    )
+
+    assert [(row["title"], row["relation_type"], row["role"]) for row in rows] == [
+        ("Coach One", "ASSISTANT_TO", "coach"),
+        ("Agent One", "BROKERED_TRANSFER", "agent"),
+        ("Coach Two", "ASSISTANT_TO", "coach"),
+    ]
+
+
+def test_discover_club_season_pages_round_robin(tmp_path) -> None:
+    class FakeClient:
+        def fetch_page(self, title: str) -> dict[str, object]:
+            return {
+                "url": f"https://en.wikipedia.org/wiki/{title}",
+                "html": """
+                <h2>Stadiums and locations</h2>
+                <table><tr><th>Team</th></tr>
+                  <tr><td><a href="/wiki/Club_X" title="Club X">Club X</a></td></tr>
+                </table>
+                """,
+            }
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        "seasons:\n  - title: 2020–21 Premier League\n  - title: 2021–22 Premier League\n",
+        encoding="utf-8",
+    )
+
+    rows = discover_club_season_pages(FakeClient(), seeds)  # type: ignore[arg-type]
+
+    assert [row["title"] for row in rows] == [
+        "2020–21 Club X season",
+        "2021–22 Club X season",
+    ]

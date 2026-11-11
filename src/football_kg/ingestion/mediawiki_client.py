@@ -168,3 +168,32 @@ class MediaWikiClient:
         self.cache.put("revisions", revision_key, page)
         self.cache.put("titles", title, page)
         return page
+
+    def search_titles(self, query: str, limit: int = 20) -> list[str]:
+        """Return main-namespace Wikipedia titles for a relation discovery query.
+
+        Search results are cached separately from article revisions.  The query is
+        intentionally generic: callers decide which relation-oriented queries to
+        run, while the MediaWiki API decides which pages belong in the frontier.
+        """
+        cache_key = f"{limit}:{query}"
+        cached = self.cache.get("searches", cache_key)
+        if cached is not None:
+            return [str(title) for title in cached.get("titles", [])]
+        payload = self._request(
+            {
+                "action": "query",
+                "list": "search",
+                "srsearch": query,
+                "srnamespace": 0,
+                "srlimit": min(max(limit, 1), 50),
+                "srprop": "",
+            }
+        )
+        titles = [
+            str(row["title"])
+            for row in payload.get("query", {}).get("search", [])
+            if row.get("title")
+        ]
+        self.cache.put("searches", cache_key, {"query": query, "titles": titles})
+        return titles

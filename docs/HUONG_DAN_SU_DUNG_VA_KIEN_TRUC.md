@@ -40,7 +40,7 @@ precision ≥90% khi chưa có tập gán nhãn độc lập.
 
 ```mermaid
 flowchart LR
-    A[Seeds và allowlist] --> B[Ingestion]
+    A[Wikipedia seeds và frontier tự động] --> B[Ingestion]
     B --> C[data/raw]
     C --> D[Preprocessing]
     D --> E[data/interim/pages.jsonl]
@@ -169,9 +169,10 @@ Smoke test ba trang được cấu hình:
 python -m football_kg.cli crawl wikipedia --limit 3 --resume
 ```
 
-Để mở rộng graph tự động, dùng `--auto-discover`. Frontier ưu tiên một phần nhỏ cho Agent và
-HLV/cầu thủ được nhắc trực tiếp trong câu quan hệ, khoảng 20% cho Club từ trang season, rồi
-dùng infobox và đội hình hiện tại để tìm thêm `Coach`/`Player`. Ví dụ tạo snapshot 20 trang mới:
+Để mở rộng graph tự động, dùng `--auto-discover`. Frontier xen kẽ kết quả từ các truy vấn
+Wikipedia chung theo loại quan hệ, Agent và HLV/cầu thủ được nhắc trực tiếp trong câu quan hệ,
+trang club-season, infobox và đội hình hiện tại. Các truy vấn là cấu hình chung, không phải danh
+sách bài viết chọn thủ công. Ví dụ tạo snapshot 20 trang mới:
 
 ```powershell
 python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
@@ -179,7 +180,7 @@ python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
 
 Sau lần đầu, giữ nguyên `--limit 20` và dùng `--resume` để lấy **20 trang mới tiếp theo**.
 Thuật toán loại mọi title đã có trong `checkpoint.json`, tiếp tục frontier
-Club/Player/Coach/Agent/người liên quan và
+Club/Player/Coach/Agent/người liên quan/trang giàu quan hệ và
 giữ toàn bộ file của các đợt trước trong snapshot cộng dồn.
 
 Trong giao diện:
@@ -201,17 +202,11 @@ Các tùy chọn chính:
 Raw page lưu page ID, revision ID, URL, HTML, wikitext, links, thời điểm thu thập và giấy
 phép. `outputs/metrics/crawl_summary.json` ghi số trang thành công/thất bại/cache hit.
 
-### 5.3 Crawl bài báo trong allowlist
+### 5.3 Chính sách nguồn Wikipedia-only
 
-Thêm URL HTTPS đã được nhóm duyệt vào `config/targeted_articles.yaml`, rồi chạy:
-
-```powershell
-python -m football_kg.cli crawl articles `
-  --input config/targeted_articles.yaml
-```
-
-Crawler không tự tìm toàn web, không vượt paywall và từ chối redirect khác domain. Người dùng
-chịu trách nhiệm kiểm tra robots, điều khoản sử dụng và phạm vi lưu nội dung.
+Production không crawl bài báo. Lệnh `crawl articles` bị khóa khi `wikipedia_only=true`.
+Agent, HLV, cầu thủ liên quan và trang club-season được frontier phát hiện từ liên kết có
+ngữ cảnh trong các trang Wikipedia đã có.
 
 ### 5.4 Tiền xử lý
 
@@ -517,8 +512,8 @@ sâu hơn vào pipeline.
 | `mediawiki_client.py` | MediaWiki Action API, User-Agent bắt buộc, serial delay, retry/backoff, maxlag |
 | `cache.py` | Cache JSON atomic theo key; tránh tải lại revision |
 | `crawler.py` | Crawl danh sách title, checkpoint từng trang, tiếp tục khi một trang lỗi |
-| `seed_discovery.py` | Frontier Club/Player/Coach, Agent và người liên quan trong câu quan hệ; loại title đã crawl |
-| `news_source.py` | Chỉ tải URL trong allowlist; từ chối URL không HTTPS/cross-domain redirect |
+| `seed_discovery.py` | Frontier Club/Player/Coach, Agent, người liên quan và trang club-season; loại title đã crawl |
+| `news_source.py` | Module legacy không được production CLI gọi khi chính sách Wikipedia-only bật |
 | `wikidata_client.py` | Tra metadata QID để hỗ trợ định danh; không thay thế evidence chính |
 
 Ingestion không quyết định relation. Nhiệm vụ của nó là lấy dữ liệu có provenance và giữ khả
@@ -614,7 +609,7 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 |---|---|
 | `project.yaml` | Scope mùa giải, ngưỡng chất lượng, crawl/NLP/inference/output settings |
 | `seeds.yaml` | Trang mùa giải và nhóm live smoke |
-| `targeted_articles.yaml` | Allowlist tin tức được chọn thủ công |
+| `targeted_articles.yaml` | File legacy để rỗng; production không dùng nguồn bài báo |
 | `entity_aliases.yaml` | Alias đặc biệt đã curate; không merge chỉ vì cùng tên |
 | `stop_patterns.yaml` | Từ phủ định, modal, hypothetical và rumour |
 | `rules/*.yaml` | 10 relation rule groups, pattern IDs, validation và publication policy |

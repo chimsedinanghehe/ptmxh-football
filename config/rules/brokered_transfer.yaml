@@ -5,5 +5,11 @@ patterns:
   - {id: brokered_move_v1, mode: dependency_matcher, trigger_lemmas: [broker], phrases: [brokered the move, brokered]}
   - {id: negotiated_transfer_v1, mode: dependency_matcher, trigger_lemmas: [negotiate], phrases: [negotiated the transfer of]}
   - {id: negotiated_by_agent_v2, mode: token_matcher, trigger_lemmas: [negotiate], phrases: [negotiated by agent]}
+  - {id: arranged_move_v1, mode: dependency_matcher, trigger_lemmas: [arrange, engineer, facilitate], phrases: [arranged the move, engineered the move, facilitated the move, helped arrange the transfer, helped engineer the transfer]}
+  - {id: transfer_intermediary_v1, mode: token_matcher, trigger_lemmas: [act], phrases: [acted as an intermediary in the transfer, acted as intermediary for the move]}
+  - {id: handled_transfer_v1, mode: dependency_matcher, trigger_lemmas: [handle], phrases: [handled the transfer, handled the deal, handled the move]}
+  - {id: oversaw_transfer_v1, mode: dependency_matcher, trigger_lemmas: [oversee], phrases: [oversaw the transfer, oversaw the move]}
+  - {id: responsible_brokering_v1, mode: token_matcher, trigger_lemmas: [broker], phrases: [responsible for brokering the transfer, responsible for brokering the deal, responsible for brokering the move]}
+  - {id: transfer_brokered_by_v1, mode: token_matcher, trigger_lemmas: [broker, arrange], phrases: [transfer was brokered by, move was brokered by, transfer was arranged by, move was arranged by]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true, require_destination: true}
 review: optional

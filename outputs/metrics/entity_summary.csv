@@ -1,8 +1,8 @@
 category,count
-Club,604.0
-Person,341.0
-role:agent,3.0
-role:club,604.0
-role:coach,48.0
-role:player,323.0
-resolved_id_rate,0.3798941798941799
+Club,775.0
+Person,423.0
+role:agent,10.0
+role:club,775.0
+role:coach,98.0
+role:player,379.0
+resolved_id_rate,0.3631051752921536

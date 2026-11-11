@@ -60,3 +60,28 @@ def test_fetch_page_reads_mapping_properties_and_caches(monkeypatch, tmp_path) -
     assert page["revision_id"] == "456"
     assert cached["cache_hit"] is True
     assert requests == ["query", "parse"]
+
+
+def test_search_titles_uses_main_namespace_and_cache(monkeypatch, tmp_path) -> None:
+    client = MediaWikiClient(
+        user_agent="FootballKGTest/0.1 (test@example.invalid)",
+        cache=JsonCache(tmp_path),
+        min_delay_seconds=0,
+    )
+    requests = []
+
+    def fake_request(params):
+        requests.append(params)
+        return {"query": {"search": [{"title": "Agent One"}, {"title": "Agent Two"}]}}
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    try:
+        titles = client.search_titles("football agent brokered transfer", limit=12)
+        cached = client.search_titles("football agent brokered transfer", limit=12)
+    finally:
+        client.close()
+
+    assert titles == cached == ["Agent One", "Agent Two"]
+    assert len(requests) == 1
+    assert requests[0]["srnamespace"] == 0
+    assert requests[0]["srlimit"] == 12

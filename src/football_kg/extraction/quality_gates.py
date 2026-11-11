@@ -30,6 +30,11 @@ def validate_graph(
         source_allowed, target_allowed = RELATION_ENDPOINT_TYPES[relation_type]
         source = entity_map[relation.source_id]
         target = entity_map[relation.target_id]
+        if any(
+            str(entity.verification_status) != "accepted"
+            for entity in (source, target)
+        ):
+            errors.append({"edge_id": relation.edge_id, "reason": "unresolved_endpoint"})
         source_tags = set(source.roles) | ({"club"} if str(source.entity_type) == "Club" else set())
         target_tags = set(target.roles) | ({"club"} if str(target.entity_type) == "Club" else set())
         if not source_tags.intersection(source_allowed) or not target_tags.intersection(target_allowed):
@@ -49,4 +54,3 @@ def accepted_relations(relations: list[Relation]) -> list[Relation]:
         for relation in relations
         if str(relation.verification_status) in {"accepted", "reviewed"}
     ]
-

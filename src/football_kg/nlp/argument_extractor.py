@@ -12,7 +12,12 @@ class Arguments:
     context_person: LinkedSpan | None = None
 
 
-def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments | None:
+def extract_arguments(
+    match: RuleMatch,
+    entities: list[LinkedSpan],
+    page_subject: LinkedSpan | None = None,
+    page_club: LinkedSpan | None = None,
+) -> Arguments | None:
     before = [entity for entity in entities if entity.end <= match.start]
     after = [entity for entity in entities if entity.start >= match.end]
     people_before = [entity for entity in before if entity.entity_type == "Person"]
@@ -29,7 +34,12 @@ def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments
         players_before = [entity for entity in people_before if "player" in entity.roles]
         players_after = [entity for entity in people_after if "player" in entity.roles]
         clubs = [*clubs_before, *clubs_after]
-        if "by_agent" in match.rule_id and agents_after and players_before and clubs:
+        if (
+            ("by_agent" in match.rule_id or "brokered_by" in match.rule_id)
+            and agents_after
+            and players_before
+            and clubs
+        ):
             return Arguments(agents_after[0], players_before[-1], clubs[-1])
         if agents_before and players_after and clubs:
             return Arguments(agents_before[-1], players_after[0], clubs[-1])
@@ -46,13 +56,51 @@ def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments
             for entity in people_after
             if set(entity.roles).intersection({"player", "coach"})
         ]
-        if "agent_subject" in match.rule_id and agents_before and clients_after:
+        if (
+            ("agent_subject" in match.rule_id or "agent_clients" in match.rule_id)
+            and agents_before
+            and clients_after
+        ):
             return Arguments(clients_after[0], agents_before[-1])
         if clients_before and agents_after:
             return Arguments(clients_before[-1], agents_after[0])
     elif match.relation == "ASSISTANT_TO" and "passive" in match.rule_id:
         if people_before and people_after:
             return Arguments(people_after[0], people_before[-1])
+    elif match.relation == "ASSISTANT_TO" and "as_possessive" in match.rule_id:
+        # "X appointed Y as his assistant": Y is the assistant and X is the
+        # supervisor. Biography context supplies X when it is written as a pronoun.
+        synthetic_subject = bool(
+            page_subject and page_subject.start == page_subject.end
+        )
+        named_before = [
+            entity
+            for entity in people_before
+            if not synthetic_subject or entity.entity_id != page_subject.entity_id
+        ]
+        if (
+            named_before
+            and page_subject
+            and page_subject.start == page_subject.end
+        ):
+            return Arguments(named_before[-1], page_subject)
+        if len(named_before) >= 2:
+            return Arguments(named_before[-1], named_before[-2])
+    elif match.relation == "ASSISTANT_TO" and "becoming_possessive" in match.rule_id:
+        # "Peter rejoined Clough, becoming his assistant": the subject occurs
+        # before the possessive target.
+        synthetic_subject = bool(
+            page_subject and page_subject.start == page_subject.end
+        )
+        named_before = [
+            entity
+            for entity in people_before
+            if not synthetic_subject or entity.entity_id != page_subject.entity_id
+        ]
+        if len(named_before) >= 2:
+            return Arguments(named_before[-2], named_before[-1])
+        if page_subject and page_subject.start == page_subject.end and named_before:
+            return Arguments(page_subject, named_before[-1])
     elif match.relation in {
         "ASSISTANT_TO",
         "TACTICALLY_INFLUENCED_BY",
@@ -71,7 +119,16 @@ def extract_arguments(match: RuleMatch, entities: list[LinkedSpan]) -> Arguments
             for entity in people_after
             if set(entity.roles).intersection({"player", "coach"})
         ]
-        clubs = clubs_after or clubs_before
+        clubs = clubs_after or clubs_before or ([page_club] if page_club else [])
         if sources and counterparts and clubs:
             return Arguments(sources[-1], clubs[0], context_person=counterparts[0])
+        # Club-history prose often puts the conflicted parties after the cue:
+        # "After clashing with A, B agreed to leave the club." The final named
+        # coach/player is the leaver; the earlier one is the counterpart.
+        if clubs and len(people_after) >= 2:
+            return Arguments(
+                people_after[-1],
+                clubs[0],
+                context_person=people_after[0],
+            )
     return None

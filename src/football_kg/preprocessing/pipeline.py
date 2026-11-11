@@ -13,6 +13,7 @@ from football_kg.preprocessing.infobox_parser import (
     infer_person_roles,
     parse_career_tables,
 )
+from football_kg.preprocessing.roster_parser import parse_squad_tables, season_page_context
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
 
 
@@ -40,6 +41,9 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
         soup = BeautifulSoup(html, "html.parser")
         career = parse_career_tables(html, soup)
         entity_type_hint = infer_entity_type(html, career, soup)
+        person_roles = infer_person_roles(html, career, soup)
+        if entity_type_hint is None and person_roles:
+            entity_type_hint = "Person"
         anchors = extract_anchors(html, soup)
         agent_mentions = parse_agent_mentions(html, soup)
         relation_people = parse_relation_person_mentions(html, soup)
@@ -48,6 +52,19 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
             if entity_type_hint == "Club"
             else []
         )
+        season_context = season_page_context(str(page.get("title") or ""))
+        roster_records = (
+            parse_squad_tables(
+                html,
+                season_context[0],
+                str(page.get("url") or ""),
+            )
+            if season_context
+            else []
+        )
+        if season_context:
+            for record in roster_records:
+                record["club_title"] = season_context[1]
         sections = parse_sections(html, soup)
         pages.append(
             {
@@ -60,13 +77,14 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
                 "source_type": page.get("source_type", "wikipedia"),
                 "source_license": page.get("source_license"),
                 "entity_type_hint": entity_type_hint,
-                "person_roles": infer_person_roles(html, career, soup),
+                "person_roles": person_roles,
                 "sections": [section.__dict__ for section in sections],
                 "anchors": anchors,
                 "career": career,
                 "club_people": club_people,
                 "agent_mentions": agent_mentions,
                 "relation_people": relation_people,
+                "roster_records": roster_records,
             }
         )
     with output_path.open("w", encoding="utf-8") as handle:

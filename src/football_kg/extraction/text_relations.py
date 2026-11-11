@@ -28,12 +28,18 @@ class TextRelationExtractor:
     ) -> None:
         self.nlp = load_nlp(model_name)
         self.linker = DictionaryEntityLinker(self.nlp, entities)
+        self.entities = {entity.entity_id: entity for entity in entities}
         self.page_entities: dict[str, Entity] = {}
+        self.page_clubs: dict[str, Entity] = {}
         self.entities_by_name: dict[str, Entity] = {}
         for entity in entities:
             for value in {entity.name, entity.canonical_title or "", *entity.aliases}:
                 if value:
                     self.entities_by_name[value.casefold()] = entity
+            if str(entity.entity_type) == "Club":
+                for value in {entity.name, entity.canonical_title or "", *entity.aliases}:
+                    if value:
+                        self.page_clubs[value.casefold()] = entity
             if str(entity.entity_type) != "Person":
                 continue
             for value in {entity.name, entity.canonical_title or "", *entity.aliases}:
@@ -60,6 +66,7 @@ class TextRelationExtractor:
         sentence_text = doc.text
         linked = self.linker.link(doc)
         page_entity = self.page_entities.get((page_title or "").casefold())
+        page_club_entity = self.page_clubs.get((page_title or "").casefold())
         surname = page_entity.name.rsplit(" ", 1)[-1] if page_entity else ""
         refers_to_page_subject = bool(
             re.search(
@@ -94,6 +101,18 @@ class TextRelationExtractor:
                 end=0,
             )
             linked.insert(0, page_span)
+        page_club_span = (
+            LinkedSpan(
+                entity_id=page_club_entity.entity_id,
+                entity_type="Club",
+                roles=tuple(page_club_entity.roles),
+                name=page_club_entity.name,
+                start=0,
+                end=0,
+            )
+            if page_club_entity
+            else None
+        )
         evidence = Evidence(
             source_url=source_url,
             page_id=page_id,
@@ -108,7 +127,7 @@ class TextRelationExtractor:
         )
         relations: list[Relation] = []
         for match in self.matcher.match(doc):
-            arguments = extract_arguments(match, linked)
+            arguments = extract_arguments(match, linked, page_span, page_club_span)
             if (
                 arguments is not None
                 and page_span is not None
@@ -121,6 +140,8 @@ class TextRelationExtractor:
                     "CONFLICTED_WITH",
                     "LEFT_CLUB_DUE_TO_CONFLICT",
                 }
+                and "as_possessive" not in match.rule_id
+                and "becoming_possessive" not in match.rule_id
                 and arguments.target.entity_id != page_span.entity_id
             ):
                 arguments = Arguments(
@@ -172,32 +193,89 @@ class TextRelationExtractor:
             if source.entity_id == target.entity_id:
                 continue
             needs_review = match.review == "required"
-            status = (
-                VerificationStatus.REJECTED
-                if reason
-                else VerificationStatus.CANDIDATE
-                if needs_review
-                else VerificationStatus.ACCEPTED
-            )
-            relations.append(
-                Relation(
-                    source_id=source.entity_id,
-                    target_id=target.entity_id,
-                    relation_type=match.relation,
-                    context_club_id=context_club.entity_id if context_club else None,
-                    context_person_id=context_person.entity_id if context_person else None,
-                    method="dependency_rule" if "passive" in match.rule_id else "spacy_matcher",
-                    rule_ids=[match.rule_id],
-                    confidence_tier=(
-                        ConfidenceTier.NEEDS_REVIEW if needs_review else ConfidenceTier.RULE_HIGH
-                    ),
-                    verification_status=status,
-                    evidence_refs=[evidence.evidence_id],
-                    source_urls=[source_url],
-                    rejection_reason=reason,
+            require_resolved = bool(validation.get("require_resolved_entities", False))
+            endpoint_pairs = [(source, target)]
+            if arguments is not None and reason is None and match.relation in {
+                "TACTICALLY_INFLUENCED_BY",
+                "CONFLICTED_WITH",
+            }:
+                endpoint_pairs.extend(
+                    (source, item)
+                    for item in self._coordinated_targets(doc, target, linked)
                 )
-            )
+            if (
+                arguments is not None
+                and reason is None
+                and match.relation == "REPRESENTED_BY"
+                and "agent_clients" in match.rule_id
+            ):
+                endpoint_pairs.extend(
+                    (item, target)
+                    for item in self._coordinated_targets(doc, source, linked)
+                )
+            for output_source, output_target in endpoint_pairs:
+                if output_source.entity_id == output_target.entity_id:
+                    continue
+                unresolved_endpoint = require_resolved and any(
+                    self.entities.get(item.entity_id) is None
+                    or str(self.entities[item.entity_id].verification_status) != "accepted"
+                    for item in (output_source, output_target)
+                )
+                status = (
+                    VerificationStatus.REJECTED
+                    if reason
+                    else VerificationStatus.CANDIDATE
+                    if needs_review or unresolved_endpoint
+                    else VerificationStatus.ACCEPTED
+                )
+                relations.append(
+                    Relation(
+                        source_id=output_source.entity_id,
+                        target_id=output_target.entity_id,
+                        relation_type=match.relation,
+                        context_club_id=context_club.entity_id if context_club else None,
+                        context_person_id=context_person.entity_id if context_person else None,
+                        method=(
+                            "dependency_rule"
+                            if match.matcher_mode == "dependency_matcher"
+                            else "spacy_matcher"
+                        ),
+                        rule_ids=[match.rule_id],
+                        confidence_tier=(
+                            ConfidenceTier.NEEDS_REVIEW
+                            if needs_review or unresolved_endpoint
+                            else ConfidenceTier.RULE_HIGH
+                        ),
+                        verification_status=status,
+                        evidence_refs=[evidence.evidence_id],
+                        source_urls=[source_url],
+                        rejection_reason=reason,
+                    )
+                )
         return relations, [evidence] if relations else []
+
+    @staticmethod
+    def _coordinated_targets(
+        doc: Doc, primary: LinkedSpan, linked: list[LinkedSpan]
+    ) -> list[LinkedSpan]:
+        if primary.end <= primary.start:
+            return []
+        root = doc[primary.end - 1]
+        result: list[LinkedSpan] = []
+        for candidate in linked:
+            if (
+                candidate.entity_id == primary.entity_id
+                or candidate.entity_type != primary.entity_type
+                or candidate.end <= candidate.start
+            ):
+                continue
+            token = doc[candidate.end - 1]
+            while token.dep_ == "conj" and token.head != token:
+                if token.head.i == root.i:
+                    result.append(candidate)
+                    break
+                token = token.head
+        return result
 
     def _career_club(
         self, career: dict[str, list[dict[str, object]]], sentence: str

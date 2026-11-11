@@ -3,6 +3,7 @@ from typing import Any
 from football_kg.extraction.resolver import entity_from_page, entity_index, stable_entity_id
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
+from football_kg.models.membership import ManagerSpell, RosterMembership
 from football_kg.models.relation import Relation
 
 
@@ -324,8 +325,116 @@ def extract_structured_pages(
                     verification_status=status,
                     evidence_refs=[item.evidence_id],
                     source_urls=[item.source_url],
-                    event_key=f"representation:{page.get('revision_id')}",
                 )
             )
 
     return list(entities.values()), list(evidence.values()), relations
+
+
+def extract_temporal_inputs(
+    pages: list[dict[str, Any]], entities: list[Entity]
+) -> tuple[list[RosterMembership], list[ManagerSpell], list[Evidence]]:
+    """Build confirmed temporal inputs only from Wikipedia season/career tables.
+
+    A roster row is published only when both the player and club have resolved page
+    entities. Manager spells use managerial-career rows and are likewise limited to
+    resolved endpoints. This keeps inference deterministic and source-backed.
+    """
+    by_name = entity_index(entities)
+    accepted = {
+        entity.entity_id
+        for entity in entities
+        if str(entity.verification_status) == "accepted"
+    }
+    memberships: dict[str, RosterMembership] = {}
+    spells: dict[str, ManagerSpell] = {}
+    evidence: dict[str, Evidence] = {}
+
+    for page in pages:
+        source_url = str(page.get("url") or "")
+        roster_records = page.get("roster_records", [])
+        if roster_records:
+            first = roster_records[0]
+            club_title = str(first.get("club_title") or "")
+            season_id = str(first.get("season_id") or "")
+            club = by_name.get(club_title.casefold())
+            if club and club.entity_id in accepted:
+                item = Evidence(
+                    source_url=source_url,
+                    page_id=str(page.get("page_id") or "") or None,
+                    revision_id=str(page.get("revision_id") or "") or None,
+                    section="Squad",
+                    sentence=f"{club.name} squad table for the {season_id} season.",
+                    retrieved_at=str(page.get("retrieved_at") or "") or None,
+                    source_type="wikipedia",
+                    source_license=str(page.get("source_license") or "") or None,
+                )
+                evidence[item.evidence_id] = item
+                for record in roster_records:
+                    player = by_name.get(str(record.get("player_title") or "").casefold())
+                    if player is None or player.entity_id not in accepted:
+                        continue
+                    membership = RosterMembership(
+                        player_id=player.entity_id,
+                        club_id=club.entity_id,
+                        season_id=season_id,
+                        squad_level="senior",
+                        roster_status="confirmed",
+                        source_url=source_url,
+                        evidence_refs=[item.evidence_id],
+                    )
+                    memberships[membership.membership_id or ""] = membership
+
+        coach = by_name.get(str(page.get("title") or "").casefold())
+        if (
+            coach is None
+            or coach.entity_id not in accepted
+            or "coach" not in coach.roles
+        ):
+            continue
+        for row in page.get("career", {}).get("managerial_career", []):
+            club_title = str(row.get("club_title") or row.get("club") or "")
+            club = by_name.get(club_title.casefold())
+            if club is None or club.entity_id not in accepted:
+                continue
+            seasons = _seasons_for_managerial_row(row)
+            if not seasons:
+                continue
+            item = Evidence(
+                source_url=source_url,
+                page_id=str(page.get("page_id") or "") or None,
+                revision_id=str(page.get("revision_id") or "") or None,
+                section="Infobox managerial career",
+                sentence=(
+                    f"Managerial career table lists {coach.name} at {club.name} "
+                    f"for {row.get('years')} ."
+                ),
+                retrieved_at=str(page.get("retrieved_at") or "") or None,
+                source_type="wikipedia",
+                source_license=str(page.get("source_license") or "") or None,
+            )
+            evidence[item.evidence_id] = item
+            spell = ManagerSpell(
+                coach_id=coach.entity_id,
+                club_id=club.entity_id,
+                seasons=seasons,
+                temporal_granularity="season",
+                role="manager",
+                source_url=source_url,
+                evidence_refs=[item.evidence_id],
+            )
+            spells[spell.managerial_spell_id or ""] = spell
+
+    return list(memberships.values()), list(spells.values()), list(evidence.values())
+
+
+def _seasons_for_managerial_row(row: dict[str, object]) -> list[str]:
+    start = row.get("start_year")
+    end = row.get("end_year")
+    if not isinstance(start, int):
+        return []
+    first = max(start, 2015)
+    last_exclusive = min(end if isinstance(end, int) else 2025, 2025)
+    if last_exclusive <= first:
+        return []
+    return [f"{year}/{str(year + 1)[-2:]}" for year in range(first, last_exclusive)]

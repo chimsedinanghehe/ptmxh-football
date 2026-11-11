@@ -26,3 +26,31 @@ def test_rerun_is_idempotent() -> None:
     row = relation("ev:1", "fixture://1")
     assert len(deduplicate_relations([row, row])) == 1
 
+
+def test_representation_from_anchor_and_text_merges() -> None:
+    common = {
+        "source_id": "player",
+        "target_id": "agent",
+        "relation_type": "REPRESENTED_BY",
+        "confidence_tier": "rule_high",
+        "verification_status": "accepted",
+    }
+    anchor = Relation(
+        **common,
+        method="wikipedia_anchor",
+        rule_ids=["explicit_agent_link_v1"],
+        evidence_refs=["ev:anchor"],
+        source_urls=["https://en.wikipedia.org/wiki/Player"],
+    )
+    text = Relation(
+        **common,
+        method="spacy_matcher",
+        rule_ids=["represented_by_agent_v1"],
+        evidence_refs=["ev:text"],
+        source_urls=["https://en.wikipedia.org/wiki/Player"],
+    )
+
+    rows = deduplicate_relations([anchor, text])
+
+    assert len(rows) == 1
+    assert rows[0].evidence_refs == ["ev:anchor", "ev:text"]

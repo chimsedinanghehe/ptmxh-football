@@ -1,4 +1,5 @@
 from football_kg.extraction.coach_player_inference import infer_coached_players
+from football_kg.extraction.structured_relations import extract_temporal_inputs
 from football_kg.extraction.teammate_inference import infer_teammates
 from football_kg.models.membership import ManagerSpell, RosterMembership
 
@@ -36,3 +37,51 @@ def test_coach_player_requires_verified_season_overlap() -> None:
     )
     assert [row.target_id for row in rows] == ["a"]
 
+
+def test_temporal_inputs_are_built_from_wikipedia_tables(entities) -> None:
+    pages = [
+        {
+            "title": "2020–21 Club X season",
+            "page_id": "season-page",
+            "revision_id": "rev-season",
+            "url": "https://en.wikipedia.org/wiki/2020-21_Club_X_season",
+            "retrieved_at": "2026-11-11T00:00:00+00:00",
+            "source_license": "CC BY-SA 4.0",
+            "roster_records": [
+                {
+                    "player_title": "Player Alpha",
+                    "club_title": "Club X",
+                    "season_id": "2020/21",
+                }
+            ],
+            "career": {},
+        },
+        {
+            "title": "Coach Beta",
+            "page_id": "coach-page",
+            "revision_id": "rev-coach",
+            "url": "https://en.wikipedia.org/wiki/Coach_Beta",
+            "retrieved_at": "2026-11-11T00:00:00+00:00",
+            "source_license": "CC BY-SA 4.0",
+            "roster_records": [],
+            "career": {
+                "managerial_career": [
+                    {
+                        "years": "2020–2021",
+                        "start_year": 2020,
+                        "end_year": 2021,
+                        "club": "Club X",
+                        "club_title": "Club X",
+                    }
+                ]
+            },
+        },
+    ]
+
+    memberships, spells, evidence = extract_temporal_inputs(pages, entities)
+
+    assert len(memberships) == 1
+    assert memberships[0].season_id == "2020/21"
+    assert len(spells) == 1
+    assert spells[0].seasons == ["2020/21"]
+    assert len(evidence) == 2

@@ -22,12 +22,27 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
     elif match.relation == "TACTICALLY_INFLUENCED_BY":
         if "coach" not in source_roles or "coach" not in target_roles:
             return "entity_type_mismatch"
-        if not any(cue in lowered for cue in ("tactic", "style", "principle")):
+        if not any(
+            cue in lowered
+            for cue in (
+                "tactic",
+                "style",
+                "principle",
+                "philosophy",
+                "coaching",
+                "manager",
+                "playing under",
+                "inspiration",
+                "mentor",
+            )
+        ):
             return "insufficient_context"
     elif match.relation == "REPRESENTED_BY":
         if not source_roles.intersection({"player", "coach"}) or "agent" not in target_roles:
             return "entity_type_mismatch"
-        if not any(cue in lowered for cue in ("agent", "represent", "representation")):
+        if not any(
+            cue in lowered for cue in ("agent", "represent", "representation", "client")
+        ):
             return "insufficient_context"
     elif match.relation == "BROKERED_TRANSFER":
         if "agent" not in source_roles or "player" not in target_roles or not arguments.context_club:
