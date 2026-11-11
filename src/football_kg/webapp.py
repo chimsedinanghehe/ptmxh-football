@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from football_kg.inspection.article_inspector import inspect_wikipedia_article
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_ROOT = Path(__file__).resolve().parent / "web" / "static"
@@ -75,6 +77,18 @@ OUTPUT_LOCATIONS = {
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _load_env(path: str | Path = ".env") -> None:
+    env_path = Path(path)
+    if not env_path.exists():
+        return
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip())
 
 
 def _exists_all(root: Path, *relative_paths: str) -> bool:
@@ -455,10 +469,16 @@ class PipelineHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/":
             self._serve_static("index.html", "text/html; charset=utf-8")
+        elif path == "/inspect":
+            self._serve_static("inspector.html", "text/html; charset=utf-8")
         elif path == "/app.css":
             self._serve_static("app.css", "text/css; charset=utf-8")
         elif path == "/app.js":
             self._serve_static("app.js", "text/javascript; charset=utf-8")
+        elif path == "/inspector.css":
+            self._serve_static("inspector.css", "text/css; charset=utf-8")
+        elif path == "/inspector.js":
+            self._serve_static("inspector.js", "text/javascript; charset=utf-8")
         elif path == "/api/status":
             self._json(
                 {
@@ -486,6 +506,12 @@ class PipelineHandler(BaseHTTPRequestHandler):
                 )
                 job = JOB_MANAGER.start(commands)
                 self._json({"job": job.public()}, HTTPStatus.ACCEPTED)
+            elif path == "/api/inspect/wikipedia":
+                result = inspect_wikipedia_article(
+                    str(payload.get("url", "")),
+                    force_refresh=bool(payload.get("force_refresh", False)),
+                )
+                self._json({"result": result})
             elif path == "/api/neo4j/import":
                 job = JOB_MANAGER.start(build_neo4j_import_commands())
                 self._json({"job": job.public()}, HTTPStatus.ACCEPTED)
@@ -512,11 +538,13 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--open", action="store_true", dest="open_browser")
     args = parser.parse_args()
+    _load_env()
     if args.host not in {"127.0.0.1", "localhost"}:
         raise SystemExit("Giao diện chỉ được phép chạy trên localhost")
     server = ThreadingHTTPServer((args.host, args.port), PipelineHandler)
-    url = f"http://{args.host}:{args.port}"
-    print(f"Football KG UI đang chạy tại {url}")
+    base_url = f"http://{args.host}:{args.port}"
+    url = f"{base_url}/inspect"
+    print(f"Football KG Article Inspector đang chạy tại {url}")
     print("Đóng cửa sổ này hoặc nhấn Ctrl+C để dừng giao diện.")
     if args.open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

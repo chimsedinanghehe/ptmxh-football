@@ -1,5 +1,11 @@
 # Football Relation Knowledge Graph
 
+## Kiểm tra riêng một bài Wikipedia
+
+Trên nhánh `feature/wikipedia-article-inspector`, nhấp đúp `START_UI.bat`, nhập một URL English
+Wikipedia và xem từng kết quả discovery tại `http://127.0.0.1:8765/inspect`. Công cụ không ghi
+vào snapshot production. Xem [hướng dẫn Article Inspector](docs/ARTICLE_INSPECTOR.md).
+
 Pipeline xây dựng knowledge graph cầu thủ–huấn luyện viên bóng đá chỉ từ Wikipedia.
 Toàn bộ relation extraction dùng **spaCy Matcher/PhraseMatcher/DependencyMatcher,
 luật ngữ nghĩa, Infobox và suy diễn thời gian**; dự án không gọi hoặc phụ thuộc LLM.

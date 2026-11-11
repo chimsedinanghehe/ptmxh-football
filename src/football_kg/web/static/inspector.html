@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Wikipedia Article Inspector</title>
+    <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/inspector.css">
+  </head>
+  <body>
+    <header class="topbar inspector-topbar">
+      <a class="brand" href="/inspect" aria-label="Wikipedia Article Inspector">
+        <span class="brand-mark" aria-hidden="true">KG</span>
+        <span>
+          <strong>Article Inspector</strong>
+          <small>Phase 1: Ingestion / Discovery</small>
+        </span>
+      </a>
+    </header>
+
+    <main class="inspector-shell">
+      <section class="inspector-intro" aria-labelledby="pageTitle">
+        <p class="eyebrow">Một URL, một lần phân tích</p>
+        <h1 id="pageTitle">Bài Wikipedia này tạo ra dữ liệu gì?</h1>
+        <p class="intro-copy">
+          Nhập một bài từ English Wikipedia để xem parser phân loại, tìm liên kết và tạo graph preview.
+        </p>
+
+        <form class="inspect-form" id="inspectForm">
+          <label for="articleUrl">URL bài viết</label>
+          <div class="url-row">
+            <input
+              id="articleUrl"
+              name="url"
+              type="url"
+              inputmode="url"
+              autocomplete="url"
+              placeholder="https://en.wikipedia.org/wiki/Pep_Guardiola"
+              required
+            >
+            <button class="button button-primary" id="inspectButton" type="submit">Phân tích bài này</button>
+          </div>
+          <div class="form-support">
+            <span>Chỉ chấp nhận bài trong <code>en.wikipedia.org/wiki/</code>.</span>
+            <label class="refresh-option">
+              <input id="forceRefresh" type="checkbox">
+              <span>Bỏ qua cache</span>
+            </label>
+          </div>
+        </form>
+      </section>
+
+      <div class="notice" id="notice" role="status" hidden></div>
+
+      <section class="phase-trace" aria-label="Các phần được kiểm tra">
+        <article class="trace-item" data-trace="fetch">
+          <span class="trace-index">A</span>
+          <div><strong>Đọc bài</strong><small>Metadata và revision</small></div>
+        </article>
+        <article class="trace-item" data-trace="classify">
+          <span class="trace-index">B</span>
+          <div><strong>Phân loại</strong><small>Infobox và vai trò</small></div>
+        </article>
+        <article class="trace-item" data-trace="discover">
+          <span class="trace-index">C</span>
+          <div><strong>Khám phá</strong><small>Trang liên quan và rule</small></div>
+        </article>
+        <article class="trace-item" data-trace="preview">
+          <span class="trace-index">D</span>
+          <div><strong>Graph preview</strong><small>Entity, fact và relation</small></div>
+        </article>
+      </section>
+
+      <section class="empty-inspector" id="emptyState">
+        <div class="empty-copy">
+          <strong>Chưa có bài nào được phân tích</strong>
+          <p>Kết quả sẽ được tách theo từng phần để bạn biết dữ liệu xuất hiện từ rule nào.</p>
+        </div>
+        <dl class="phase-note">
+          <div><dt>Thuộc phase</dt><dd>Phase 1: Ingestion / Discovery</dd></div>
+          <div><dt>Có xem trước</dt><dd>Phase 2: Preprocessing</dd></div>
+          <div><dt>Không thực hiện</dt><dd>Không ghi snapshot, không import Neo4j</dd></div>
+        </dl>
+      </section>
+
+      <div id="loadingState" class="loading-state" hidden aria-live="polite">
+        <div class="loading-line loading-line-wide"></div>
+        <div class="loading-line"></div>
+        <div class="loading-grid">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <p>Đang đọc MediaWiki và chạy parser trên một bài...</p>
+      </div>
+
+      <div id="resultArea" hidden>
+        <section class="article-header" aria-labelledby="articleTitle">
+          <div>
+            <p class="eyebrow">Bài đã đọc</p>
+            <h2 id="articleTitle"></h2>
+            <a id="articleLink" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+          <div class="article-identity" id="articleIdentity"></div>
+        </section>
+
+        <section class="inspect-metrics" id="inspectMetrics" aria-label="Số liệu bài viết"></section>
+
+        <div class="inspector-grid">
+          <section class="inspector-panel classification-panel" aria-labelledby="classificationTitle">
+            <div class="inspector-panel-heading">
+              <div><p class="eyebrow">Parser output</p><h2 id="classificationTitle">Phân loại bài</h2></div>
+            </div>
+            <div id="classificationBody"></div>
+          </section>
+
+          <section class="inspector-panel graph-panel" aria-labelledby="graphTitle">
+            <div class="inspector-panel-heading">
+              <div><p class="eyebrow">Single-page preview</p><h2 id="graphTitle">Graph tạo được ngay</h2></div>
+            </div>
+            <div id="graphBody"></div>
+          </section>
+        </div>
+
+        <section class="inspector-panel discoveries-panel" aria-labelledby="discoveriesTitle">
+          <div class="inspector-panel-heading discoveries-heading">
+            <div>
+              <p class="eyebrow">Frontier candidates</p>
+              <h2 id="discoveriesTitle">Trang liên quan được khám phá</h2>
+            </div>
+            <strong id="discoveryCount">0 candidate</strong>
+          </div>
+          <div class="discovery-list" id="discoveryList"></div>
+        </section>
+
+        <section class="inspector-panel facts-panel" aria-labelledby="factsTitle">
+          <div class="inspector-panel-heading">
+            <div><p class="eyebrow">Structured parser</p><h2 id="factsTitle">Facts đọc từ bảng</h2></div>
+          </div>
+          <div class="fact-groups" id="factGroups"></div>
+        </section>
+
+        <section class="inspector-panel sections-panel" aria-labelledby="sectionsTitle">
+          <div class="inspector-panel-heading discoveries-heading">
+            <div><p class="eyebrow">Preprocessing preview</p><h2 id="sectionsTitle">Sections và đoạn văn</h2></div>
+            <strong id="sectionCount">0 section</strong>
+          </div>
+          <div class="section-list" id="sectionList"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      Inspector dùng cache MediaWiki riêng và không thêm bài vào production frontier.
+    </footer>
+    <script src="/inspector.js" defer></script>
+  </body>
+</html>
