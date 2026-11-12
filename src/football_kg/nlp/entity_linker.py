@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 from typing import Iterable
 
 from spacy.language import Language
@@ -6,6 +7,31 @@ from spacy.matcher import PhraseMatcher
 from spacy.tokens import Doc
 
 from football_kg.models.entity import Entity
+
+
+_LOAN_MARKER = re.compile(r"^\s*[→➜]\s*")
+_CLUB_SUFFIX = re.compile(
+    r"\s+(?:A\.?F\.?C\.?|F\.?C\.?|C\.?F\.?|S\.?C\.?|A\.?C\.?)$",
+    re.IGNORECASE,
+)
+
+
+def _surface_forms(entity: Entity) -> set[str]:
+    """Build conservative aliases commonly used in Wikipedia prose."""
+    result: set[str] = set()
+    for raw in {entity.name, entity.canonical_title or "", *entity.aliases}:
+        value = raw.strip()
+        if not value:
+            continue
+        result.add(value)
+        without_loan_marker = _LOAN_MARKER.sub("", value).strip()
+        if without_loan_marker:
+            result.add(without_loan_marker)
+        if str(entity.entity_type) == "Club":
+            short_name = _CLUB_SUFFIX.sub("", without_loan_marker).strip()
+            if len(short_name) >= 3:
+                result.add(short_name)
+    return result
 
 
 @dataclass(frozen=True)
@@ -24,7 +50,7 @@ class DictionaryEntityLinker:
         self.entities = {entity.entity_id: entity for entity in entities}
         self.matcher = PhraseMatcher(nlp.vocab, attr="LOWER")
         for entity in self.entities.values():
-            aliases = {entity.name, entity.canonical_title or "", *entity.aliases}
+            aliases = _surface_forms(entity)
             patterns = [nlp.make_doc(alias) for alias in aliases if alias.strip()]
             if patterns:
                 self.matcher.add(entity.entity_id, patterns)
@@ -62,4 +88,3 @@ class DictionaryEntityLinker:
             selected.append(item)
             occupied.update(positions)
         return sorted(selected, key=lambda item: item.start)
-

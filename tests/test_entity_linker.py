@@ -20,3 +20,20 @@ def test_same_alias_for_two_people_is_left_unresolved() -> None:
     linked = DictionaryEntityLinker(load_nlp(), entities).link("Alex joined a club.")
     assert linked == []
 
+
+def test_club_suffix_and_loan_marker_are_normalized() -> None:
+    entities = [
+        Entity(
+            entity_id="club",
+            entity_type="Club",
+            name="Brentford F.C.",
+            aliases=["→ Brentford"],
+            roles=["club"],
+        )
+    ]
+
+    linked = DictionaryEntityLinker(load_nlp(), entities).link(
+        "He signed for Brentford."
+    )
+
+    assert [item.entity_id for item in linked] == ["club"]

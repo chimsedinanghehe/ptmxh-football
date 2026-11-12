@@ -25,6 +25,14 @@ def extract_arguments(
     clubs_before = [entity for entity in before if entity.entity_type == "Club"]
     clubs_after = [entity for entity in after if entity.entity_type == "Club"]
 
+    if (
+        match.relation == "TRANSFERRED_TO"
+        and "announced_signing" in match.rule_id
+        and page_subject
+        and "player" in page_subject.roles
+        and clubs_before
+    ):
+        return Arguments(page_subject, clubs_before[-1])
     if match.relation in {"PLAYED_FOR", "MANAGED_CLUB", "LOANED_TO", "TRANSFERRED_TO"}:
         if people_before and clubs_after:
             return Arguments(people_before[-1], clubs_after[0])

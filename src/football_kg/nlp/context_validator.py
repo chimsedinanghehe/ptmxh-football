@@ -72,6 +72,14 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             return "missing_causal_departure_cue"
     if match.relation == "LOANED_TO" and "loan" not in lowered:
         return "missing_loan_cue"
+    if match.relation == "TRANSFERRED_TO" and match.rule_id == "joined_club_v1":
+        if any(cue in lowered for cue in ("academy", "youth", "at the age")):
+            return "non_transfer_context"
+        if not any(
+            cue in lowered
+            for cue in ("fee", "contract", "deal", "transfer", "permanent")
+        ):
+            return "missing_transfer_cue"
     if match.relation == "TRANSFERRED_TO" and "loan" in lowered:
         return "wrong_relation_type"
     return None

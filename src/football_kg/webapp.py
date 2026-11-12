@@ -18,7 +18,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from football_kg.extraction.text_relations import TextRelationExtractor
 from football_kg.inspection.article_inspector import inspect_wikipedia_article
+from football_kg.models.entity import Entity
+from football_kg.preprocessing.pipeline import read_preprocessed
+from football_kg.storage.parquet_store import read_table
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -471,6 +475,8 @@ class PipelineHandler(BaseHTTPRequestHandler):
             self._serve_static("index.html", "text/html; charset=utf-8")
         elif path == "/inspect":
             self._serve_static("inspector.html", "text/html; charset=utf-8")
+        elif path == "/extract":
+            self._serve_static("extractor.html", "text/html; charset=utf-8")
         elif path == "/app.css":
             self._serve_static("app.css", "text/css; charset=utf-8")
         elif path == "/app.js":
@@ -479,6 +485,10 @@ class PipelineHandler(BaseHTTPRequestHandler):
             self._serve_static("inspector.css", "text/css; charset=utf-8")
         elif path == "/inspector.js":
             self._serve_static("inspector.js", "text/javascript; charset=utf-8")
+        elif path == "/extractor.css":
+            self._serve_static("extractor.css", "text/css; charset=utf-8")
+        elif path == "/extractor.js":
+            self._serve_static("extractor.js", "text/javascript; charset=utf-8")
         elif path == "/api/status":
             self._json(
                 {
@@ -512,6 +522,59 @@ class PipelineHandler(BaseHTTPRequestHandler):
                     force_refresh=bool(payload.get("force_refresh", False)),
                 )
                 self._json({"result": result})
+            elif path == "/api/inspect/text-extraction":
+                limit = int(payload.get("limit", 3))
+                if not 1 <= limit <= 5:
+                    raise ValueError("Batch phải có từ 1 đến 5 trang")
+                pages_path = PROJECT_ROOT / "data/interim/pages.jsonl"
+                nodes_path = PROJECT_ROOT / "data/interim/nodes.parquet"
+                if not pages_path.exists() or not nodes_path.exists():
+                    raise ValueError("Cần chạy preprocess và extract structured trước")
+
+                pages = read_preprocessed(pages_path)[:limit]
+                extractor = TextRelationExtractor(
+                    read_table(nodes_path, Entity),
+                    rules_dir=PROJECT_ROOT / "config/rules",
+                )
+                paragraphs = [
+                    (str(paragraph), page, section)
+                    for page in pages
+                    for section in page.get("sections", [])
+                    for paragraph in section.get("paragraphs", [])
+                ]
+                relations = []
+                evidence = []
+                sentence_count = 0
+                docs = extractor.nlp.pipe(
+                    (paragraph for paragraph, _, _ in paragraphs),
+                    batch_size=64,
+                )
+                for doc, (_, page, section) in zip(docs, paragraphs, strict=True):
+                    for sentence in doc.sents:
+                        sentence_count += 1
+                        found, items = extractor.extract(
+                            sentence,
+                            str(page.get("url")),
+                            str(page.get("page_id")),
+                            str(page.get("revision_id")),
+                            str(section.get("heading")),
+                            "wikipedia",
+                            str(page.get("title")),
+                            page.get("career", {}),
+                        )
+                        relations.extend(found)
+                        evidence.extend(items)
+                self._json(
+                    {
+                        "result": {
+                            "pages": [str(page.get("title")) for page in pages],
+                            "paragraphs": len(paragraphs),
+                            "sentences": sentence_count,
+                            "relations": [item.model_dump(mode="json") for item in relations],
+                            "evidence": [item.model_dump(mode="json") for item in evidence],
+                        }
+                    }
+                )
             elif path == "/api/neo4j/import":
                 job = JOB_MANAGER.start(build_neo4j_import_commands())
                 self._json({"job": job.public()}, HTTPStatus.ACCEPTED)
@@ -543,8 +606,8 @@ def main() -> None:
         raise SystemExit("Giao diện chỉ được phép chạy trên localhost")
     server = ThreadingHTTPServer((args.host, args.port), PipelineHandler)
     base_url = f"http://{args.host}:{args.port}"
-    url = f"{base_url}/inspect"
-    print(f"Football KG Article Inspector đang chạy tại {url}")
+    url = f"{base_url}/extract"
+    print(f"Football KG Text Extractor đang chạy tại {url}")
     print("Đóng cửa sổ này hoặc nhấn Ctrl+C để dừng giao diện.")
     if args.open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

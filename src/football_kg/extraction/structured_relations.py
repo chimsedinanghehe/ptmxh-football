@@ -7,6 +7,45 @@ from football_kg.models.membership import ManagerSpell, RosterMembership
 from football_kg.models.relation import Relation
 
 
+def _add_unambiguous_anchor_aliases(
+    entities: dict[str, Entity], pages: list[dict[str, Any]]
+) -> None:
+    """Persist Wikipedia link text when it points to only one entity title."""
+    targets_by_surface: dict[str, set[str]] = {}
+    display_by_surface: dict[str, str] = {}
+    for page in pages:
+        for anchor in page.get("anchors", []):
+            text = str(anchor.get("text") or "").strip()
+            title = str(anchor.get("title") or "").strip()
+            if not text or not title or len(text) > 100 or ":" in title:
+                continue
+            surface = text.casefold()
+            targets_by_surface.setdefault(surface, set()).add(title.casefold())
+            display_by_surface.setdefault(surface, text)
+
+    for entity_id, entity in list(entities.items()):
+        title = (entity.canonical_title or "").casefold()
+        if not title:
+            continue
+        aliases = set(entity.aliases)
+        known = {entity.name.casefold(), title, *(alias.casefold() for alias in aliases)}
+        for surface, targets in targets_by_surface.items():
+            if targets != {title} or surface in known:
+                continue
+            alias = display_by_surface[surface]
+            if (
+                len(alias) >= 2
+                and (
+                    str(entity.entity_type) != "Person"
+                    or len(alias.split()) >= 2
+                )
+            ):
+                aliases.add(alias)
+                known.add(surface)
+        if aliases != set(entity.aliases):
+            entities[entity_id] = entity.model_copy(update={"aliases": sorted(aliases)})
+
+
 def relations_from_career_rows(
     person: Entity,
     clubs: list[Entity],
@@ -328,6 +367,7 @@ def extract_structured_pages(
                 )
             )
 
+    _add_unambiguous_anchor_aliases(entities, pages)
     return list(entities.values()), list(evidence.values()), relations
 
 

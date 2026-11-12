@@ -68,15 +68,30 @@ class TextRelationExtractor:
         page_entity = self.page_entities.get((page_title or "").casefold())
         page_club_entity = self.page_clubs.get((page_title or "").casefold())
         surname = page_entity.name.rsplit(" ", 1)[-1] if page_entity else ""
-        refers_to_page_subject = bool(
-            re.search(
-                r"\b(?:he|she|they|his|her|their|him)\b",
+        family_subject = bool(
+            page_entity
+            and re.match(
+                rf"^\s*(?:(?:his|her|their)|{re.escape(surname)}(?:'|\u2019)s)\s+"
+                r"(?:son|daughter|brother|sister|father|mother|grandson|granddaughter|"
+                r"nephew|niece)\b",
                 sentence_text,
                 re.IGNORECASE,
             )
-            or (
-                len(surname) >= 3
-                and re.search(rf"\b{re.escape(surname)}\b", sentence_text, re.IGNORECASE)
+        )
+        refers_to_page_subject = bool(
+            not family_subject
+            and (
+                re.search(
+                    r"\b(?:he|she|they|his|her|their|him)\b",
+                    sentence_text,
+                    re.IGNORECASE,
+                )
+                or (
+                    len(surname) >= 3
+                    and re.search(
+                        rf"\b{re.escape(surname)}\b", sentence_text, re.IGNORECASE
+                    )
+                )
             )
         )
         page_span = next(
@@ -127,6 +142,22 @@ class TextRelationExtractor:
         )
         relations: list[Relation] = []
         for match in self.matcher.match(doc):
+            if (
+                match.relation == "MANAGED_CLUB"
+                and match.rule_id == "managed_club_v1"
+                and re.search(
+                    r"\bmanaged\s+(?:to|at\s+least|\d+)",
+                    sentence_text,
+                    re.IGNORECASE,
+                )
+            ):
+                continue
+            if (
+                match.relation == "REPRESENTED_BY"
+                and "agent_subject" in match.rule_id
+                and not any("agent" in item.roles for item in linked)
+            ):
+                continue
             arguments = extract_arguments(match, linked, page_span, page_club_span)
             if (
                 arguments is not None
@@ -172,16 +203,15 @@ class TextRelationExtractor:
                 doc,
                 reject_hypothetical=bool(validation.get("reject_hypothetical", True)),
                 reject_rumour=bool(validation.get("reject_rumour", False)),
+                anchor_start=match.start,
+                anchor_end=match.end,
             )
             reason = semantic.reason
             if arguments is None:
-                reason = reason or "unresolved_arguments"
-                # Rejected rows still need identifiable endpoints to satisfy the relation schema.
-                if len(linked) < 2:
-                    continue
-                source, target = linked[0], linked[-1]
-                context_club = None
-                context_person = None
+                # A relation row requires truthful endpoints. Using the first and last
+                # linked names as placeholders created misleading rejected edges; keep
+                # unresolved rule hits out of graph candidates instead.
+                continue
             else:
                 source, target, context_club, context_person = (
                     arguments.source,

@@ -41,14 +41,19 @@ _TACTICAL_TARGET = re.compile(
     re.IGNORECASE,
 )
 _CONFLICT_TARGET = re.compile(
-    r"\b(?:falling\s+out\s+with|fell\s+out\s+with|disputes?\s+with|"
-    r"clash(?:ed|ing)?\s+with|rift\s+with)"
-    r"(?:.{0,45}\b(?P<role>manager|coach|player)\b)?\s*$",
+    r"\b(?:falling\s+out\s+with|fallen\s+out\s+with|fell\s+out\s+with|"
+    r"disputes?\s+with|argu(?:ed|ing)\s+with|clash(?:ed|ing)?\s+with|"
+    r"rift\s+with)(?P<context>[^.;]{0,90})$",
     re.IGNORECASE,
 )
 _BROKERED_PLAYER_TARGET = re.compile(
     r"\b(?:brokered|(?:negotiated|arranged|handled|oversaw)\s+(?:the\s+)?"
-    r"(?:transfer|move|deal)(?:\s+of)?|transfer\s+of|move\s+of)\s*$",
+    r"(?:transfer|move|deal)(?:\s+of|\s+that\s+took)?|transfer\s+of|"
+    r"move\s+of|sale\s+of|purchase\s+of)\s*$",
+    re.IGNORECASE,
+)
+_BROKERED_ROLE_TARGET = re.compile(
+    r"\b(?:player|defender|midfielder|forward|goalkeeper)\s*,?\s*$",
     re.IGNORECASE,
 )
 _AGENT_CLIENT_TARGET = re.compile(
@@ -112,6 +117,19 @@ def parse_relation_person_mentions(
     for paragraph in soup.select("p"):
         sentence = clean_text(paragraph.get_text(" ", strip=True))
         lowered = sentence.casefold()
+        broker_context = any(
+            cue in lowered
+            for cue in (
+                "brokered",
+                "brokering",
+                "negotiated the transfer",
+                "arrange the transfer",
+                "arranged the transfer",
+                "arranged a loan move",
+                "handled the transfer",
+                "oversaw the transfer",
+            )
+        )
         if not any(
             cue in lowered
             for cue in (
@@ -122,15 +140,20 @@ def parse_relation_person_mentions(
                 "playing under",
                 "tactical elements used by",
                 "falling out with",
+                "fallen out with",
                 "fell out with",
                 "dispute with",
                 "disputes with",
+                "argued with",
+                "arguing with",
                 "clashed with",
                 "clashing with",
                 "rift with",
                 "brokered",
                 "negotiated the transfer",
+                "arrange the transfer",
                 "arranged the transfer",
+                "arranged a loan move",
                 "handled the transfer",
                 "oversaw the transfer",
                 "clients include",
@@ -164,7 +187,9 @@ def parse_relation_person_mentions(
                 relationship = "assistant"
             elif _TACTICAL_TARGET.search(before):
                 relationship = "tactical"
-            elif _BROKERED_PLAYER_TARGET.search(before):
+            elif _BROKERED_PLAYER_TARGET.search(before) or (
+                broker_context and _BROKERED_ROLE_TARGET.search(before)
+            ):
                 relationship = "brokered_transfer"
                 role = "player"
             elif _AGENT_CLIENT_TARGET.search(before):
@@ -173,8 +198,13 @@ def parse_relation_person_mentions(
             else:
                 conflict = _CONFLICT_TARGET.search(before)
                 if conflict:
-                    relationship = "conflict"
-                    role = "player" if (conflict.group("role") or "").lower() == "player" else "coach"
+                    context = (conflict.group("context") or "").casefold()
+                    if not any(
+                        cue in context
+                        for cue in (" following ", " defeat ", " match ", " game ")
+                    ):
+                        relationship = "conflict"
+                        role = "player" if "player" in context else "coach"
             if relationship is None:
                 continue
             result.setdefault(

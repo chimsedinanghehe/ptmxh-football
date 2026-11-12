@@ -4,5 +4,7 @@ argument_types: {subject: Person, object: Club}
 patterns:
   - {id: signed_for_v1, mode: token_matcher, trigger_lemmas: [sign], phrases: [signed for, sign for, signs for]}
   - {id: completed_move_v1, mode: token_matcher, trigger_lemmas: [complete], phrases: [completed a move to, completed his move to, transferred to]}
+  - {id: joined_club_v1, mode: token_matcher, trigger_lemmas: [join], phrases: [joined, joins]}
+  - {id: announced_signing_v1, mode: token_matcher, trigger_lemmas: [announce], phrases: [announced the signing of, announced signing of]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true}
 review: optional

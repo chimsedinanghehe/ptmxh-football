@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Text Relation Extractor</title>
+    <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/extractor.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/extract" aria-label="Text Relation Extractor">
+        <span class="brand-mark" aria-hidden="true">KG</span>
+        <span><strong>Text Extractor</strong><small>Phase 3: Relation Extraction</small></span>
+      </a>
+      <a class="back-link" href="/inspect">Xem Phase 1</a>
+    </header>
+
+    <main class="extractor-shell">
+      <section class="extractor-intro" aria-labelledby="pageTitle">
+        <p class="eyebrow">Batch nhỏ từ dữ liệu hiện có</p>
+        <h1 id="pageTitle">Kiểm tra hàm trích xuất quan hệ</h1>
+        <p class="intro-copy">Chạy trực tiếp <code>TextRelationExtractor.extract()</code> trên 1-5 trang đầu tiên đã preprocess.</p>
+
+        <form class="extract-form" id="extractForm">
+          <label for="batchSize">Số trang trong batch</label>
+          <div class="extract-controls">
+            <input id="batchSize" name="limit" type="number" min="1" max="5" value="3" required>
+            <button class="button button-primary" id="runButton" type="submit">Chạy trích xuất</button>
+          </div>
+          <p>Chỉ đọc dữ liệu hiện có, không ghi đè file pipeline.</p>
+        </form>
+      </section>
+
+      <div class="notice" id="notice" role="status" hidden></div>
+
+      <section class="extract-state" id="emptyState">
+        <strong>Chưa chạy batch</strong>
+        <p>Kết quả sẽ cho biết các trang đã đọc, số câu, relation và evidence tìm được.</p>
+      </section>
+
+      <section class="extract-state" id="loadingState" hidden aria-live="polite">
+        <strong>Đang chạy spaCy và các rule hiện có...</strong>
+        <p>Batch nhỏ vẫn có thể mất vài giây khi model được nạp lần đầu.</p>
+      </section>
+
+      <div id="resultArea" hidden>
+        <section class="extract-summary" id="summary" aria-label="Tóm tắt kết quả"></section>
+        <section class="json-panel" aria-labelledby="jsonTitle">
+          <div class="json-heading">
+            <div><h2 id="jsonTitle">Kết quả JSON</h2><p id="pageNames"></p></div>
+            <button class="button button-secondary button-compact" id="copyButton" type="button">Sao chép</button>
+          </div>
+          <pre id="jsonOutput" tabindex="0"></pre>
+        </section>
+      </div>
+    </main>
+
+    <footer>Dùng trực tiếp hàm cũ, không tạo file output mới.</footer>
+    <script src="/extractor.js" defer></script>
+  </body>
+</html>

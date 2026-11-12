@@ -50,6 +50,73 @@ def test_repeated_same_entity_does_not_create_self_loop(entities) -> None:
     assert evidence == []
 
 
+def test_unresolved_rule_hit_does_not_emit_placeholder_edge(entities) -> None:
+    rows, evidence = TextRelationExtractor(entities).extract(
+        "Coach Beta signed for Coach Alpha.",
+        "fixture://unresolved-placeholder",
+    )
+
+    assert rows == []
+    assert evidence == []
+
+
+def test_managed_to_is_not_a_managed_club_relation(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Coach Beta managed to beat Club X.", "fixture://managed-to"
+    )
+
+    assert not [row for row in rows if str(row.relation_type) == "MANAGED_CLUB"]
+
+
+def test_page_subject_does_not_leak_to_family_member(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Alpha's grandson has also played for Club X.",
+        "fixture://family-member",
+        page_title="Player Alpha",
+    )
+
+    assert not [row for row in rows if str(row.relation_type) == "PLAYED_FOR"]
+
+
+def test_announced_signing_uses_biography_subject_as_player(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Club X announced the signing of Player Alpha on a five-year contract.",
+        "fixture://announced-signing",
+        page_title="Player Alpha",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "TRANSFERRED_TO")
+    assert relation.source_id == "fixture:player-alpha"
+    assert relation.target_id == "fixture:club-x"
+
+
+def test_joined_for_fee_is_transfer_not_loan(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Player Alpha joined Club X for a reported fee of EUR 20m.",
+        "fixture://joined-for-fee",
+    )
+
+    transfer = next(row for row in rows if str(row.relation_type) == "TRANSFERRED_TO")
+    assert str(transfer.verification_status) == "accepted"
+    assert not [
+        row
+        for row in rows
+        if str(row.relation_type) == "LOANED_TO"
+        and str(row.verification_status) != "rejected"
+    ]
+
+
+def test_joined_youth_academy_is_not_transfer(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Player Alpha joined Club X at the age of eight and later signed a contract.",
+        "fixture://joined-academy",
+    )
+
+    transfer = next(row for row in rows if str(row.relation_type) == "TRANSFERRED_TO")
+    assert str(transfer.verification_status) == "rejected"
+    assert transfer.rejection_reason == "non_transfer_context"
+
+
 def test_conflict_departure_keeps_club_and_counterpart_context(entities) -> None:
     rows, _ = TextRelationExtractor(entities).extract(
         "Player Alpha left Club X after falling out with Coach Beta.",

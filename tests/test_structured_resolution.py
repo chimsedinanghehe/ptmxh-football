@@ -93,3 +93,29 @@ def test_uncrawled_club_remains_candidate_with_unresolved_id() -> None:
     assert relations[0].target_id == unresolved[0].entity_id
     assert relations[0].verification_status == "candidate"
     assert relations[0].confidence_tier == "needs_review"
+
+
+def test_unambiguous_wikipedia_anchor_text_becomes_entity_alias() -> None:
+    player = page("Example Player", "1", "Q1", "Person")
+    club = page("Brentford F.C.", "2", "Q2", "Club")
+    player["anchors"] = [
+        {"text": "Brentford", "title": "Brentford F.C.", "href": "/wiki/Brentford_F.C."}
+    ]
+
+    entities, _, _ = extract_structured_pages([player, club])
+
+    brentford = next(entity for entity in entities if entity.entity_id == "wd:Q2")
+    assert "Brentford" in brentford.aliases
+
+
+def test_single_word_person_anchor_is_not_added_as_global_alias() -> None:
+    player = page("Elijah Just", "1", "Q1", "Person")
+    club = page("Example City F.C.", "2", "Q2", "Club")
+    club["anchors"] = [
+        {"text": "Just", "title": "Elijah Just", "href": "/wiki/Elijah_Just"}
+    ]
+
+    entities, _, _ = extract_structured_pages([player, club])
+
+    just = next(entity for entity in entities if entity.entity_id == "wd:Q1")
+    assert "Just" not in just.aliases

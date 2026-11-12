@@ -73,3 +73,60 @@ def test_relation_person_parser_finds_brokered_player_and_agent_client() -> None
         ("Player Alpha", "brokered_transfer", "player"),
         ("Player Beta", "represented_client", "player"),
     ]
+
+
+def test_relation_person_parser_handles_described_transfer_players() -> None:
+    html = """
+    <p>Zahavi negotiated the transfer of another Israeli player, forward
+    <a title="Ronnie Rosenthal">Ronnie Rosenthal</a>, from Standard to Liverpool.</p>
+    <p>Zahavi handled the transfer that took
+    <a title="Rio Ferdinand">Ferdinand</a> from West Ham to Leeds.</p>
+    <p>He brokered deals including the sale of
+    <a title="Jaap Stam">Jaap Stam</a> to Lazio.</p>
+    <p>Zahavi arranged a loan move for Manchester City player
+    <a title="Barry Silkman">Barry Silkman</a>.</p>
+    """
+
+    mentions = parse_relation_person_mentions(html)
+
+    assert {(row["title"], row["relationship"], row["role"]) for row in mentions} == {
+        ("Ronnie Rosenthal", "brokered_transfer", "player"),
+        ("Rio Ferdinand", "brokered_transfer", "player"),
+        ("Jaap Stam", "brokered_transfer", "player"),
+        ("Barry Silkman", "brokered_transfer", "player"),
+    }
+
+
+def test_relation_person_parser_handles_fallen_out_player_list() -> None:
+    html = """
+    <p>Tuchel had fallen out with several first team players, such as
+    <a title="Timo Werner">Werner</a>.</p>
+    """
+
+    mentions = parse_relation_person_mentions(html)
+
+    assert [(row["title"], row["relationship"], row["role"]) for row in mentions] == [
+        ("Timo Werner", "conflict", "player")
+    ]
+
+
+def test_relation_person_parser_does_not_treat_transfer_clubs_as_players() -> None:
+    html = """
+    <p>Zahavi negotiated the transfer of Israeli midfielder
+    <a title="Eyal Berkovic">Eyal Berkovic</a> from
+    <a title="Southampton F.C.">Southampton</a> to
+    <a title="West Ham United F.C.">West Ham United</a>.</p>
+    """
+
+    mentions = parse_relation_person_mentions(html)
+
+    assert [row["title"] for row in mentions] == ["Eyal Berkovic"]
+
+
+def test_player_role_word_without_broker_context_is_not_a_transfer_target() -> None:
+    html = """
+    <p>Tuchel was announced as head coach, replacing his former player
+    <a title="Julian Nagelsmann">Julian Nagelsmann</a>.</p>
+    """
+
+    assert parse_relation_person_mentions(html) == []
