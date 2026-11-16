@@ -27,7 +27,8 @@ def infer_coached_players(
             continue
         for membership in memberships:
             if (
-                membership.club_id != spell.club_id
+                membership.player_id == spell.coach_id
+                or membership.club_id != spell.club_id
                 or membership.squad_level != "senior"
                 or membership.roster_status != "confirmed"
                 or not _overlaps(spell, membership)
@@ -54,4 +55,3 @@ def infer_coached_players(
                 )
             )
     return result
-

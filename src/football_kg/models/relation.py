@@ -43,7 +43,10 @@ class Relation(BaseModel):
                 raise ValueError("accepted relation requires evidence_refs or derived_from")
             if not self.source_urls and not self.derived_from:
                 raise ValueError("accepted relation requires source_urls or derived_from")
-        if self.relation_type == RelationType.TEAMMATE_OF.value:
+        if self.relation_type in {
+            RelationType.TEAMMATE_OF.value,
+            RelationType.CONFLICTED_WITH.value,
+        }:
             self.source_id, self.target_id = sorted((self.source_id, self.target_id))
         self.evidence_refs = sorted(set(self.evidence_refs))
         self.source_urls = sorted(set(self.source_urls))

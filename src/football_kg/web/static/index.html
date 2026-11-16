@@ -37,6 +37,23 @@
             <span>Số trang mới mỗi đợt</span>
             <input id="crawlLimit" type="number" min="1" max="100" value="3" inputmode="numeric">
           </label>
+          <fieldset class="relation-priority">
+            <legend>Quan hệ ưu tiên trong đợt crawl</legend>
+            <label class="relation-option">
+              <input type="checkbox" name="priorityRelation" value="TACTICALLY_INFLUENCED_BY" checked>
+              <span>
+                <strong>Tactically influenced by</strong>
+                <small>Ảnh hưởng chiến thuật giữa các HLV</small>
+              </span>
+            </label>
+            <label class="relation-option">
+              <input type="checkbox" name="priorityRelation" value="CONFLICTED_WITH" checked>
+              <span>
+                <strong>Conflicted with</strong>
+                <small>Mâu thuẫn giữa cầu thủ hoặc HLV</small>
+              </span>
+            </label>
+          </fieldset>
           <div class="run-actions">
             <button class="button button-primary" id="runRemaining" type="button">Khám phá đợt tiếp</button>
             <button class="button button-secondary" id="reprocessSnapshot" type="button">Xử lý lại snapshot</button>
@@ -44,7 +61,7 @@
             <button class="button button-danger" id="stopJob" type="button" disabled>Dừng</button>
           </div>
           <p class="run-hint">
-            “Khám phá đợt tiếp” lấy thêm trang chưa crawl. “Xử lý lại snapshot” áp dụng code/luật mới lên dữ liệu hiện có, không tải lại Wikipedia. “Tạo lại từ đầu” dựng lại frontier.
+            Đợt crawl chỉ tìm trang phục vụ các quan hệ đã chọn; nếu chọn cả hai, dung lượng batch được chia luân phiên. “Xử lý lại snapshot” không tải lại Wikipedia.
           </p>
         </div>
       </section>

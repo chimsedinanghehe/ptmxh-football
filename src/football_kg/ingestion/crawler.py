@@ -3,7 +3,9 @@ import logging
 from pathlib import Path
 from typing import Iterable
 
+from football_kg.ingestion.discovery_index import upsert_discovery_page
 from football_kg.ingestion.mediawiki_client import MediaWikiClient
+from football_kg.ingestion.seed_discovery import frontier_discovery_entry
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +21,7 @@ def crawl_titles(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     checkpoint_path = output_dir / "checkpoint.json"
+    discovery_index_path = output_dir / "discovered_links.json"
     completed: set[str] = set()
     active_files: set[str] = set()
     if resume and checkpoint_path.exists():
@@ -42,6 +45,12 @@ def crawl_titles(
             destination = output_dir / f"{page['page_id']}_{_filename(page['title'])}.json"
             destination.write_text(
                 json.dumps(page, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8"
+            )
+            upsert_discovery_page(
+                discovery_index_path,
+                title,
+                page,
+                entry_builder=frontier_discovery_entry,
             )
             completed.add(title)
             active_files.add(destination.name)

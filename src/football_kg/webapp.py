@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from football_kg.extraction.text_relations import TextRelationExtractor
 from football_kg.inspection.article_inspector import inspect_wikipedia_article
+from football_kg.ingestion.seed_discovery import normalize_priority_relations
 from football_kg.models.entity import Entity
 from football_kg.preprocessing.pipeline import read_preprocessed
 from football_kg.storage.parquet_store import read_table
@@ -147,9 +148,14 @@ def build_commands(
     limit: int = 3,
     step: str | None = None,
     root: Path = PROJECT_ROOT,
+    priority_relations: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not 1 <= limit <= 100:
         raise ValueError("Giới hạn crawl phải từ 1 đến 100")
+    try:
+        selected_relations = normalize_priority_relations(priority_relations)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
     definitions = list(STEP_DEFINITIONS)
     if mode == "step":
         definitions = [item for item in definitions if item[0] == step]
@@ -178,6 +184,8 @@ def build_commands(
         if key == "crawl":
             if mode == "full":
                 args[args.index("--resume")] = "--no-resume"
+            for relation in selected_relations:
+                args.extend(["--priority-relation", relation])
             args.extend(["--limit", str(limit)])
         commands.append(
             {
@@ -509,10 +517,16 @@ class PipelineHandler(BaseHTTPRequestHandler):
         try:
             payload = self._read_json()
             if path == "/api/run":
+                raw_priority_relations = payload.get("priority_relations", [])
+                if not isinstance(raw_priority_relations, list) or not all(
+                    isinstance(item, str) for item in raw_priority_relations
+                ):
+                    raise ValueError("priority_relations phải là danh sách chuỗi")
                 commands = build_commands(
                     mode=str(payload.get("mode", "remaining")),
                     limit=int(payload.get("limit", 3)),
                     step=str(payload.get("step")) if payload.get("step") else None,
+                    priority_relations=raw_priority_relations,
                 )
                 job = JOB_MANAGER.start(commands)
                 self._json({"job": job.public()}, HTTPStatus.ACCEPTED)

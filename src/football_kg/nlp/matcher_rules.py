@@ -146,6 +146,19 @@ class ConfiguredRuleMatcher:
             # Inflected passive forms are already covered by the lemma token rule.
             return False
         if relation == "TACTICALLY_INFLUENCED_BY":
+            if str(data["rule_id"]) == "cited_coaching_influence_v1":
+                return "influence" in lowered and " as " in lowered and any(
+                    cue in lowered
+                    for cue in (
+                        "tactic",
+                        "style",
+                        "philosophy",
+                        "coaching",
+                        "coach",
+                        "manager",
+                        "training",
+                    )
+                )
             return any(
                 cue in lowered
                 for cue in (
@@ -156,6 +169,7 @@ class ConfiguredRuleMatcher:
                     "manager",
                     "playing under",
                     "inspiration",
+                    "training method",
                 )
             ) and any(cue in lowered for cue in (" by ", " from ", " under "))
         if relation == "BROKERED_TRANSFER":
@@ -163,8 +177,43 @@ class ConfiguredRuleMatcher:
                 cue in lowered for cue in ("agent", "representative", "intermediary")
             )
         if relation == "CONFLICTED_WITH":
+            if str(data["rule_id"]) == "violent_incident_v1":
+                return any(
+                    cue in lowered
+                    for cue in (
+                        "club",
+                        "team",
+                        "coach",
+                        "manager",
+                        "player",
+                        "football",
+                        "teammate",
+                        "midfielder",
+                        "defender",
+                        "goalkeeper",
+                        "match",
+                        "tournament",
+                    )
+                )
             return " with " in lowered and any(
                 cue in lowered
-                for cue in ("club", "team", "coach", "manager", "player", "football")
+                for cue in (
+                    "club",
+                    "team",
+                    "coach",
+                    "manager",
+                    "player",
+                    "football",
+                    "teammate",
+                    "midfielder",
+                    "defender",
+                    "goalkeeper",
+                    "referee",
+                    "match",
+                    "training",
+                    "international",
+                    "tournament",
+                    "touchline",
+                )
             )
         return False

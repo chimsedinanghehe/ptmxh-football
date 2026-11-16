@@ -297,6 +297,58 @@ def test_wikipedia_plural_dispute_relation(entities) -> None:
     assert relation.target_id == "fixture:player-alpha"
 
 
+@pytest.mark.parametrize(
+    ("sentence", "source", "target"),
+    [
+        (
+            "Coach Alpha became embroiled in a war of words with Coach Beta at the football club.",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "An altercation between Player Alpha and Coach Beta occurred during the match.",
+            "fixture:player-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "Player Alpha bites Coach Beta during a football match.",
+            "fixture:player-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "Player Alpha maintained a fierce rivalry with Coach Beta as club captain.",
+            "fixture:player-alpha",
+            "fixture:coach-beta",
+        ),
+    ],
+)
+def test_additional_conflict_language(entities, sentence, source, target) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(sentence, "fixture://conflict-v2")
+
+    relation = next(row for row in rows if str(row.relation_type) == "CONFLICTED_WITH")
+    assert {relation.source_id, relation.target_id} == {source, target}
+    assert str(relation.verification_status) == "accepted"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Coach Alpha learnt from Coach Beta and used the same tactical style.",
+        "Coach Alpha studied the training methods of Coach Beta.",
+        "Coach Alpha cited Coach Beta as a major influence on his coaching philosophy.",
+    ],
+)
+def test_additional_tactical_influence_language(entities, sentence) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(sentence, "fixture://tactical-v2")
+
+    relation = next(
+        row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
+    )
+    assert relation.source_id == "fixture:coach-alpha"
+    assert relation.target_id == "fixture:coach-beta"
+    assert str(relation.verification_status) == "accepted"
+
+
 def test_wikipedia_conflict_before_departure_order(entities) -> None:
     rows, _ = TextRelationExtractor(entities).extract(
         "After clashing with Coach Beta, Player Alpha agreed to leave Club X.",

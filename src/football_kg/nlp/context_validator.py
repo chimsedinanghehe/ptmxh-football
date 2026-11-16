@@ -34,6 +34,8 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
                 "playing under",
                 "inspiration",
                 "mentor",
+                "training method",
+                "influence",
             )
         ):
             return "insufficient_context"
@@ -52,9 +54,30 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             {"player", "coach"}
         ):
             return "entity_type_mismatch"
+        if match.rule_id == "public_dispute_v2" and "fell out with or " in lowered:
+            return "ambiguous_conflict_target"
+        if match.rule_id == "personal_rivalry_v1":
+            return None
         if not any(
             cue in lowered
-            for cue in ("football", "club", "team", "coach", "manager", "player")
+            for cue in (
+                "football",
+                "club",
+                "team",
+                "coach",
+                "manager",
+                "player",
+                "teammate",
+                "midfielder",
+                "defender",
+                "goalkeeper",
+                "referee",
+                "match",
+                "training",
+                "international",
+                "tournament",
+                "touchline",
+            )
         ):
             return "insufficient_context"
     elif match.relation == "LEFT_CLUB_DUE_TO_CONFLICT":

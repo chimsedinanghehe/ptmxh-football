@@ -16,6 +16,8 @@ Sau khi đã cài đặt môi trường, nhấp đúp file **`START_UI.bat`** �
 tự mở tại `http://127.0.0.1:8765`. Trong giao diện:
 
 - **Khám phá đợt tiếp**: lấy thêm đúng số trang chưa có trong checkpoint rồi dựng lại graph cộng dồn.
+- **Quan hệ ưu tiên**: tích `Tactically influenced by`, `Conflicted with` hoặc cả hai; batch mới chỉ lấy trang phục vụ các lựa chọn này và chia lượt giữa các loại đã tích.
+- Ứng viên từ Wikipedia Search được pre-screen; trang không có liên kết mang tín hiệu quan hệ đã chọn sẽ không chiếm chỗ trong batch.
 - **Xử lý lại snapshot**: áp dụng parser/luật mới từ dữ liệu raw hiện có, không crawl Wikipedia.
 - **Tạo lại từ đầu**: bỏ frontier cũ và chạy tuần tự toàn bộ 8 bước.
 - **Chạy bước này**: chỉ chạy một bước được chọn.
@@ -85,6 +87,11 @@ python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
 # Lấy 20 trang CHƯA CÓ tiếp theo; checkpoint hiện tại được giữ và graph sẽ cộng dồn
 python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover
 
+# Chỉ mở rộng hai quan hệ ưu tiên; có thể bỏ một cặp option để tập trung vào một loại
+python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover `
+  --priority-relation TACTICALLY_INFLUENCED_BY `
+  --priority-relation CONFLICTED_WITH
+
 # Chuẩn hóa HTML/sections/anchors/Infobox
 python -m football_kg.cli preprocess --input data/raw/wikipedia
 
@@ -101,6 +108,12 @@ python -m football_kg.cli export graph --format parquet
 python -m football_kg.cli export graph --format csv
 python -m football_kg.cli analyze stats
 ```
+
+`evidence.csv` giữ schema evidence chuẩn. Để kiểm tra mà không phải tự join ID, dùng
+`evidence_review.csv`; hai bảng nhỏ `evidence_conflicted_with.csv` và
+`evidence_tactically_influenced_by.csv` đặt tên hai đầu quan hệ, trạng thái, rule, lý do
+loại, câu dẫn chứng và URL cạnh nhau. Các bảng review là view dẫn xuất và được tạo lại bởi
+`validate` hoặc `export graph`.
 
 Các club chỉ suy ra từ tên Infobox được giữ ở trạng thái `unresolved:*`/`candidate`; chúng
 không tự động vào `edges.parquet` trước khi entity linking được duyệt. Dữ liệu roster phải

@@ -3,7 +3,9 @@ from football_kg.ingestion.seed_discovery import (
     discover_club_candidates,
     discover_club_people_candidates,
     discover_club_season_pages,
+    discover_from_seasons,
     discover_mixed_titles,
+    discover_people_from_clubs,
     discover_relation_search_candidates,
     discover_targeted_people_from_pages,
     merge_discovered_titles,
@@ -173,6 +175,116 @@ def test_discover_agents_from_explicit_biography_link() -> None:
     assert [(row["title"], row["role"]) for row in candidates] == [("Agent Z", "agent")]
 
 
+def test_targeted_discovery_reuses_lightweight_index(tmp_path) -> None:
+    class FirstClient:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def fetch_page(self, title: str) -> dict[str, object]:
+            self.calls.append(title)
+            return {
+                "title": title,
+                "page_id": "1",
+                "revision_id": "10",
+                "html": """
+                <p>Player Alpha is represented by agent
+                  <a title="Agent Z">Agent Z</a>.
+                </p>
+                <p>He later worked as assistant to
+                  <a title="Coach Y">Coach Y</a>.
+                </p>
+                """,
+            }
+
+    class NoFetchClient:
+        def fetch_page(self, title: str) -> dict[str, object]:
+            raise AssertionError(f"HTML cache was read again for {title}")
+
+    index_path = tmp_path / "discovered_links.json"
+    first_client = FirstClient()
+    first = discover_targeted_people_from_pages(
+        first_client,  # type: ignore[arg-type]
+        ["Player Alpha"],
+        discovery_index_path=index_path,
+    )
+    second = discover_targeted_people_from_pages(
+        NoFetchClient(),  # type: ignore[arg-type]
+        ["Player Alpha"],
+        discovery_index_path=index_path,
+    )
+
+    assert first_client.calls == ["Player Alpha"]
+    assert second == first
+    assert [row["title"] for row in first[0]] == ["Agent Z"]
+    assert [row["title"] for row in first[1]] == ["Coach Y"]
+
+
+def test_club_discovery_reuses_lightweight_index(tmp_path) -> None:
+    season_html = """
+    <h2>Stadiums and locations</h2>
+    <table><tr><th>Team</th></tr>
+      <tr><td><a href="/wiki/Club_X" title="Club X">Club X</a></td></tr>
+    </table>
+    """
+    club_html = """
+    <table class="infobox"><tr><th>Manager</th><td>
+      <a href="/wiki/Coach_Y" title="Coach Y">Coach Y</a>
+    </td></tr></table>
+    <table class="football-squad"><tr><th>Player</th></tr>
+      <tr><td><a href="/wiki/Player_Z" title="Player Z">Player Z</a></td></tr>
+    </table>
+    """
+
+    class FirstClient:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def fetch_page(self, title: str) -> dict[str, object]:
+            self.calls.append(title)
+            return {
+                "title": title,
+                "page_id": title,
+                "revision_id": "1",
+                "url": f"https://en.wikipedia.org/wiki/{title}",
+                "html": {"Example season": season_html, "Club X": club_html}[title],
+            }
+
+    class NoFetchClient:
+        def fetch_page(self, title: str) -> dict[str, object]:
+            raise AssertionError(f"HTML cache was read again for {title}")
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text("seasons:\n  - title: Example season\n", encoding="utf-8")
+    index_path = tmp_path / "discovered_links.json"
+    first_client = FirstClient()
+
+    clubs = discover_from_seasons(
+        first_client,  # type: ignore[arg-type]
+        seeds,
+        discovery_index_path=index_path,
+    )
+    people = discover_people_from_clubs(
+        first_client,  # type: ignore[arg-type]
+        ["Club X"],
+        discovery_index_path=index_path,
+    )
+    cached_clubs = discover_from_seasons(
+        NoFetchClient(),  # type: ignore[arg-type]
+        seeds,
+        discovery_index_path=index_path,
+    )
+    cached_people = discover_people_from_clubs(
+        NoFetchClient(),  # type: ignore[arg-type]
+        ["Club X"],
+        discovery_index_path=index_path,
+    )
+
+    assert first_client.calls == ["Example season", "Club X"]
+    assert cached_clubs == clubs
+    assert cached_people == people
+    assert [row["title"] for row in people] == ["Coach Y", "Player Z"]
+
+
 def test_relation_endpoint_discovery_diversifies_broker_sources() -> None:
     class FakeClient:
         def fetch_page(self, title: str) -> dict[str, object]:
@@ -231,6 +343,120 @@ relation_searches:
         ("Agent One", "BROKERED_TRANSFER", "agent"),
         ("Coach Two", "ASSISTANT_TO", "coach"),
     ]
+
+
+def test_relation_search_discovery_filters_to_selected_relation(tmp_path) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def search_titles(self, query: str, limit: int = 25) -> list[str]:
+            self.queries.append(query)
+            return [f"Result for {query}"]
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_searches:
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: tactical query
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: conflict query
+""",
+        encoding="utf-8",
+    )
+    client = FakeClient()
+
+    rows = discover_relation_search_candidates(
+        client,  # type: ignore[arg-type]
+        seeds,
+        relation_types=["CONFLICTED_WITH"],
+    )
+
+    assert client.queries == ["conflict query"]
+    assert [row["relation_type"] for row in rows] == ["CONFLICTED_WITH"]
+
+
+def test_priority_relation_batch_is_balanced_and_has_no_generic_fallback(tmp_path) -> None:
+    class FakeClient:
+        def search_titles(self, query: str, limit: int = 25) -> list[str]:
+            return {
+                "tactical query": ["Unrelated Topic", "Tactical Search One", "Tactical Search Two"],
+                "conflict query": ["Conflict Search One", "Conflict Search Two"],
+            }[query]
+
+        def fetch_page(self, title: str) -> dict[str, object]:
+            if title == "Unrelated Topic":
+                return {"url": title, "html": "<p>This page has no football relationship.</p>"}
+            if title.startswith("Tactical Search"):
+                return {
+                    "url": title,
+                    "html": (
+                        '<p>He was tactically influenced by '
+                        f'<a title="{title} Mentor">{title} Mentor</a>.</p>'
+                    ),
+                }
+            if title.startswith("Conflict Search"):
+                return {
+                    "url": title,
+                    "html": (
+                        '<p>After falling out with club manager '
+                        f'<a title="{title} Rival">{title} Rival</a>, he left.</p>'
+                    ),
+                }
+            assert title == "Seed Coach"
+            return {
+                "url": title,
+                "html": """
+                <p>He was tactically influenced by
+                  <a title="Tactical Coach">Tactical Coach</a>.</p>
+                <p>After falling out with club manager
+                  <a title="Conflict Coach">Conflict Coach</a>, he left.</p>
+                """,
+            }
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_searches:
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: tactical query
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: conflict query
+""",
+        encoding="utf-8",
+    )
+
+    titles, counts = discover_mixed_titles(
+        FakeClient(),  # type: ignore[arg-type]
+        seeds,
+        ["Seed Coach"],
+        limit=4,
+        priority_relations=["TACTICALLY_INFLUENCED_BY", "CONFLICTED_WITH"],
+    )
+
+    assert titles == [
+        "Tactical Search One",
+        "Conflict Search One",
+        "Tactical Coach",
+        "Conflict Coach",
+    ]
+    assert counts["priority_relations"] == {
+        "TACTICALLY_INFLUENCED_BY": 2,
+        "CONFLICTED_WITH": 2,
+    }
+    assert counts["clubs"] == 0
+    assert counts["players"] == 0
+    assert counts["pre_screen"] == {
+        "checked": 5,
+        "accepted": 4,
+        "rejected": 1,
+        "unavailable": 0,
+    }
 
 
 def test_discover_club_season_pages_round_robin(tmp_path) -> None:

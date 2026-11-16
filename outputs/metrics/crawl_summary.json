@@ -1,69 +1,69 @@
 {
-  "active_files": 449,
-  "cache_hits": 2,
+  "active_files": 1023,
+  "cache_hits": 0,
   "failed": 0,
   "failures": [],
-  "generated_at": "2026-11-11T07:42:01+00:00",
+  "generated_at": "2026-11-16T08:25:16+00:00",
   "pages": [
     {
       "cache_hit": false,
-      "page_id": "416895",
-      "revision_id": "1384015528",
-      "title": "Kit Symons"
+      "page_id": "335819",
+      "revision_id": "1385398130",
+      "title": "Gérard Houllier"
     },
     {
       "cache_hit": false,
-      "page_id": "15228585",
-      "revision_id": "1382372503",
-      "title": "Kang Chul"
+      "page_id": "1763220",
+      "revision_id": "1367893537",
+      "title": "2004–05 in Scottish football"
     },
     {
       "cache_hit": false,
-      "page_id": "23866703",
-      "revision_id": "1383844369",
-      "title": "Thomas Tuchel"
+      "page_id": "1319811",
+      "revision_id": "1384818992",
+      "title": "Paul Robinson (footballer, born 1979)"
     },
     {
       "cache_hit": false,
-      "page_id": "67171068",
-      "revision_id": "1382739029",
-      "title": "Liel Abada"
+      "page_id": "30695527",
+      "revision_id": "1385413768",
+      "title": "Junior Fernandes"
     },
     {
       "cache_hit": false,
-      "page_id": "739547",
-      "revision_id": "1384917968",
-      "title": "José Mourinho"
+      "page_id": "697327",
+      "revision_id": "1381389264",
+      "title": "Billy Bremner"
     },
     {
       "cache_hit": false,
-      "page_id": "50228240",
-      "revision_id": "1383652154",
-      "title": "Dean David"
-    },
-    {
-      "cache_hit": true,
-      "page_id": "57488558",
-      "revision_id": "1384515913",
-      "title": "2018–19 Arsenal F.C. season"
-    },
-    {
-      "cache_hit": true,
-      "page_id": "59941006",
-      "revision_id": "1376892605",
-      "title": "2019–20 Arsenal F.C. season"
+      "page_id": "4429006",
+      "revision_id": "1383045375",
+      "title": "Heriberto Herrera"
     },
     {
       "cache_hit": false,
-      "page_id": "52748696",
-      "revision_id": "1382759717",
-      "title": "Yoane Wissa"
+      "page_id": "147719",
+      "revision_id": "1384318594",
+      "title": "Paolo Maldini"
     },
     {
       "cache_hit": false,
-      "page_id": "78292154",
-      "revision_id": "1382394803",
-      "title": "Ruairi McConville"
+      "page_id": "28789929",
+      "revision_id": "1381074491",
+      "title": "Football League First Division"
+    },
+    {
+      "cache_hit": false,
+      "page_id": "23098972",
+      "revision_id": "1382498147",
+      "title": "Guillermo Rivarola"
+    },
+    {
+      "cache_hit": false,
+      "page_id": "1217648",
+      "revision_id": "1385956746",
+      "title": "Sporting Cristal"
     }
   ],
   "requested": 10,
@@ -73,13 +73,27 @@
     "configured": 3,
     "discovered": 10,
     "new_batch": 10,
-    "previously_completed": 440,
+    "previously_completed": 1017,
+    "priority_relations": [
+      "TACTICALLY_INFLUENCED_BY",
+      "CONFLICTED_WITH"
+    ],
     "types": {
       "agents": 0,
       "clubs": 0,
-      "coaches": 0,
-      "players": 2,
-      "relation_pages": 3
+      "coaches": 9,
+      "players": 0,
+      "pre_screen": {
+        "accepted": 0,
+        "checked": 0,
+        "rejected": 0,
+        "unavailable": 0
+      },
+      "priority_relations": {
+        "CONFLICTED_WITH": 10,
+        "TACTICALLY_INFLUENCED_BY": 0
+      },
+      "relation_pages": 0
     }
   },
   "succeeded": 10

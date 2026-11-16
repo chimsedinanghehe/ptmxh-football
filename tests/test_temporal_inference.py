@@ -38,6 +38,20 @@ def test_coach_player_requires_verified_season_overlap() -> None:
     assert [row.target_id for row in rows] == ["a"]
 
 
+def test_coach_player_inference_skips_self_loop() -> None:
+    spell = ManagerSpell(
+        coach_id="coach-player",
+        club_id="club",
+        seasons=["2020/21"],
+        source_url="fixture://manager",
+        evidence_refs=["ev:manager"],
+    )
+
+    rows = infer_coached_players([spell], [membership("coach-player", "2020/21")])
+
+    assert rows == []
+
+
 def test_temporal_inputs_are_built_from_wikipedia_tables(entities) -> None:
     pages = [
         {

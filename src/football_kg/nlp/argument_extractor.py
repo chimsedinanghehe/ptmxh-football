@@ -109,6 +109,9 @@ def extract_arguments(
             return Arguments(named_before[-2], named_before[-1])
         if page_subject and page_subject.start == page_subject.end and named_before:
             return Arguments(page_subject, named_before[-1])
+    elif match.relation == "CONFLICTED_WITH" and "between" in match.rule_id:
+        if len(people_after) >= 2:
+            return Arguments(people_after[0], people_after[1])
     elif match.relation in {
         "ASSISTANT_TO",
         "TACTICALLY_INFLUENCED_BY",

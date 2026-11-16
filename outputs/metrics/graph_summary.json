@@ -1,151 +1,150 @@
 {
   "entity_types": {
-    "Club": 775,
-    "Person": 423
+    "Club": 1653,
+    "Person": 880
   },
   "extraction_methods": {
-    "club_page": 382,
-    "dependency_rule": 1,
-    "infobox": 501,
-    "spacy_matcher": 237,
-    "temporal_inference": 311,
-    "wikipedia_anchor": 4
+    "club_page": 562,
+    "dependency_rule": 7,
+    "infobox": 1426,
+    "spacy_matcher": 652,
+    "temporal_inference": 1591,
+    "wikipedia_anchor": 5
   },
-  "generated_at": "2026-11-11T07:49:09+00:00",
-  "participating_nodes": 416,
-  "populated_relation_types": 12,
+  "generated_at": "2026-11-16T08:28:05+00:00",
+  "participating_nodes": 814,
+  "populated_relation_types": 11,
   "relation_types": {
-    "ASSISTANT_TO": 11,
-    "BROKERED_TRANSFER": 1,
-    "COACHED_PLAYER": 52,
-    "CONFLICTED_WITH": 4,
-    "LEFT_CLUB_DUE_TO_CONFLICT": 1,
-    "LOANED_TO": 189,
-    "MANAGED_CLUB": 144,
-    "PLAYED_FOR": 664,
-    "REPRESENTED_BY": 9,
-    "TACTICALLY_INFLUENCED_BY": 10,
-    "TEAMMATE_OF": 259,
-    "TRANSFERRED_TO": 92
+    "ASSISTANT_TO": 63,
+    "BROKERED_TRANSFER": 13,
+    "COACHED_PLAYER": 348,
+    "CONFLICTED_WITH": 45,
+    "LOANED_TO": 373,
+    "MANAGED_CLUB": 572,
+    "PLAYED_FOR": 1291,
+    "REPRESENTED_BY": 12,
+    "TACTICALLY_INFLUENCED_BY": 24,
+    "TEAMMATE_OF": 1243,
+    "TRANSFERRED_TO": 259
   },
   "social_projection": {
-    "connected_components": 351,
-    "degree_max": 29,
-    "degree_mean": 1.612293144208038,
+    "connected_components": 554,
+    "degree_max": 39,
+    "degree_mean": 3.9022727272727273,
     "degree_min": 0,
-    "density": 0.0038205998677915587,
-    "edges": 341,
-    "isolated_nodes": 340,
-    "nodes": 423,
+    "density": 0.004439445651049746,
+    "edges": 1717,
+    "isolated_nodes": 519,
+    "nodes": 880,
     "top_20_degree": [
       {
-        "degree": 29,
-        "entity_id": "wd:Q17496370",
-        "name": "Lewis Cook (footballer, born 1997)"
+        "degree": 39,
+        "entity_id": "wd:Q15943423",
+        "name": "Joachim Andersen (footballer)"
       },
       {
-        "degree": 29,
-        "entity_id": "wd:Q59913688",
-        "name": "Mark Travers"
-      },
-      {
-        "degree": 28,
-        "entity_id": "wd:Q27909737",
-        "name": "David Brooks (footballer)"
-      },
-      {
-        "degree": 25,
-        "entity_id": "wd:Q40351320",
-        "name": "Chris Mepham"
-      },
-      {
-        "degree": 22,
+        "degree": 39,
         "entity_id": "wd:Q16300824",
         "name": "Jefferson Lerma"
       },
       {
-        "degree": 21,
-        "entity_id": "wd:Q18128311",
-        "name": "Jack Stacey"
+        "degree": 36,
+        "entity_id": "wd:Q1101455",
+        "name": "Neal Maupay"
       },
       {
-        "degree": 19,
+        "degree": 36,
+        "entity_id": "wd:Q2627900",
+        "name": "Shane Duffy"
+      },
+      {
+        "degree": 34,
+        "entity_id": "wd:Q27839155",
+        "name": "Ben White (footballer)"
+      },
+      {
+        "degree": 33,
+        "entity_id": "wd:Q17496370",
+        "name": "Lewis Cook (footballer, born 1997)"
+      },
+      {
+        "degree": 33,
+        "entity_id": "wd:Q41259115",
+        "name": "Eddie Nketiah"
+      },
+      {
+        "degree": 33,
+        "entity_id": "wd:Q59913688",
+        "name": "Mark Travers"
+      },
+      {
+        "degree": 32,
+        "entity_id": "wd:Q2476368",
+        "name": "Harry Wilson (footballer, born 1997)"
+      },
+      {
+        "degree": 32,
+        "entity_id": "wd:Q27909737",
+        "name": "David Brooks (footballer)"
+      },
+      {
+        "degree": 31,
+        "entity_id": "wd:Q1587689",
+        "name": "Mathew Ryan"
+      },
+      {
+        "degree": 31,
+        "entity_id": "wd:Q18921915",
+        "name": "Mason Holgate"
+      },
+      {
+        "degree": 31,
+        "entity_id": "wd:Q6536506",
+        "name": "Lewis Dunk"
+      },
+      {
+        "degree": 30,
         "entity_id": "wd:Q15199",
         "name": "Jack Wilshere"
       },
       {
-        "degree": 18,
-        "entity_id": "wd:Q10413488",
-        "name": "Harry Arter"
+        "degree": 30,
+        "entity_id": "wd:Q309966",
+        "name": "Bernd Leno"
       },
       {
-        "degree": 17,
-        "entity_id": "wd:Q16235643",
-        "name": "Tyrone Mings"
+        "degree": 30,
+        "entity_id": "wd:Q80712",
+        "name": "Michael Keane (footballer, born 1993)"
       },
       {
-        "degree": 17,
+        "degree": 29,
+        "entity_id": "wd:Q19956709",
+        "name": "Dominic Calvert-Lewin"
+      },
+      {
+        "degree": 29,
+        "entity_id": "wd:Q4679961",
+        "name": "Adam Webster (footballer, born 1995)"
+      },
+      {
+        "degree": 29,
+        "entity_id": "wd:Q80197171",
+        "name": "Tariq Lamptey"
+      },
+      {
+        "degree": 28,
         "entity_id": "wd:Q1755683",
         "name": "Nathan Aké"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q207800",
-        "name": "Artur Boruc"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q23413053",
-        "name": "Marcos Senesi"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q317756",
-        "name": "Dan Gosling"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q507852",
-        "name": "Andrew Surman"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q5336135",
-        "name": "Eddie Howe"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q60734582",
-        "name": "James Hill (footballer, born 2002)"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q6755802",
-        "name": "Marc Pugh"
-      },
-      {
-        "degree": 17,
-        "entity_id": "wd:Q7518777",
-        "name": "Simon Francis (footballer)"
-      },
-      {
-        "degree": 16,
-        "entity_id": "wd:Q276208",
-        "name": "Benik Afobe"
-      },
-      {
-        "degree": 16,
-        "entity_id": "wd:Q7612264",
-        "name": "Steve Cook"
       }
     ]
   },
   "source_domains": {
-    "en.wikipedia.org": 1906
+    "en.wikipedia.org": 6400
   },
-  "total_edges": 1436,
-  "total_nodes": 1198,
+  "total_edges": 4243,
+  "total_nodes": 2533,
   "verification_status": {
-    "accepted": 1436
+    "accepted": 4243
   }
 }

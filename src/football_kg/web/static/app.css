@@ -228,6 +228,60 @@ h2 {
   text-align: center;
 }
 
+.relation-priority {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.relation-priority legend {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.relation-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+  cursor: pointer;
+}
+
+.relation-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+}
+
+.relation-option input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.relation-option strong,
+.relation-option small {
+  display: block;
+}
+
+.relation-option strong {
+  font-size: 12px;
+}
+
+.relation-option small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
 .run-actions,
 .folder-actions {
   display: flex;
@@ -675,6 +729,10 @@ footer code {
 
   .run-actions .button {
     flex: 1 1 120px;
+  }
+
+  .relation-priority {
+    grid-template-columns: 1fr;
   }
 
   .panel-heading,

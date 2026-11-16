@@ -21,6 +21,7 @@ from football_kg.evaluation.precision_report import score_annotations
 from football_kg.evaluation.sampling import annotation_rows, stratified_sample
 from football_kg.extraction.coach_player_inference import infer_coached_players
 from football_kg.extraction.deduplicator import deduplicate_relations
+from football_kg.extraction.export_graph import export_evidence_review
 from football_kg.extraction.quality_gates import accepted_relations, validate_graph
 from football_kg.extraction.structured_relations import (
     extract_structured_pages,
@@ -34,13 +35,19 @@ from football_kg.ingestion.seed_discovery import (
     configured_titles,
     discover_from_seasons,
     discover_mixed_titles,
+    normalize_priority_relations,
 )
 from football_kg.logging_config import configure_logging
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
 from football_kg.models.membership import ManagerSpell, RosterMembership
 from football_kg.models.relation import Relation
-from football_kg.preprocessing.pipeline import preprocess_raw, read_preprocessed
+from football_kg.nlp.pipeline import page_doc_cache_path, read_page_docs, write_page_docs
+from football_kg.preprocessing.pipeline import (
+    iter_preprocessed,
+    preprocess_raw,
+    read_preprocessed,
+)
 from football_kg.storage.export_graph import export_graph
 from football_kg.storage.neo4j_client import initialize_schema, neo4j_driver
 from football_kg.storage.neo4j_importer import import_graph, integrity_counts
@@ -128,14 +135,36 @@ def crawl_wikipedia(
     auto_discover: bool = typer.Option(
         False,
         "--auto-discover/--no-auto-discover",
-        help="Discover clubs, then current players/coaches from club pages when needed",
+        help="Build the next crawl frontier from configured discovery strategies",
     ),
     group: str = typer.Option("live_smoke", help="seeds.yaml group"),
+    priority_relation: Optional[list[str]] = typer.Option(
+        None,
+        "--priority-relation",
+        help=(
+            "Repeat to target TACTICALLY_INFLUENCED_BY and/or CONFLICTED_WITH; "
+            "requires --auto-discover"
+        ),
+    ),
     config: Path = typer.Option(Path("config/project.yaml"), exists=True),
     seed_file: Path = typer.Option(Path("config/seeds.yaml"), exists=True),
     output: Path = typer.Option(Path("data/raw/wikipedia")),
 ) -> None:
     settings = load_settings(config)
+    try:
+        priority_relations = normalize_priority_relations(priority_relation)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--priority-relation") from exc
+    if priority_relations and not auto_discover:
+        raise typer.BadParameter(
+            "--priority-relation requires --auto-discover",
+            param_hint="--priority-relation",
+        )
+    if priority_relations and limit is None:
+        raise typer.BadParameter(
+            "--priority-relation requires --limit",
+            param_hint="--priority-relation",
+        )
     configured = configured_titles(seed_file, group)
     if not configured:
         raise typer.BadParameter(f"no titles in seed group {group}")
@@ -168,6 +197,8 @@ def crawl_wikipedia(
                 configured,
                 limit,
                 exclude_titles=completed_titles,
+                discovery_index_path=output / "discovered_links.json",
+                priority_relations=priority_relations,
             )
             configured_selected = sum(
                 title.casefold() in {item.casefold() for item in configured} for title in titles
@@ -182,6 +213,7 @@ def crawl_wikipedia(
         "types": discovered_types,
         "previously_completed": len(completed_titles),
         "new_batch": len(titles),
+        "priority_relations": list(priority_relations),
     }
     summary["generated_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     _json_write("outputs/metrics/crawl_summary.json", summary)
@@ -242,37 +274,48 @@ def extract_text(
     pages: Path = typer.Option(Path("data/interim/pages.jsonl"), exists=True),
     nodes: Path = typer.Option(Path("data/interim/nodes.parquet"), exists=True),
     output: Path = typer.Option(Path("data/interim/text_candidates.parquet")),
+    cache: Path = typer.Option(Path("data/interim/spacy")),
 ) -> None:
     entities = read_table(nodes, Entity)
     extractor = TextRelationExtractor(entities, rules_dir=rules)
     relations: list[Relation] = []
     evidence: list[Evidence] = []
-    paragraphs: list[tuple[str, dict[str, object], dict[str, object]]] = []
-    for page in read_preprocessed(pages):
+    cache_hits = 0
+    cache_misses = 0
+    for page in iter_preprocessed(pages):
+        paragraphs: list[tuple[str, dict[str, object]]] = []
         for section in page.get("sections", []):
             for paragraph in section.get("paragraphs", []):
-                paragraphs.append((str(paragraph), page, section))
-    docs = extractor.nlp.pipe(
-        (paragraph for paragraph, _, _ in paragraphs),
-        batch_size=64,
-    )
-    for doc, (_, page, section) in zip(docs, paragraphs, strict=True):
-        for sentence in doc.sents:
-            found, items = extractor.extract(
-                sentence,
-                str(page.get("url")),
-                str(page.get("page_id")),
-                str(page.get("revision_id")),
-                str(section.get("heading")),
-                "wikipedia",
-                str(page.get("title")),
-                page.get("career", {}),
-            )
-            relations.extend(found)
-            evidence.extend(items)
+                paragraphs.append((str(paragraph), section))
+        texts = [paragraph for paragraph, _ in paragraphs]
+        cache_path = page_doc_cache_path(cache, page, extractor.nlp)
+        docs = read_page_docs(cache_path, extractor.nlp, texts)
+        if docs is None:
+            cache_misses += 1
+            docs = list(extractor.nlp.pipe(texts, batch_size=64))
+            write_page_docs(cache_path, docs)
+        else:
+            cache_hits += 1
+        for doc, (_, section) in zip(docs, paragraphs, strict=True):
+            for sentence in doc.sents:
+                found, items = extractor.extract(
+                    sentence,
+                    str(page.get("url")),
+                    str(page.get("page_id")),
+                    str(page.get("revision_id")),
+                    str(section.get("heading")),
+                    "wikipedia",
+                    str(page.get("title")),
+                    page.get("career", {}),
+                )
+                relations.extend(found)
+                evidence.extend(items)
     write_table(relations, output, model=Relation)
     write_table(evidence, output.with_name("text_evidence.parquet"), model=Evidence)
-    typer.echo(f"Text extraction: {len(relations)} candidates")
+    typer.echo(
+        f"Text extraction: {len(relations)} candidates, "
+        f"{cache_hits} spaCy cache hits, {cache_misses} misses"
+    )
 
 
 @infer_app.command("social")
@@ -314,6 +357,12 @@ def validate(
     output_dir.mkdir(parents=True, exist_ok=True)
     export_graph(entities, edges, list(unique_evidence.values()), output_dir, ("parquet",))
     write_table(relations, output_dir / "candidates.parquet", model=Relation)
+    export_evidence_review(
+        entities,
+        relations,
+        list(unique_evidence.values()),
+        output_dir,
+    )
     typer.echo(f"Validated {len(edges)} accepted/reviewed edges")
 
 
@@ -328,6 +377,16 @@ def export_graph_command(
     entities, edges, evidence = _load_graph(input_dir)
     destination = output_dir or input_dir
     written = export_graph(entities, edges, evidence, destination, (format,))
+    candidates = read_table(input_dir / "candidates.parquet", Relation) or edges
+    written.extend(
+        export_evidence_review(
+            entities,
+            candidates,
+            evidence,
+            destination,
+            (format,),
+        )
+    )
     typer.echo("\n".join(str(path) for path in written))
 
 

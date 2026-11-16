@@ -398,7 +398,11 @@ def extract_temporal_inputs(
             club_title = str(first.get("club_title") or "")
             season_id = str(first.get("season_id") or "")
             club = by_name.get(club_title.casefold())
-            if club and club.entity_id in accepted:
+            if (
+                club
+                and club.entity_id in accepted
+                and str(club.entity_type) == "Club"
+            ):
                 item = Evidence(
                     source_url=source_url,
                     page_id=str(page.get("page_id") or "") or None,
@@ -412,7 +416,12 @@ def extract_temporal_inputs(
                 evidence[item.evidence_id] = item
                 for record in roster_records:
                     player = by_name.get(str(record.get("player_title") or "").casefold())
-                    if player is None or player.entity_id not in accepted:
+                    if (
+                        player is None
+                        or player.entity_id not in accepted
+                        or str(player.entity_type) != "Person"
+                        or "player" not in player.roles
+                    ):
                         continue
                     membership = RosterMembership(
                         player_id=player.entity_id,
@@ -435,7 +444,11 @@ def extract_temporal_inputs(
         for row in page.get("career", {}).get("managerial_career", []):
             club_title = str(row.get("club_title") or row.get("club") or "")
             club = by_name.get(club_title.casefold())
-            if club is None or club.entity_id not in accepted:
+            if (
+                club is None
+                or club.entity_id not in accepted
+                or str(club.entity_type) != "Club"
+            ):
                 continue
             seasons = _seasons_for_managerial_row(row)
             if not seasons:

@@ -1,5 +1,7 @@
 import json
+from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from bs4 import BeautifulSoup
 
@@ -15,6 +17,49 @@ from football_kg.preprocessing.infobox_parser import (
 )
 from football_kg.preprocessing.roster_parser import parse_squad_tables, season_page_context
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
+
+
+PREPROCESS_VERSION = 1
+_PREPROCESS_VERSION_FIELD = "_preprocess_version"
+
+
+def _cache_identity(page: dict[str, object]) -> tuple[str, str] | None:
+    page_id = page.get("page_id")
+    revision_id = page.get("revision_id")
+    if page_id is None or revision_id is None:
+        return None
+    return str(page_id), str(revision_id)
+
+
+def _preprocess_cache_index(path: Path) -> dict[tuple[str, str], int]:
+    """Index valid cached pages by byte offset without retaining their contents."""
+    offsets: dict[tuple[str, str], int] = {}
+    if not path.exists():
+        return offsets
+    with path.open("rb") as handle:
+        while True:
+            offset = handle.tell()
+            line = handle.readline()
+            if not line:
+                break
+            if not line.strip():
+                continue
+            page = json.loads(line)
+            identity = _cache_identity(page)
+            version = page.get(_PREPROCESS_VERSION_FIELD)
+            is_current = version == PREPROCESS_VERSION
+            is_legacy_current = version is None and PREPROCESS_VERSION == 1
+            if identity is not None and (is_current or is_legacy_current):
+                offsets[identity] = offset
+    return offsets
+
+
+def _read_cached_page(handle: BinaryIO, offset: int) -> dict[str, object]:
+    handle.seek(offset)
+    line = handle.readline()
+    if not line:
+        raise ValueError(f"missing preprocess cache line at byte offset {offset}")
+    return json.loads(line)
 
 
 def preprocess_page(page: dict[str, object]) -> dict[str, object]:
@@ -73,7 +118,10 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
     input_dir = Path(input_dir)
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    pages = []
+    cache_index = _preprocess_cache_index(output_path)
+    cache_hits = 0
+    cache_misses = 0
+    pages_written = 0
     checkpoint_path = input_dir / "checkpoint.json"
     active_files: set[str] | None = None
     if checkpoint_path.exists():
@@ -85,20 +133,45 @@ def preprocess_raw(input_dir: str | Path, output_path: str | Path) -> dict[str, 
         if active_files is not None
         else [path for path in sorted(input_dir.glob("*.json")) if path.name != "checkpoint.json"]
     )
-    for path in paths:
-        if not path.is_file():
-            continue
-        page = json.loads(path.read_text(encoding="utf-8"))
-        pages.append(preprocess_page(page))
-    with output_path.open("w", encoding="utf-8") as handle:
-        for page in pages:
-            handle.write(json.dumps(page, ensure_ascii=False) + "\n")
-    return {"input_files": len(pages), "pages_written": len(pages)}
+    temporary = output_path.with_suffix(output_path.suffix + ".tmp")
+    cache_handle = output_path.open("rb") if output_path.exists() else None
+    try:
+        with temporary.open("w", encoding="utf-8") as handle:
+            for path in paths:
+                if not path.is_file():
+                    continue
+                page = json.loads(path.read_text(encoding="utf-8"))
+                offset = cache_index.get(_cache_identity(page))
+                if offset is not None and cache_handle is not None:
+                    processed = dict(_read_cached_page(cache_handle, offset))
+                    cache_hits += 1
+                else:
+                    processed = preprocess_page(page)
+                    cache_misses += 1
+                processed[_PREPROCESS_VERSION_FIELD] = PREPROCESS_VERSION
+                handle.write(json.dumps(processed, ensure_ascii=False) + "\n")
+                pages_written += 1
+    finally:
+        if cache_handle is not None:
+            cache_handle.close()
+    temporary.replace(output_path)
+    return {
+        "input_files": pages_written,
+        "pages_written": pages_written,
+        "cache_hits": cache_hits,
+        "cache_misses": cache_misses,
+    }
+
+
+def iter_preprocessed(path: str | Path) -> Iterator[dict[str, object]]:
+    path = Path(path)
+    if not path.exists():
+        return
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                yield json.loads(line)
 
 
 def read_preprocessed(path: str | Path) -> list[dict[str, object]]:
-    path = Path(path)
-    if not path.exists():
-        return []
-    with path.open("r", encoding="utf-8") as handle:
-        return [json.loads(line) for line in handle if line.strip()]
+    return list(iter_preprocessed(path))

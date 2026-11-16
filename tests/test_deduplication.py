@@ -54,3 +54,30 @@ def test_representation_from_anchor_and_text_merges() -> None:
 
     assert len(rows) == 1
     assert rows[0].evidence_refs == ["ev:anchor", "ev:text"]
+
+
+def test_symmetric_conflict_deduplicates_reverse_directions() -> None:
+    common = {
+        "relation_type": "CONFLICTED_WITH",
+        "method": "spacy_matcher",
+        "confidence_tier": "rule_high",
+        "verification_status": "accepted",
+        "source_urls": ["fixture://conflict"],
+    }
+    forward = Relation(
+        **common,
+        source_id="person:a",
+        target_id="person:b",
+        evidence_refs=["ev:forward"],
+    )
+    reverse = Relation(
+        **common,
+        source_id="person:b",
+        target_id="person:a",
+        evidence_refs=["ev:reverse"],
+    )
+
+    rows = deduplicate_relations([forward, reverse])
+
+    assert len(rows) == 1
+    assert rows[0].evidence_refs == ["ev:forward", "ev:reverse"]

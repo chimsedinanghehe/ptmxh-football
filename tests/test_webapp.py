@@ -46,6 +46,22 @@ def test_build_single_crawl_step_applies_limit(tmp_path: Path) -> None:
     assert commands[0]["command"][-2:] == ["--limit", "7"]
 
 
+def test_build_crawl_step_adds_selected_priority_relations(tmp_path: Path) -> None:
+    commands = build_commands(
+        "step",
+        limit=7,
+        step="crawl",
+        root=tmp_path,
+        priority_relations=["TACTICALLY_INFLUENCED_BY", "CONFLICTED_WITH"],
+    )
+
+    command = commands[0]["command"]
+    assert command.count("--priority-relation") == 2
+    assert command[command.index("--priority-relation") + 1] == "TACTICALLY_INFLUENCED_BY"
+    assert "CONFLICTED_WITH" in command
+    assert command[-2:] == ["--limit", "7"]
+
+
 def test_build_remaining_discovers_next_batch_when_pipeline_is_complete(tmp_path: Path) -> None:
     files = (
         "data/raw/wikipedia/page.json",

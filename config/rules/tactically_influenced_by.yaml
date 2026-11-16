@@ -1,5 +1,5 @@
 relation: TACTICALLY_INFLUENCED_BY
-version: 1
+version: 2
 argument_types: {subject: Person, object: Person}
 patterns:
   - {id: tactically_influenced_v2, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by, was influenced by]}
@@ -7,5 +7,8 @@ patterns:
   - {id: tactical_modelled_on_v1, mode: token_matcher, trigger_lemmas: [model], phrases: [modelled his tactics on, modeled his tactics on, modelled her tactics on, modeled her tactics on, modelled his style on, modeled his style on]}
   - {id: tactical_mentor_v1, mode: token_matcher, trigger_lemmas: [learn, inspire], phrases: [coaching mentor, tactical mentor, learned his coaching philosophy from, learned her coaching philosophy from, took tactical inspiration from, cited as a tactical inspiration]}
   - {id: tactical_inspiration_v1, mode: token_matcher, trigger_lemmas: [inspire, base], phrases: [inspired by, takes inspiration from, took inspiration from, based his style on, based her style on, based his tactics on, based her tactics on]}
+  - {id: tactical_learning_v1, mode: token_matcher, trigger_lemmas: [learn], phrases: [learned from, learnt from]}
+  - {id: studied_training_methods_v1, mode: token_matcher, trigger_lemmas: [study], phrases: [studied the training methods of, studied training methods of]}
+  - {id: cited_coaching_influence_v1, mode: dependency_matcher, trigger_lemmas: [cite, describe], phrases: []}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_tactical_cue: true}
 review: optional

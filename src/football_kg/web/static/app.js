@@ -1,6 +1,7 @@
 const elements = {
   connection: document.querySelector("#connectionState"),
   crawlLimit: document.querySelector("#crawlLimit"),
+  priorityRelations: [...document.querySelectorAll('input[name="priorityRelation"]')],
   runRemaining: document.querySelector("#runRemaining"),
   reprocessSnapshot: document.querySelector("#reprocessSnapshot"),
   runFull: document.querySelector("#runFull"),
@@ -92,9 +93,23 @@ function renderMetrics(summary) {
   const crawl = summary?.crawl || {};
   const graph = summary?.graph || {};
   const seedTypes = crawl?.seeds?.types || {};
-  const seedBreakdown = (crawl?.seeds?.discovered || 0) > 0
-    ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach, ${seedTypes.agents || 0} Agent, ${seedTypes.relation_pages || 0} trang theo quan hệ`
+  const priorityCounts = seedTypes.priority_relations || {};
+  const preScreen = seedTypes.pre_screen || {};
+  const preScreenBreakdown = Number.isFinite(preScreen.checked)
+    ? ` · pre-screen: ${preScreen.accepted || 0}/${preScreen.checked} đạt`
     : "";
+  const priorityBreakdown = [
+    ["Tactical", priorityCounts.TACTICALLY_INFLUENCED_BY],
+    ["Conflict", priorityCounts.CONFLICTED_WITH],
+  ]
+    .filter(([, count]) => Number.isFinite(count))
+    .map(([label, count]) => `${label}: ${count}`)
+    .join(", ");
+  const seedBreakdown = priorityBreakdown
+    ? ` · batch ưu tiên: ${priorityBreakdown}${preScreenBreakdown}`
+    : (crawl?.seeds?.discovered || 0) > 0
+      ? ` · seed mới: ${seedTypes.clubs || 0} Club, ${seedTypes.players || 0} Player, ${seedTypes.coaches || 0} Coach, ${seedTypes.agents || 0} Agent, ${seedTypes.relation_pages || 0} trang theo quan hệ`
+      : "";
   elements.metricCrawl.textContent = formatNumber(crawl.succeeded || 0);
   elements.metricCrawlDetail.textContent = `${crawl.failed || 0} lỗi, ${crawl.cache_hits || 0} từ cache${seedBreakdown}`;
   elements.metricNodes.textContent = formatNumber(graph.nodes);
@@ -181,6 +196,7 @@ function renderJob(job) {
   elements.reprocessSnapshot.disabled = active;
   elements.runFull.disabled = active;
   elements.crawlLimit.disabled = active;
+  for (const input of elements.priorityRelations) input.disabled = active;
   elements.stopJob.disabled = !active;
   elements.importNeo4j.disabled = active;
 
@@ -261,10 +277,22 @@ function selectedLimit() {
   return limit;
 }
 
+function selectedPriorityRelations() {
+  const relations = elements.priorityRelations
+    .filter((input) => input.checked)
+    .map((input) => input.value);
+  if (!relations.length) {
+    throw new Error("Hãy chọn ít nhất một quan hệ ưu tiên cho đợt crawl.");
+  }
+  return relations;
+}
+
 async function runPipeline(mode, step = null) {
   try {
     const payload = { mode, limit: selectedLimit() };
     if (step) payload.step = step;
+    const includesCrawl = mode !== "reprocess" && (mode !== "step" || step === "crawl");
+    if (includesCrawl) payload.priority_relations = selectedPriorityRelations();
     showNotice("Đang khởi tạo tác vụ...");
     const data = await requestJson("/api/run", {
       method: "POST",
