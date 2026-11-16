@@ -78,35 +78,25 @@ Parquet, cùng `metrics/graph_summary.json` và `relation_summary.csv`. Đây l�
 ## Pipeline dữ liệu thật
 
 ```powershell
-# Thu thập 3 trang smoke test được cấu hình; cache và resume mặc định bật
-python -m football_kg.cli crawl wikipedia --limit 3 --resume
+# Pha 1: chỉ crawl, có thể lấy tối đa 1.000 trang trong một đợt
+python -m football_kg.cli crawl wikipedia --limit 1000 --resume --auto-discover
 
-# Mở rộng tự động: season -> Club -> manager/head coach + current-squad Player
-python -m football_kg.cli crawl wikipedia --limit 20 --no-resume --auto-discover
-
-# Lấy 20 trang CHƯA CÓ tiếp theo; checkpoint hiện tại được giữ và graph sẽ cộng dồn
-python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover
-
-# Chỉ mở rộng hai quan hệ ưu tiên; có thể bỏ một cặp option để tập trung vào một loại
-python -m football_kg.cli crawl wikipedia --limit 20 --resume --auto-discover `
-  --priority-relation TACTICALLY_INFLUENCED_BY `
-  --priority-relation CONFLICTED_WITH
-
-# Chuẩn hóa HTML/sections/anchors/Infobox
+# Pha 2: chỉ chạy sau khi đợt crawl đã hoàn tất
 python -m football_kg.cli preprocess --input data/raw/wikipedia
-
-# Facts cấu trúc và luật văn bản
 python -m football_kg.cli extract structured
 python -m football_kg.cli extract text --rules config/rules
-
-# Chỉ tạo nếu có roster/spell đã xác nhận
 python -m football_kg.cli infer social
-
-# Dedupe, quality gates, production export
 python -m football_kg.cli validate
-python -m football_kg.cli export graph --format parquet
 python -m football_kg.cli export graph --format csv
 python -m football_kg.cli analyze stats
+
+# validate in một dòng Relation growth và lưu báo cáo chi tiết tại:
+# outputs/metrics/batch_relation_growth.json
+
+# Có thể ưu tiên một hoặc cả hai loại quan hệ trong đợt 1.000 bài
+python -m football_kg.cli crawl wikipedia --limit 1000 --resume --auto-discover `
+  --priority-relation TACTICALLY_INFLUENCED_BY `
+  --priority-relation CONFLICTED_WITH
 ```
 
 `evidence.csv` giữ schema evidence chuẩn. Để kiểm tra mà không phải tự join ID, dùng

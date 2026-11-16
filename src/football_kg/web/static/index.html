@@ -35,19 +35,19 @@
         <div class="run-panel" aria-label="Điều khiển pipeline">
           <label class="limit-field" for="crawlLimit">
             <span>Số trang mới mỗi đợt</span>
-            <input id="crawlLimit" type="number" min="1" max="100" value="3" inputmode="numeric">
+            <input id="crawlLimit" type="number" min="1" max="1000" value="1000" inputmode="numeric">
           </label>
           <fieldset class="relation-priority">
             <legend>Quan hệ ưu tiên trong đợt crawl</legend>
             <label class="relation-option">
-              <input type="checkbox" name="priorityRelation" value="TACTICALLY_INFLUENCED_BY" checked>
+              <input type="checkbox" name="priorityRelation" value="TACTICALLY_INFLUENCED_BY">
               <span>
                 <strong>Tactically influenced by</strong>
                 <small>Ảnh hưởng chiến thuật giữa các HLV</small>
               </span>
             </label>
             <label class="relation-option">
-              <input type="checkbox" name="priorityRelation" value="CONFLICTED_WITH" checked>
+              <input type="checkbox" name="priorityRelation" value="CONFLICTED_WITH">
               <span>
                 <strong>Conflicted with</strong>
                 <small>Mâu thuẫn giữa cầu thủ hoặc HLV</small>
@@ -55,13 +55,12 @@
             </label>
           </fieldset>
           <div class="run-actions">
-            <button class="button button-primary" id="runRemaining" type="button">Khám phá đợt tiếp</button>
-            <button class="button button-secondary" id="reprocessSnapshot" type="button">Xử lý lại snapshot</button>
-            <button class="button button-secondary" id="runFull" type="button">Tạo lại từ đầu</button>
+            <button class="button button-primary" id="runRemaining" type="button">1. Crawl bài mới</button>
+            <button class="button button-secondary" id="reprocessSnapshot" type="button">2. Xử lý snapshot đã crawl</button>
             <button class="button button-danger" id="stopJob" type="button" disabled>Dừng</button>
           </div>
           <p class="run-hint">
-            Đợt crawl chỉ tìm trang phục vụ các quan hệ đã chọn; nếu chọn cả hai, dung lượng batch được chia luân phiên. “Xử lý lại snapshot” không tải lại Wikipedia.
+            Crawl và xử lý là hai tác vụ độc lập. Bỏ chọn cả hai quan hệ để crawl hỗn hợp tối đa 1.000 bài; tích lại khi muốn tập trung vào một loại. Sau đó bấm xử lý snapshot để xem số quan hệ mới tăng.
           </p>
         </div>
       </section>

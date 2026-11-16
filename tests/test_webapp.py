@@ -26,6 +26,29 @@ def test_pipeline_status_detects_completed_stages(tmp_path: Path) -> None:
     assert states["structured"] is False
 
 
+def test_pipeline_status_marks_old_outputs_stale_after_crawl(tmp_path: Path) -> None:
+    files = (
+        "data/raw/wikipedia/page.json",
+        "data/interim/pages.jsonl",
+        "data/interim/nodes.parquet",
+        "data/interim/evidence.parquet",
+        "data/interim/structured_candidates.parquet",
+    )
+    for relative in files:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    batch = tmp_path / "outputs/metrics/crawl_batch.json"
+    batch.parent.mkdir(parents=True)
+    batch.write_text('{"status":"awaiting_processing"}', encoding="utf-8")
+
+    states = {item["key"]: item["done"] for item in pipeline_status(tmp_path)}
+
+    assert states["crawl"] is True
+    assert states["preprocess"] is False
+    assert states["structured"] is False
+
+
 def test_build_remaining_starts_at_first_incomplete_step(tmp_path: Path) -> None:
     raw = tmp_path / "data/raw/wikipedia"
     raw.mkdir(parents=True)
@@ -44,6 +67,13 @@ def test_build_single_crawl_step_applies_limit(tmp_path: Path) -> None:
     assert "--resume" in commands[0]["command"]
     assert "--auto-discover" in commands[0]["command"]
     assert commands[0]["command"][-2:] == ["--limit", "7"]
+
+
+def test_build_crawl_mode_only_downloads_pages_and_accepts_1000(tmp_path: Path) -> None:
+    commands = build_commands("crawl", limit=1000, root=tmp_path)
+
+    assert [item["key"] for item in commands] == ["crawl"]
+    assert commands[0]["command"][-2:] == ["--limit", "1000"]
 
 
 def test_build_crawl_step_adds_selected_priority_relations(tmp_path: Path) -> None:
@@ -116,7 +146,19 @@ def test_build_reprocess_uses_snapshot_without_crawling(tmp_path: Path) -> None:
     assert all(command["key"] != "crawl" for command in commands)
 
 
-@pytest.mark.parametrize("limit", [0, 101])
+def test_build_process_mode_runs_only_downstream_steps(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "data/raw/wikipedia/checkpoint.json"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_text('{"completed": []}', encoding="utf-8")
+
+    commands = build_commands("process", limit=1000, root=tmp_path)
+
+    assert commands[0]["key"] == "preprocess"
+    assert commands[-1]["key"] == "analyze"
+    assert all(command["key"] != "crawl" for command in commands)
+
+
+@pytest.mark.parametrize("limit", [0, 1001])
 def test_build_commands_rejects_invalid_limit(tmp_path: Path, limit: int) -> None:
     with pytest.raises(ValueError):
         build_commands("full", limit=limit, root=tmp_path)

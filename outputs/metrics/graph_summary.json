@@ -1,150 +1,150 @@
 {
   "entity_types": {
-    "Club": 1653,
-    "Person": 880
+    "Club": 2241,
+    "Person": 1779
   },
   "extraction_methods": {
-    "club_page": 562,
-    "dependency_rule": 7,
-    "infobox": 1426,
-    "spacy_matcher": 652,
-    "temporal_inference": 1591,
-    "wikipedia_anchor": 5
+    "club_page": 1425,
+    "dependency_rule": 9,
+    "infobox": 2796,
+    "spacy_matcher": 1139,
+    "temporal_inference": 8687,
+    "wikipedia_anchor": 6
   },
-  "generated_at": "2026-11-16T08:28:05+00:00",
-  "participating_nodes": 814,
+  "generated_at": "2026-11-16T10:37:24+00:00",
+  "participating_nodes": 1755,
   "populated_relation_types": 11,
   "relation_types": {
-    "ASSISTANT_TO": 63,
-    "BROKERED_TRANSFER": 13,
-    "COACHED_PLAYER": 348,
-    "CONFLICTED_WITH": 45,
-    "LOANED_TO": 373,
-    "MANAGED_CLUB": 572,
-    "PLAYED_FOR": 1291,
-    "REPRESENTED_BY": 12,
-    "TACTICALLY_INFLUENCED_BY": 24,
-    "TEAMMATE_OF": 1243,
-    "TRANSFERRED_TO": 259
+    "ASSISTANT_TO": 90,
+    "BROKERED_TRANSFER": 15,
+    "COACHED_PLAYER": 1032,
+    "CONFLICTED_WITH": 47,
+    "LOANED_TO": 946,
+    "MANAGED_CLUB": 737,
+    "PLAYED_FOR": 2957,
+    "REPRESENTED_BY": 13,
+    "TACTICALLY_INFLUENCED_BY": 25,
+    "TEAMMATE_OF": 7655,
+    "TRANSFERRED_TO": 545
   },
   "social_projection": {
-    "connected_components": 554,
-    "degree_max": 39,
-    "degree_mean": 3.9022727272727273,
+    "connected_components": 1074,
+    "degree_max": 127,
+    "degree_mean": 9.881956155143339,
     "degree_min": 0,
-    "density": 0.004439445651049746,
-    "edges": 1717,
-    "isolated_nodes": 519,
-    "nodes": 880,
+    "density": 0.005557905599068245,
+    "edges": 8790,
+    "isolated_nodes": 1034,
+    "nodes": 1779,
     "top_20_degree": [
       {
-        "degree": 39,
-        "entity_id": "wd:Q15943423",
-        "name": "Joachim Andersen (footballer)"
+        "degree": 127,
+        "entity_id": "wd:Q1705657",
+        "name": "Craig Dawson"
       },
       {
-        "degree": 39,
-        "entity_id": "wd:Q16300824",
-        "name": "Jefferson Lerma"
+        "degree": 107,
+        "entity_id": "wd:Q188457",
+        "name": "Danny Welbeck"
       },
       {
-        "degree": 36,
-        "entity_id": "wd:Q1101455",
-        "name": "Neal Maupay"
+        "degree": 91,
+        "entity_id": "wd:Q10585",
+        "name": "Ben Foster (footballer)"
       },
       {
-        "degree": 36,
-        "entity_id": "wd:Q2627900",
-        "name": "Shane Duffy"
+        "degree": 85,
+        "entity_id": "wd:Q60733809",
+        "name": "Alex Palmer"
       },
       {
-        "degree": 34,
-        "entity_id": "wd:Q27839155",
-        "name": "Ben White (footballer)"
+        "degree": 80,
+        "entity_id": "wd:Q133920",
+        "name": "Will Hughes"
       },
       {
-        "degree": 33,
-        "entity_id": "wd:Q17496370",
-        "name": "Lewis Cook (footballer, born 1997)"
+        "degree": 79,
+        "entity_id": "wd:Q327227",
+        "name": "Sam Johnstone"
       },
       {
-        "degree": 33,
-        "entity_id": "wd:Q41259115",
-        "name": "Eddie Nketiah"
+        "degree": 78,
+        "entity_id": "wd:Q27967807",
+        "name": "Aaron Ramsdale"
       },
       {
-        "degree": 33,
-        "entity_id": "wd:Q59913688",
-        "name": "Mark Travers"
+        "degree": 77,
+        "entity_id": "wd:Q56331751",
+        "name": "Dara O'Shea"
       },
       {
-        "degree": 32,
-        "entity_id": "wd:Q2476368",
-        "name": "Harry Wilson (footballer, born 1997)"
+        "degree": 74,
+        "entity_id": "wd:Q21091691",
+        "name": "Alex Iwobi"
       },
       {
-        "degree": 32,
-        "entity_id": "wd:Q27909737",
-        "name": "David Brooks (footballer)"
+        "degree": 72,
+        "entity_id": "wd:Q13427925",
+        "name": "Abdoulaye Doucouré"
       },
       {
-        "degree": 31,
-        "entity_id": "wd:Q1587689",
-        "name": "Mathew Ryan"
+        "degree": 72,
+        "entity_id": "wd:Q64005114",
+        "name": "João Pedro (footballer, born 2001)"
       },
       {
-        "degree": 31,
+        "degree": 71,
+        "entity_id": "wd:Q357613",
+        "name": "Salomón Rondón"
+      },
+      {
+        "degree": 69,
         "entity_id": "wd:Q18921915",
         "name": "Mason Holgate"
       },
       {
-        "degree": 31,
-        "entity_id": "wd:Q6536506",
-        "name": "Lewis Dunk"
+        "degree": 68,
+        "entity_id": "wd:Q10577",
+        "name": "Tom Cleverley"
       },
       {
-        "degree": 30,
-        "entity_id": "wd:Q15199",
-        "name": "Jack Wilshere"
+        "degree": 66,
+        "entity_id": "wd:Q6757714",
+        "name": "Marco Silva"
       },
       {
-        "degree": 30,
-        "entity_id": "wd:Q309966",
-        "name": "Bernd Leno"
+        "degree": 65,
+        "entity_id": "wd:Q4961169",
+        "name": "Brendan Galloway"
       },
       {
-        "degree": 30,
-        "entity_id": "wd:Q80712",
-        "name": "Michael Keane (footballer, born 1993)"
+        "degree": 64,
+        "entity_id": "wd:Q15943423",
+        "name": "Joachim Andersen (footballer)"
       },
       {
-        "degree": 29,
-        "entity_id": "wd:Q19956709",
-        "name": "Dominic Calvert-Lewin"
+        "degree": 64,
+        "entity_id": "wd:Q85872272",
+        "name": "Julio Enciso (footballer, born 2004)"
       },
       {
-        "degree": 29,
-        "entity_id": "wd:Q4679961",
-        "name": "Adam Webster (footballer, born 1995)"
+        "degree": 63,
+        "entity_id": "wd:Q26924482",
+        "name": "Ismaïla Sarr"
       },
       {
-        "degree": 29,
-        "entity_id": "wd:Q80197171",
-        "name": "Tariq Lamptey"
-      },
-      {
-        "degree": 28,
-        "entity_id": "wd:Q1755683",
-        "name": "Nathan Aké"
+        "degree": 63,
+        "entity_id": "wd:Q2705713",
+        "name": "Allan Nyom"
       }
     ]
   },
   "source_domains": {
-    "en.wikipedia.org": 6400
+    "en.wikipedia.org": 21361
   },
-  "total_edges": 4243,
-  "total_nodes": 2533,
+  "total_edges": 14062,
+  "total_nodes": 4020,
   "verification_status": {
-    "accepted": 4243
+    "accepted": 14062
   }
 }

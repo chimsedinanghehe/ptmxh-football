@@ -4,7 +4,6 @@ const elements = {
   priorityRelations: [...document.querySelectorAll('input[name="priorityRelation"]')],
   runRemaining: document.querySelector("#runRemaining"),
   reprocessSnapshot: document.querySelector("#reprocessSnapshot"),
-  runFull: document.querySelector("#runFull"),
   stopJob: document.querySelector("#stopJob"),
   clearLog: document.querySelector("#clearLog"),
   importNeo4j: document.querySelector("#importNeo4j"),
@@ -92,6 +91,7 @@ function jobLabel(job) {
 function renderMetrics(summary) {
   const crawl = summary?.crawl || {};
   const graph = summary?.graph || {};
+  const batch = summary?.batch || {};
   const seedTypes = crawl?.seeds?.types || {};
   const priorityCounts = seedTypes.priority_relations || {};
   const preScreen = seedTypes.pre_screen || {};
@@ -114,10 +114,17 @@ function renderMetrics(summary) {
   elements.metricCrawlDetail.textContent = `${crawl.failed || 0} lỗi, ${crawl.cache_hits || 0} từ cache${seedBreakdown}`;
   elements.metricNodes.textContent = formatNumber(graph.nodes);
   elements.metricEdges.textContent = formatNumber(graph.edges);
-  elements.metricRelations.textContent =
-    typeof graph.relation_types === "number"
-      ? `${graph.relation_types} loại quan hệ`
-      : "Chưa có thống kê";
+  if (Number.isFinite(batch.new_relations)) {
+    const net = batch.net_change >= 0 ? `+${batch.net_change}` : `${batch.net_change}`;
+    elements.metricRelations.textContent = `+${batch.new_relations} mới · -${batch.removed_relations || 0} bị loại · ròng ${net}`;
+  } else if (batch.status === "awaiting_processing") {
+    elements.metricRelations.textContent = `Đang chờ xử lý ${batch.new_pages || 0} trang mới`;
+  } else {
+    elements.metricRelations.textContent =
+      typeof graph.relation_types === "number"
+        ? `${graph.relation_types} loại quan hệ`
+        : "Chưa có thống kê";
+  }
 }
 
 function renderSteps(steps, job) {
@@ -194,7 +201,6 @@ function renderJob(job) {
   elements.jobState.className = `job-state ${stateClass}`.trim();
   elements.runRemaining.disabled = active;
   elements.reprocessSnapshot.disabled = active;
-  elements.runFull.disabled = active;
   elements.crawlLimit.disabled = active;
   for (const input of elements.priorityRelations) input.disabled = active;
   elements.stopJob.disabled = !active;
@@ -271,27 +277,24 @@ async function refresh() {
 
 function selectedLimit() {
   const limit = Number.parseInt(elements.crawlLimit.value, 10);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-    throw new Error("Số trang crawl phải từ 1 đến 100.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw new Error("Số trang crawl phải từ 1 đến 1.000.");
   }
   return limit;
 }
 
 function selectedPriorityRelations() {
-  const relations = elements.priorityRelations
+  return elements.priorityRelations
     .filter((input) => input.checked)
     .map((input) => input.value);
-  if (!relations.length) {
-    throw new Error("Hãy chọn ít nhất một quan hệ ưu tiên cho đợt crawl.");
-  }
-  return relations;
 }
 
 async function runPipeline(mode, step = null) {
   try {
     const payload = { mode, limit: selectedLimit() };
     if (step) payload.step = step;
-    const includesCrawl = mode !== "reprocess" && (mode !== "step" || step === "crawl");
+    const includesCrawl = ["crawl", "remaining", "full"].includes(mode)
+      || (mode === "step" && step === "crawl");
     if (includesCrawl) payload.priority_relations = selectedPriorityRelations();
     showNotice("Đang khởi tạo tác vụ...");
     const data = await requestJson("/api/run", {
@@ -363,9 +366,8 @@ async function openFolder(location) {
   }
 }
 
-elements.runRemaining.addEventListener("click", () => runPipeline("remaining"));
-elements.reprocessSnapshot.addEventListener("click", () => runPipeline("reprocess"));
-elements.runFull.addEventListener("click", () => runPipeline("full"));
+elements.runRemaining.addEventListener("click", () => runPipeline("crawl"));
+elements.reprocessSnapshot.addEventListener("click", () => runPipeline("process"));
 elements.stopJob.addEventListener("click", stopPipeline);
 elements.importNeo4j.addEventListener("click", importNeo4j);
 elements.openNeo4j.addEventListener("click", openNeo4j);

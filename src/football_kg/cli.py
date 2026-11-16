@@ -6,6 +6,11 @@ from typing import Optional
 
 import typer
 
+from football_kg.analysis.batch_growth import (
+    calculate_relation_growth,
+    finish_crawl_batch,
+    start_crawl_batch,
+)
 from football_kg.analysis.export_visuals import export_count_plots
 from football_kg.analysis.statistics import (
     build_graph_summary,
@@ -75,10 +80,25 @@ app.add_typer(evaluate_app, name="evaluate")
 app.add_typer(demo_app, name="demo")
 
 
+CRAWL_BATCH_STATE = Path("outputs/metrics/crawl_batch.json")
+BATCH_RELATION_GROWTH = Path("outputs/metrics/batch_relation_growth.json")
+
+
 def _json_write(path: str | Path, value: object) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+
+
+def _json_read(path: str | Path) -> dict[str, object]:
+    path = Path(path)
+    if not path.exists():
+        return {}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
 def _load_env(path: str | Path = ".env") -> None:
@@ -99,6 +119,11 @@ def _load_graph(directory: str | Path = "data/processed") -> tuple[list[Entity],
     edges = read_table(directory / "edges.parquet", Relation)
     evidence = read_table(directory / "evidence.parquet", Evidence)
     return nodes, edges, evidence
+
+
+def _existing_processed_edges(path: str | Path = "data/processed/edges.parquet") -> list[Relation]:
+    path = Path(path)
+    return read_table(path, Relation) if path.exists() else []
 
 
 @app.callback()
@@ -129,7 +154,7 @@ def discover_seeds(
 
 @crawl_app.command("wikipedia")
 def crawl_wikipedia(
-    limit: Optional[int] = typer.Option(None, min=1),
+    limit: Optional[int] = typer.Option(None, min=1, max=1000),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     force_refresh: bool = typer.Option(False),
     auto_discover: bool = typer.Option(
@@ -173,6 +198,12 @@ def crawl_wikipedia(
     if resume and checkpoint_path.exists():
         checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
         completed_titles = set(checkpoint.get("completed", []))
+    batch_state = start_crawl_batch(
+        _existing_processed_edges(),
+        requested_pages=limit or len(configured),
+        pages_before=len(completed_titles),
+    )
+    _json_write(CRAWL_BATCH_STATE, batch_state)
     titles = list(configured)
     configured_count = len(configured)
     discovered_count = 0
@@ -216,8 +247,20 @@ def crawl_wikipedia(
         "priority_relations": list(priority_relations),
     }
     summary["generated_at"] = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    batch_state = finish_crawl_batch(
+        batch_state,
+        pages_after=int(summary["active_files"]),
+        new_pages=int(summary["new_pages"]),
+        failed_pages=int(summary["failed"]),
+    )
+    _json_write(CRAWL_BATCH_STATE, batch_state)
     _json_write("outputs/metrics/crawl_summary.json", summary)
-    typer.echo(json.dumps(summary, indent=2))
+    typer.echo(
+        "Crawl batch: "
+        f"+{summary['new_pages']} new pages, {summary['failed']} failed, "
+        f"{summary['active_files']} pages total. "
+        "Process the snapshot to calculate relation growth."
+    )
     if summary["failed"]:
         raise typer.Exit(code=2)
 
@@ -363,6 +406,18 @@ def validate(
         list(unique_evidence.values()),
         output_dir,
     )
+    batch_state = _json_read(CRAWL_BATCH_STATE)
+    growth = calculate_relation_growth(batch_state, edges)
+    if growth is not None:
+        _json_write(BATCH_RELATION_GROWTH, growth)
+        batch_state["status"] = "processed"
+        batch_state["processed_at"] = growth["completed_at"]
+        _json_write(CRAWL_BATCH_STATE, batch_state)
+        typer.echo(
+            "Relation growth: "
+            f"+{growth['new_relations']} new, -{growth['removed_relations']} removed, "
+            f"net {int(growth['net_change']):+d}, {growth['current_relations']} total"
+        )
     typer.echo(f"Validated {len(edges)} accepted/reviewed edges")
 
 

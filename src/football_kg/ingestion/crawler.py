@@ -84,6 +84,7 @@ def crawl_titles(
     return {
         "requested": len(selected),
         "succeeded": len(successes),
+        "new_pages": sum(item.get("status") != "checkpoint" for item in successes),
         "failed": len(failures),
         "cache_hits": cache_hits,
         "pages": successes,

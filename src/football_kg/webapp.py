@@ -28,6 +28,7 @@ from football_kg.storage.parquet_store import read_table
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_ROOT = Path(__file__).resolve().parent / "web" / "static"
+MAX_CRAWL_BATCH_SIZE = 1000
 
 STEP_DEFINITIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
@@ -137,6 +138,10 @@ def pipeline_status(root: Path = PROJECT_ROOT) -> list[dict[str, Any]]:
             "outputs/metrics/relation_summary.csv",
         ),
     }
+    batch = load_json_file(root / "outputs/metrics/crawl_batch.json")
+    if batch.get("status") in {"crawling", "awaiting_processing"}:
+        for key in checks.keys() - {"crawl"}:
+            checks[key] = False
     result = []
     for key, label, _ in STEP_DEFINITIONS:
         result.append({"key": key, "label": label, "done": checks[key]})
@@ -150,14 +155,20 @@ def build_commands(
     root: Path = PROJECT_ROOT,
     priority_relations: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    if not 1 <= limit <= 100:
-        raise ValueError("Giới hạn crawl phải từ 1 đến 100")
+    if not 1 <= limit <= MAX_CRAWL_BATCH_SIZE:
+        raise ValueError(f"Giới hạn crawl phải từ 1 đến {MAX_CRAWL_BATCH_SIZE}")
     try:
         selected_relations = normalize_priority_relations(priority_relations)
     except ValueError as exc:
         raise ValueError(str(exc)) from exc
     definitions = list(STEP_DEFINITIONS)
-    if mode == "step":
+    if mode == "crawl":
+        definitions = definitions[:1]
+    elif mode in {"process", "reprocess"}:
+        if not (root / "data/raw/wikipedia/checkpoint.json").exists():
+            raise ValueError("Chưa có snapshot để xử lý; hãy crawl dữ liệu trước")
+        definitions = definitions[1:]
+    elif mode == "step":
         definitions = [item for item in definitions if item[0] == step]
         if not definitions:
             raise ValueError("Bước pipeline không hợp lệ")
@@ -171,10 +182,6 @@ def build_commands(
             definitions = definitions[first_pending:]
         # When the previous pipeline is complete, "remaining" means discover the next
         # incremental batch and rebuild downstream artifacts over the cumulative snapshot.
-    elif mode == "reprocess":
-        if not (root / "data/raw/wikipedia/checkpoint.json").exists():
-            raise ValueError("Chưa có snapshot để xử lý lại; hãy crawl dữ liệu trước")
-        definitions = definitions[1:]
     elif mode != "full":
         raise ValueError("Chế độ chạy không hợp lệ")
 
@@ -233,6 +240,9 @@ def load_json_file(path: Path) -> dict[str, Any]:
 def dashboard_summary(root: Path = PROJECT_ROOT) -> dict[str, Any]:
     crawl = load_json_file(root / "outputs/metrics/crawl_summary.json")
     graph = load_json_file(root / "outputs/metrics/graph_summary.json")
+    batch = load_json_file(root / "outputs/metrics/crawl_batch.json")
+    growth = load_json_file(root / "outputs/metrics/batch_relation_growth.json")
+    growth_is_current = growth.get("batch_id") == batch.get("batch_id")
     return {
         "crawl": {
             "requested": crawl.get("requested", 0),
@@ -246,6 +256,13 @@ def dashboard_summary(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             "nodes": graph.get("total_nodes"),
             "edges": graph.get("total_edges"),
             "relation_types": graph.get("populated_relation_types"),
+        },
+        "batch": {
+            "status": batch.get("status"),
+            "new_pages": batch.get("new_pages", 0),
+            "new_relations": growth.get("new_relations") if growth_is_current else None,
+            "removed_relations": growth.get("removed_relations") if growth_is_current else None,
+            "net_change": growth.get("net_change") if growth_is_current else None,
         },
     }
 
@@ -383,6 +400,7 @@ class JobManager:
                 process = subprocess.Popen(
                     item["command"],
                     cwd=self.root,
+                    env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -620,8 +638,8 @@ def main() -> None:
         raise SystemExit("Giao diện chỉ được phép chạy trên localhost")
     server = ThreadingHTTPServer((args.host, args.port), PipelineHandler)
     base_url = f"http://{args.host}:{args.port}"
-    url = f"{base_url}/extract"
-    print(f"Football KG Text Extractor đang chạy tại {url}")
+    url = base_url
+    print(f"Football KG Pipeline Console đang chạy tại {url}")
     print("Đóng cửa sổ này hoặc nhấn Ctrl+C để dừng giao diện.")
     if args.open_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

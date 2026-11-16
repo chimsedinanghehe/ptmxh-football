@@ -1,6 +1,6 @@
 {
-  "cache_hits": 1013,
-  "cache_misses": 10,
-  "input_files": 1023,
-  "pages_written": 1023
+  "cache_hits": 1023,
+  "cache_misses": 999,
+  "input_files": 2022,
+  "pages_written": 2022
 }
