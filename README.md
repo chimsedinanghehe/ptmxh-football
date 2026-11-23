@@ -4,7 +4,7 @@
 
 Trên nhánh `feature/wikipedia-article-inspector`, nhấp đúp `START_UI.bat`, nhập một URL English
 Wikipedia và xem từng kết quả discovery tại `http://127.0.0.1:8765/inspect`. Công cụ không ghi
-vào snapshot production. Xem [hướng dẫn Article Inspector](docs/ARTICLE_INSPECTOR.md).
+vào snapshot production. Xem [hướng dẫn Article Inspector](docs/operations/ARTICLE_INSPECTOR.md).
 
 Pipeline xây dựng knowledge graph cầu thủ–huấn luyện viên bóng đá chỉ từ Wikipedia.
 Toàn bộ relation extraction dùng **spaCy Matcher/PhraseMatcher/DependencyMatcher,
@@ -36,10 +36,24 @@ Giao diện cũng hiển thị log, trạng thái từng bước và cho phép m
 - Neo4j schema/import idempotent: đã xác nhận runtime với 945 node/933 cạnh, 0 cạnh thiếu nguồn.
 - KPI 2.000 nodes/5.000 edges/10 populated types và precision ≥90%: **mục tiêu**, chưa phải kết quả.
 
-Xem [PROGRESS.md](docs/PROGRESS.md) để biết phần đã chạy và blocker thực tế.
+Xem [PROGRESS.md](docs/planning/PROGRESS.md) để biết phần đã chạy và blocker thực tế.
 
 Tài liệu vận hành chi tiết và giải thích vai trò từng thành phần nằm tại
-[Hướng dẫn sử dụng và kiến trúc](docs/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md).
+[Hướng dẫn sử dụng và kiến trúc](docs/architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md).
+
+## Cấu trúc repository
+
+- `src/football_kg/`: package Python và toàn bộ logic pipeline/domain.
+- `src/football_kg/console/`: giao diện vận hành cục bộ; không chứa business logic mới.
+- `apps/`: vị trí dành cho các ứng dụng sản phẩm có build riêng, như frontend React.
+- `config/`: cấu hình dự án, seed và rule extraction.
+- `data/`: dữ liệu theo ba tầng `raw`, `interim`, `processed`.
+- `outputs/`: metrics, biểu đồ, annotation và log dẫn xuất.
+- `docs/`: tài liệu đã phân nhóm theo kiến trúc, dữ liệu, vận hành, kế hoạch và chất lượng.
+- `report/`: báo cáo LaTeX.
+
+Xem [mô tả layout và quy ước module](docs/architecture/REPOSITORY_LAYOUT.md) hoặc
+[mục lục tài liệu](docs/README.md) trước khi thêm thành phần mới.
 
 ## Cài đặt
 
@@ -74,6 +88,34 @@ bash scripts/run_fixture_demo.sh
 Kết quả nằm riêng ở `outputs/demo/`: `nodes`, `edges`, `evidence`, `candidates` ở CSV và
 Parquet, cùng `metrics/graph_summary.json` và `relation_summary.csv`. Đây là fixture hư cấu,
 được đánh dấu `fixture_only=true`, không được nhập vào production graph.
+
+## Chạy ứng dụng sản phẩm
+
+FastAPI chỉ đọc accepted snapshot (fallback về `data/processed` khi chưa build snapshot); API
+không khởi động hoặc điều khiển pipeline.
+Tạo accepted snapshot và analytics cache trước:
+
+```powershell
+python -m football_kg.cli snapshot build
+python -m football_kg.cli analyze batch
+```
+
+Sau đó mở hai terminal PowerShell:
+
+```powershell
+# Terminal 1
+python -m football_kg.api
+
+# Terminal 2
+Set-Location apps/web
+npm install
+npm run dev
+```
+
+Mở `http://127.0.0.1:5173`. Overview, tìm kiếm, Node Portrait, graph và multi-hop dùng dữ
+liệu thật. PageRank, community và core number đọc từ `node_metrics.parquet`; nếu batch chưa
+chạy, UI tự chuyển về placeholder. AI Insights vẫn là placeholder.
+Xem thêm [hướng dẫn ứng dụng](apps/README.md).
 
 ## Pipeline dữ liệu thật
 

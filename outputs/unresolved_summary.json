@@ -1,0 +1,16 @@
+{
+  "actions": {
+    "alias": 521,
+    "crawl": 2792,
+    "reject": 265,
+    "review": 192
+  },
+  "batch_directory": "config/resolve_batches",
+  "batch_size": 1000,
+  "blocked_relation_references": 13819,
+  "candidate_relations": 13681,
+  "crawl_batches": 3,
+  "generated_at": "2026-11-23T09:45:13+00:00",
+  "inventory": "outputs/unresolved_entities.csv",
+  "unresolved_entities": 3770
+}

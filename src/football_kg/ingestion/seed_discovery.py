@@ -1,5 +1,7 @@
 import logging
 from collections.abc import Iterable
+import inspect
+import math
 from pathlib import Path
 import re
 from urllib.parse import quote
@@ -9,6 +11,8 @@ from bs4 import BeautifulSoup
 from football_kg.config import load_yaml
 from football_kg.ingestion.discovery_index import discovery_entry, ensure_discovery_index
 from football_kg.ingestion.mediawiki_client import MediaWikiClient
+from football_kg.models.entity import Entity
+from football_kg.models.relation import Relation
 from football_kg.preprocessing.agent_parser import (
     parse_agent_mentions,
     parse_relation_person_mentions,
@@ -41,6 +45,60 @@ def normalize_priority_relations(relations: Iterable[str] | None) -> tuple[str, 
         if relation not in normalized:
             normalized.append(relation)
     return tuple(normalized)
+
+
+def discover_candidate_relation_endpoints(
+    entities: Iterable[Entity],
+    relations: Iterable[Relation],
+    relation_types: Iterable[str],
+    exclude_titles: set[str] | None = None,
+) -> list[dict[str, str]]:
+    """Prioritize unresolved endpoints that can promote existing relation candidates."""
+    selected = normalize_priority_relations(relation_types)
+    selected_set = set(selected)
+    excluded = {title.casefold() for title in (exclude_titles or set())}
+    entity_by_id = {entity.entity_id: entity for entity in entities}
+    rows_by_relation: dict[str, list[dict[str, str]]] = {relation: [] for relation in selected}
+    seen_by_relation = {relation: set(excluded) for relation in selected}
+    for relation in relations:
+        relation_type = str(relation.relation_type)
+        if relation_type not in selected_set or relation.verification_status != "candidate":
+            continue
+        for entity_id in (relation.source_id, relation.target_id):
+            entity = entity_by_id.get(entity_id)
+            if entity is None or entity.verification_status == "accepted":
+                continue
+            title = (entity.canonical_title or entity.name).strip()
+            key = title.casefold()
+            if not title or key in seen_by_relation[relation_type]:
+                continue
+            seen_by_relation[relation_type].add(key)
+            rows_by_relation[relation_type].append(
+                {
+                    "title": title,
+                    "url": entity.wikipedia_url or "",
+                    "discovered_from": "candidate-relation-endpoint",
+                    "entity_type": "Person",
+                    "role": "person",
+                    "relation_type": relation_type,
+                    "status": "candidate",
+                }
+            )
+
+    result: list[dict[str, str]] = []
+    global_seen = set(excluded)
+    for index in range(max((len(rows) for rows in rows_by_relation.values()), default=0)):
+        for relation_type in selected:
+            rows = rows_by_relation[relation_type]
+            if index >= len(rows):
+                continue
+            row = rows[index]
+            key = row["title"].casefold()
+            if key in global_seen:
+                continue
+            global_seen.add(key)
+            result.append(row)
+    return result
 
 
 def configured_titles(path: str | Path, group: str = "live_smoke") -> list[str]:
@@ -350,6 +408,43 @@ def discover_agents_from_pages(
     return agents
 
 
+def _expanded_relation_searches(config: dict[str, object]) -> list[dict[str, object]]:
+    """Expand ``{club}`` query templates while preserving configured order."""
+    raw_contexts = config.get("relation_search_contexts", [])
+    contexts = [
+        str(item.get("title") if isinstance(item, dict) else item).strip() for item in raw_contexts
+    ]
+    contexts = [context for context in contexts if context]
+    expanded: list[dict[str, object]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw_row in config.get("relation_searches", []):
+        if not isinstance(raw_row, dict) or not raw_row.get("query"):
+            continue
+        template = str(raw_row["query"])
+        row_contexts = contexts if "{club}" in template else [""]
+        for context in row_contexts:
+            query = template.replace("{club}", context).strip()
+            relation = str(raw_row.get("relation_type", "")).strip().upper()
+            key = (relation, query.casefold())
+            if not query or key in seen:
+                continue
+            seen.add(key)
+            expanded.append({**raw_row, "query": query})
+    return expanded
+
+
+def _search_supports_offset(search: object) -> bool:
+    """Keep simple test/offline clients compatible with the paginated client."""
+    try:
+        parameters = inspect.signature(search).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.name == "offset" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+        for parameter in parameters
+    )
+
+
 def discover_relation_search_candidates(
     client: MediaWikiClient,
     seed_path: str | Path = "config/seeds.yaml",
@@ -368,7 +463,7 @@ def discover_relation_search_candidates(
     if not callable(search):
         return []
     config = load_yaml(seed_path)
-    queries = [row for row in config.get("relation_searches", []) if row.get("query")]
+    queries = _expanded_relation_searches(config)
     selected_relations = (
         set(normalize_priority_relations(relation_types)) if relation_types is not None else None
     )
@@ -379,56 +474,104 @@ def discover_relation_search_candidates(
             if str(row.get("relation_type", "")).strip().upper() in selected_relations
         ]
     excluded = {title.casefold() for title in (exclude_titles or set())}
+    settings = config.get("relation_search_settings", {})
+    if not isinstance(settings, dict):
+        settings = {}
+    page_size = min(50, max(1, int(settings.get("page_size", 25))))
+    max_pages = max(1, int(settings.get("max_pages_per_query", 8)))
+    minimum_per_query = max(1, int(settings.get("minimum_candidates_per_query", 4)))
+    oversample = max(1, int(settings.get("oversample_factor", 2)))
+    per_query_goal = minimum_per_query
+    if target_candidates and queries:
+        per_query_goal = max(
+            minimum_per_query,
+            math.ceil(target_candidates / len(queries)) * oversample,
+        )
     if pre_screen_stats is not None:
         pre_screen_stats.update({"checked": 0, "accepted": 0, "rejected": 0, "unavailable": 0})
     per_query: list[list[dict[str, str]]] = []
     for row in queries:
         query = str(row["query"])
         relation_type = str(row.get("relation_type", "")).strip().upper()
-        try:
-            titles = search(query, limit=25)
-        except Exception as exc:  # one search must not stop the crawl frontier
-            LOGGER.warning("Could not search Wikipedia for %r: %s", query, exc)
-            continue
+        screen_candidates = require_relation_signal and bool(row.get("pre_screen", True))
+        query_goal = max(1, int(row.get("candidate_goal", per_query_goal)))
         candidates: list[dict[str, str]] = []
-        for title in titles:
-            if title.casefold() in excluded or title.casefold().startswith("list of "):
-                continue
-            if require_relation_signal:
-                if pre_screen_stats is not None:
-                    pre_screen_stats["checked"] += 1
-                try:
-                    page = client.fetch_page(title)
-                    entry = discovery_entry(title, page)
-                except Exception as exc:
-                    LOGGER.debug("Could not pre-screen relation page %s: %s", title, exc)
-                    if pre_screen_stats is not None:
-                        pre_screen_stats["unavailable"] += 1
-                    continue
-                expected_kind = RELATION_DISCOVERY_KINDS.get(relation_type)
-                has_signal = any(
-                    link.get("relationship") == expected_kind
-                    for link in entry.get("outbound_relation_links", [])
+        supports_offset = _search_supports_offset(search)
+        for page_number in range(max_pages if supports_offset else 1):
+            offset = page_number * page_size
+            try:
+                if supports_offset:
+                    titles = search(query, limit=page_size, offset=offset)
+                else:
+                    titles = search(query, limit=page_size)
+            except Exception as exc:  # one search page must not stop the frontier
+                LOGGER.warning(
+                    "Could not search Wikipedia for %r at offset %d: %s",
+                    query,
+                    offset,
+                    exc,
                 )
-                if not has_signal:
-                    if pre_screen_stats is not None:
-                        pre_screen_stats["rejected"] += 1
+                break
+            for title in titles:
+                if title.casefold() in excluded or title.casefold().startswith("list of "):
                     continue
-                if pre_screen_stats is not None:
-                    pre_screen_stats["accepted"] += 1
-            candidates.append(
-                {
-                    "title": title,
-                    "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_")),
-                    "discovered_from": f"wikipedia-search:{query}",
-                    "entity_type": "Person",
-                    "role": str(row.get("role", "person")),
-                    "relation_type": relation_type,
-                    "status": "candidate",
-                }
-            )
+                if any(item["title"].casefold() == title.casefold() for item in candidates):
+                    continue
+                if screen_candidates:
+                    if pre_screen_stats is not None:
+                        pre_screen_stats["checked"] += 1
+                    try:
+                        page = client.fetch_page(title)
+                        entry = discovery_entry(title, page)
+                    except Exception as exc:
+                        LOGGER.debug("Could not pre-screen relation page %s: %s", title, exc)
+                        if pre_screen_stats is not None:
+                            pre_screen_stats["unavailable"] += 1
+                        continue
+                    expected_kind = RELATION_DISCOVERY_KINDS.get(relation_type)
+                    has_signal = any(
+                        link.get("relationship") == expected_kind
+                        for link in entry.get("outbound_relation_links", [])
+                    )
+                    if not has_signal:
+                        if pre_screen_stats is not None:
+                            pre_screen_stats["rejected"] += 1
+                        continue
+                    if pre_screen_stats is not None:
+                        pre_screen_stats["accepted"] += 1
+                candidates.append(
+                    {
+                        "title": title,
+                        "url": "https://en.wikipedia.org/wiki/" + quote(title.replace(" ", "_")),
+                        "discovered_from": f"wikipedia-search:{query}",
+                        "entity_type": "Person",
+                        "role": str(row.get("role", "person")),
+                        "relation_type": relation_type,
+                        "status": "candidate",
+                    }
+                )
+                if len(candidates) >= query_goal:
+                    break
+            if len(candidates) >= query_goal or len(titles) < page_size:
+                break
         if candidates:
             per_query.append(candidates)
+
+    # MediaWiki full-text search can return concept, competition and music pages
+    # even for football phrases. Resolve page titles to Wikidata in bulk and keep
+    # humans before they consume crawl capacity. Test doubles and older clients
+    # without this optional capability retain the previous behavior.
+    filter_humans = getattr(client, "filter_human_titles", None)
+    if callable(filter_humans) and per_query:
+        searched_titles = list(dict.fromkeys(item["title"] for rows in per_query for item in rows))
+        human_keys = {
+            title.casefold()
+            for title in filter_humans(searched_titles, require_football_occupation=True)
+        }
+        per_query = [
+            [item for item in rows if item["title"].casefold() in human_keys] for rows in per_query
+        ]
+        per_query = [rows for rows in per_query if rows]
 
     result: list[dict[str, str]] = []
     seen = set(excluded)
@@ -489,9 +632,7 @@ def discover_targeted_people_from_pages(
                     indexed_page.get("outbound_agent_links", []) if agent_target != 0 else []
                 )
                 relation_mentions = (
-                    indexed_page.get("outbound_relation_links", [])
-                    if relation_target != 0
-                    else []
+                    indexed_page.get("outbound_relation_links", []) if relation_target != 0 else []
                 )
             else:
                 page = client.fetch_page(source_title)
@@ -664,9 +805,7 @@ def discover_mixed_titles(
         exclude_titles={*excluded, *with_relation_pages},
         discovery_index_path=discovery_index_path,
     )
-    with_special = merge_discovered_titles(
-        with_relation_pages, [*agents, *related_people], limit
-    )
+    with_special = merge_discovered_titles(with_relation_pages, [*agents, *related_people], limit)
     remaining = limit - len(with_special)
     season_page_budget = min(remaining, max(1, limit // 5))
     all_season_pages = discover_club_season_pages(
@@ -679,21 +818,15 @@ def discover_mixed_titles(
         and row["title"].casefold() not in {title.casefold() for title in with_special}
     ]
     selected_season_pages = unseen_season_pages[:season_page_budget]
-    with_season_pages = merge_discovered_titles(
-        with_special, selected_season_pages, limit
-    )
+    with_season_pages = merge_discovered_titles(with_special, selected_season_pages, limit)
     remaining = limit - len(with_season_pages)
     # Roughly 20% new club pages leaves most crawl capacity for people pages. Previously
     # crawled clubs remain discovery sources, but cannot consume a new batch slot.
     club_budget = min(remaining, max(1, limit // 5))
-    all_clubs = discover_from_seasons(
-        client, seed_path, discovery_index_path=discovery_index_path
-    )
+    all_clubs = discover_from_seasons(client, seed_path, discovery_index_path=discovery_index_path)
     selected_keys = {title.casefold() for title in with_season_pages}
     unseen_clubs = [
-        row
-        for row in all_clubs
-        if row["title"].casefold() not in excluded | selected_keys
+        row for row in all_clubs if row["title"].casefold() not in excluded | selected_keys
     ]
     selected_clubs = unseen_clubs[:club_budget]
     with_clubs = merge_discovered_titles(with_season_pages, selected_clubs, limit)
@@ -701,11 +834,7 @@ def discover_mixed_titles(
     discovery_sources = merge_discovered_titles(
         configured,
         [
-            *[
-                row
-                for row in all_clubs
-                if row["title"].casefold() in excluded
-            ],
+            *[row for row in all_clubs if row["title"].casefold() in excluded],
             *selected_clubs,
             *selected_season_pages,
         ],
@@ -748,9 +877,7 @@ def discover_mixed_titles(
             row["title"].casefold() in selected and row.get("role") == "agent"
             for row in relation_pages
         ),
-        "relation_pages": sum(
-            row["title"].casefold() in selected for row in relation_pages
-        ),
+        "relation_pages": sum(row["title"].casefold() in selected for row in relation_pages),
     }
     return titles, counts
 
@@ -786,6 +913,14 @@ def _discover_priority_relation_titles(
         discovery_index_path=discovery_index_path,
         relation_types=priority_relations,
     )
+    filter_humans = getattr(client, "filter_human_titles", None)
+    if callable(filter_humans) and related_people:
+        human_endpoint_keys = {
+            title.casefold() for title in filter_humans([row["title"] for row in related_people])
+        }
+        related_people = [
+            row for row in related_people if row["title"].casefold() in human_endpoint_keys
+        ]
 
     candidates_by_relation: dict[str, list[dict[str, str]]] = {}
     for relation in priority_relations:

@@ -204,7 +204,7 @@ phép. `outputs/metrics/crawl_summary.json` ghi số trang thành công/thất b
 
 ### 5.3 Chính sách nguồn Wikipedia-only
 
-Production không crawl bài báo. Lệnh `crawl articles` bị khóa khi `wikipedia_only=true`.
+Production không crawl bài báo; CLI chỉ cung cấp nguồn Wikipedia.
 Agent, HLV, cầu thủ liên quan và trang club-season được frontier phát hiện từ liên kết có
 ngữ cảnh trong các trang Wikipedia đã có.
 
@@ -513,8 +513,6 @@ sâu hơn vào pipeline.
 | `cache.py` | Cache JSON atomic theo key; tránh tải lại revision |
 | `crawler.py` | Crawl danh sách title, checkpoint từng trang, tiếp tục khi một trang lỗi |
 | `seed_discovery.py` | Frontier Club/Player/Coach, Agent, người liên quan và trang club-season; loại title đã crawl |
-| `news_source.py` | Module legacy không được production CLI gọi khi chính sách Wikipedia-only bật |
-| `wikidata_client.py` | Tra metadata QID để hỗ trợ định danh; không thay thế evidence chính |
 
 Ingestion không quyết định relation. Nhiệm vụ của nó là lấy dữ liệu có provenance và giữ khả
 năng chạy lại.
@@ -543,7 +541,6 @@ Preprocessing không được xóa raw. Nếu parser thay đổi, có thể ch�
 | `argument_extractor.py` | Chọn source/target/context quanh trigger, xử lý chiều câu bị động |
 | `negation_filter.py` | Chặn negation, modality, rumour và câu hỏi |
 | `context_validator.py` | Kiểm tra role, endpoint type và tín hiệu loan/tactical/football context |
-| `dependency_rules.py` | Helper xác nhận pipeline có dependency parse; điểm mở rộng cho pattern phức tạp |
 
 Các lớp này tách nhau để lỗi entity linking không bị trộn với lỗi semantic hoặc sai chiều.
 
@@ -609,7 +606,6 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 |---|---|
 | `project.yaml` | Scope mùa giải, ngưỡng chất lượng, crawl/NLP/inference/output settings |
 | `seeds.yaml` | Trang mùa giải và nhóm live smoke |
-| `targeted_articles.yaml` | File legacy để rỗng; production không dùng nguồn bài báo |
 | `entity_aliases.yaml` | Alias đặc biệt đã curate; không merge chỉ vì cùng tên |
 | `stop_patterns.yaml` | Từ phủ định, modal, hypothetical và rumour |
 | `rules/*.yaml` | 10 relation rule groups, pattern IDs, validation và publication policy |
@@ -641,17 +637,17 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 
 | Tài liệu | Khi nào đọc |
 |---|---|
-| `PROJECT_PLAN.md` | Đặc tả đầy đủ và acceptance criteria |
-| `PROGRESS.md` | Trạng thái đã kiểm chứng, blocker và verification log |
-| `DATA_SOURCES.md` | Chính sách nguồn, crawl và bản quyền |
-| `DATA_DICTIONARY.md` | Ý nghĩa field của nodes/edges/evidence |
-| `RELATION_ONTOLOGY.md` | Định nghĩa và điều kiện 12 relation types |
-| `NLP_RULES.md` | Nguyên tắc thiết kế rules và semantic filters |
-| `EVALUATION.md` | Sampling, annotation và precision protocol |
-| `GRAPH_ALGORITHMS.md` | Projection và thuật toán mạng |
-| `REPORT_OUTLINE.md` | Khung báo cáo học phần ≥10 trang |
-| `TEAM_ASSIGNMENTS.md` | Điền tên và bằng chứng đóng góp thật |
-| Tài liệu hiện tại | Hướng dẫn vận hành và kiến trúc tổng hợp |
+| `planning/PROJECT_PLAN.md` | Đặc tả đầy đủ và acceptance criteria |
+| `planning/PROGRESS.md` | Trạng thái đã kiểm chứng, blocker và verification log |
+| `data/DATA_SOURCES.md` | Chính sách nguồn, crawl và bản quyền |
+| `architecture/DATA_DICTIONARY.md` | Ý nghĩa field của nodes/edges/evidence |
+| `architecture/RELATION_ONTOLOGY.md` | Định nghĩa và điều kiện 12 relation types |
+| `architecture/NLP_RULES.md` | Nguyên tắc thiết kế rules và semantic filters |
+| `quality/EVALUATION.md` | Sampling, annotation và precision protocol |
+| `architecture/GRAPH_ALGORITHMS.md` | Projection và thuật toán mạng |
+| `planning/REPORT_OUTLINE.md` | Khung báo cáo học phần ≥10 trang |
+| `planning/TEAM_ASSIGNMENTS.md` | Điền tên và bằng chứng đóng góp thật |
+| `architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md` | Hướng dẫn vận hành và kiến trúc tổng hợp |
 
 ## 11. Cách mở rộng hệ thống an toàn
 

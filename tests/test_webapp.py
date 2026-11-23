@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from football_kg.webapp import (
+from football_kg.console import (
     build_commands,
     build_neo4j_import_commands,
     discovered_pages,
@@ -208,13 +208,14 @@ def test_build_neo4j_import_uses_processed_graph(tmp_path: Path) -> None:
     processed.mkdir(parents=True)
     (processed / "nodes.parquet").touch()
     (processed / "edges.parquet").touch()
+    (processed / "evidence.parquet").touch()
 
     commands = build_neo4j_import_commands(tmp_path)
 
-    assert commands[0]["key"] == "neo4j"
-    assert commands[0]["command"][-5:] == [
+    assert [command["key"] for command in commands] == ["snapshot", "analytics", "neo4j"]
+    assert commands[-1]["command"][-5:] == [
         "neo4j",
-        "import",
+        "sync",
         "--batch-size",
         "500",
         "--replace",

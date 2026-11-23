@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import re
+import unicodedata
 
 from spacy.tokens import Doc, Span
 
@@ -62,19 +63,27 @@ class TextRelationExtractor:
         page_title: str | None = None,
         career: dict[str, list[dict[str, object]]] | None = None,
     ) -> tuple[list[Relation], list[Evidence]]:
-        doc = self.nlp(sentence) if isinstance(sentence, str) else sentence.as_doc() if isinstance(sentence, Span) else sentence
+        doc = (
+            self.nlp(sentence)
+            if isinstance(sentence, str)
+            else sentence.as_doc()
+            if isinstance(sentence, Span)
+            else sentence
+        )
         sentence_text = doc.text
         linked = self.linker.link(doc)
         page_entity = self.page_entities.get((page_title or "").casefold())
         page_club_entity = self.page_clubs.get((page_title or "").casefold())
         surname = page_entity.name.rsplit(" ", 1)[-1] if page_entity else ""
+        folded_sentence = self._fold_text(sentence_text)
+        folded_surname = self._fold_text(surname)
         family_subject = bool(
             page_entity
             and re.match(
-                rf"^\s*(?:(?:his|her|their)|{re.escape(surname)}(?:'|\u2019)s)\s+"
+                rf"^\s*(?:(?:his|her|their)|{re.escape(folded_surname)}(?:'|\u2019)s)\s+"
                 r"(?:son|daughter|brother|sister|father|mother|grandson|granddaughter|"
                 r"nephew|niece)\b",
-                sentence_text,
+                folded_sentence,
                 re.IGNORECASE,
             )
         )
@@ -82,31 +91,25 @@ class TextRelationExtractor:
             not family_subject
             and (
                 re.search(
-                    r"\b(?:he|she|they|his|her|their|him)\b",
+                    r"\b(?:he|she|they|his|her|their|him|himself|herself|themselves)\b",
                     sentence_text,
                     re.IGNORECASE,
                 )
                 or (
                     len(surname) >= 3
                     and re.search(
-                        rf"\b{re.escape(surname)}\b", sentence_text, re.IGNORECASE
+                        rf"\b{re.escape(folded_surname)}\b",
+                        folded_sentence,
+                        re.IGNORECASE,
                     )
                 )
             )
         )
         page_span = next(
-            (
-                item
-                for item in linked
-                if page_entity and item.entity_id == page_entity.entity_id
-            ),
+            (item for item in linked if page_entity and item.entity_id == page_entity.entity_id),
             None,
         )
-        if (
-            page_entity
-            and refers_to_page_subject
-            and page_span is None
-        ):
+        if page_entity and refers_to_page_subject and page_span is None:
             page_span = LinkedSpan(
                 entity_id=page_entity.entity_id,
                 entity_type="Person",
@@ -173,6 +176,13 @@ class TextRelationExtractor:
                 }
                 and "as_possessive" not in match.rule_id
                 and "becoming_possessive" not in match.rule_id
+                and not (
+                    match.relation == "CONFLICTED_WITH"
+                    and (
+                        "between" in match.rule_id
+                        or match.rule_id in {"coordinated_fell_out_v2", "coordinated_dispute_v2"}
+                    )
+                )
                 and arguments.target.entity_id != page_span.entity_id
             ):
                 arguments = Arguments(
@@ -225,14 +235,49 @@ class TextRelationExtractor:
             needs_review = match.review == "required"
             require_resolved = bool(validation.get("require_resolved_entities", False))
             endpoint_pairs = [(source, target)]
-            if arguments is not None and reason is None and match.relation in {
-                "TACTICALLY_INFLUENCED_BY",
-                "CONFLICTED_WITH",
-            }:
-                endpoint_pairs.extend(
-                    (source, item)
-                    for item in self._coordinated_targets(doc, target, linked)
-                )
+            if (
+                arguments is not None
+                and reason is None
+                and match.relation
+                in {
+                    "TACTICALLY_INFLUENCED_BY",
+                    "CONFLICTED_WITH",
+                }
+            ):
+                if match.rule_id == "page_source_targets_after_list_v1":
+                    endpoint_pairs = [
+                        (page_span, item)
+                        for item in linked
+                        if page_span
+                        and item.entity_type == "Person"
+                        and "coach" in item.roles
+                        and item.start >= match.end
+                        and item.entity_id != page_span.entity_id
+                    ]
+                elif match.rule_id == "sources_after_page_target_v1":
+                    endpoint_pairs = [
+                        (item, page_span)
+                        for item in linked
+                        if page_span
+                        and item.entity_type == "Person"
+                        and "coach" in item.roles
+                        and item.start >= match.end
+                        and item.entity_id != page_span.entity_id
+                    ]
+                elif match.rule_id == "sources_before_page_target_v1":
+                    endpoint_pairs = [
+                        (item, page_span)
+                        for item in linked
+                        if page_span
+                        and item.entity_type == "Person"
+                        and "coach" in item.roles
+                        and item.end <= match.start
+                        and item.entity_id != page_span.entity_id
+                    ]
+                else:
+                    endpoint_pairs.extend(
+                        (source, item) for item in self._coordinated_targets(doc, target, linked)
+                    )
             if (
                 arguments is not None
                 and reason is None
@@ -240,8 +285,7 @@ class TextRelationExtractor:
                 and "agent_clients" in match.rule_id
             ):
                 endpoint_pairs.extend(
-                    (item, target)
-                    for item in self._coordinated_targets(doc, source, linked)
+                    (item, target) for item in self._coordinated_targets(doc, source, linked)
                 )
             for output_source, output_target in endpoint_pairs:
                 if output_source.entity_id == output_target.entity_id:
@@ -283,6 +327,15 @@ class TextRelationExtractor:
                     )
                 )
         return relations, [evidence] if relations else []
+
+    @staticmethod
+    def _fold_text(value: str) -> str:
+        """Compare biography surnames even when Wikipedia prose drops accents."""
+        return "".join(
+            character
+            for character in unicodedata.normalize("NFKD", value).casefold()
+            if not unicodedata.combining(character)
+        )
 
     @staticmethod
     def _coordinated_targets(

@@ -11,6 +11,7 @@ from football_kg.analysis.batch_growth import (
     finish_crawl_batch,
     start_crawl_batch,
 )
+from football_kg.analysis.batch import run_analytics_batch
 from football_kg.analysis.export_visuals import export_count_plots
 from football_kg.analysis.statistics import (
     build_graph_summary,
@@ -38,8 +39,10 @@ from football_kg.ingestion.crawler import crawl_titles
 from football_kg.ingestion.mediawiki_client import MediaWikiClient
 from football_kg.ingestion.seed_discovery import (
     configured_titles,
+    discover_candidate_relation_endpoints,
     discover_from_seasons,
     discover_mixed_titles,
+    merge_discovered_titles,
     normalize_priority_relations,
 )
 from football_kg.logging_config import configure_logging
@@ -55,7 +58,12 @@ from football_kg.preprocessing.pipeline import (
 )
 from football_kg.storage.export_graph import export_graph
 from football_kg.storage.neo4j_client import initialize_schema, neo4j_driver
-from football_kg.storage.neo4j_importer import import_graph, integrity_counts
+from football_kg.snapshot import accepted_graph, build_snapshot, validate_snapshot
+from football_kg.storage.neo4j_importer import (
+    import_graph,
+    integrity_counts,
+    sync_snapshot,
+)
 from football_kg.storage.parquet_store import read_table, write_table
 
 
@@ -69,6 +77,7 @@ neo4j_app = typer.Typer(help="Neo4j schema and import")
 analyze_app = typer.Typer(help="Offline/DB analysis")
 evaluate_app = typer.Typer(help="Human annotation workflow")
 demo_app = typer.Typer(help="Offline fixture demo")
+snapshot_app = typer.Typer(help="Accepted graph snapshots and data contract")
 app.add_typer(seeds_app, name="seeds")
 app.add_typer(crawl_app, name="crawl")
 app.add_typer(extract_app, name="extract")
@@ -78,6 +87,7 @@ app.add_typer(neo4j_app, name="neo4j")
 app.add_typer(analyze_app, name="analyze")
 app.add_typer(evaluate_app, name="evaluate")
 app.add_typer(demo_app, name="demo")
+app.add_typer(snapshot_app, name="snapshot")
 
 
 CRAWL_BATCH_STATE = Path("outputs/metrics/crawl_batch.json")
@@ -87,7 +97,9 @@ BATCH_RELATION_GROWTH = Path("outputs/metrics/batch_relation_growth.json")
 def _json_write(path: str | Path, value: object) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    path.write_text(
+        json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+    )
 
 
 def _json_read(path: str | Path) -> dict[str, object]:
@@ -113,7 +125,9 @@ def _load_env(path: str | Path = ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip())
 
 
-def _load_graph(directory: str | Path = "data/processed") -> tuple[list[Entity], list[Relation], list[Evidence]]:
+def _load_graph(
+    directory: str | Path = "data/processed",
+) -> tuple[list[Entity], list[Relation], list[Evidence]]:
     directory = Path(directory)
     nodes = read_table(directory / "nodes.parquet", Entity)
     edges = read_table(directory / "edges.parquet", Relation)
@@ -213,7 +227,19 @@ def crawl_wikipedia(
         "coaches": 0,
         "agents": 0,
         "relation_pages": 0,
+        "candidate_endpoints": 0,
     }
+    candidate_endpoint_rows: list[dict[str, str]] = []
+    if priority_relations:
+        nodes_path = Path("data/interim/nodes.parquet")
+        candidates_path = Path("data/processed/candidates.parquet")
+        if nodes_path.exists() and candidates_path.exists():
+            candidate_endpoint_rows = discover_candidate_relation_endpoints(
+                read_table(nodes_path, Entity),
+                read_table(candidates_path, Relation),
+                priority_relations,
+                exclude_titles=completed_titles,
+            )
     with MediaWikiClient(
         api_url=settings.crawl.api_url,
         timeout_seconds=settings.crawl.timeout_seconds,
@@ -222,6 +248,18 @@ def crawl_wikipedia(
         maxlag_seconds=settings.crawl.maxlag_seconds,
     ) as client:
         if auto_discover and limit:
+            if candidate_endpoint_rows:
+                human_endpoint_keys = {
+                    title.casefold()
+                    for title in client.filter_human_titles(
+                        [row["title"] for row in candidate_endpoint_rows]
+                    )
+                }
+                candidate_endpoint_rows = [
+                    row
+                    for row in candidate_endpoint_rows
+                    if row["title"].casefold() in human_endpoint_keys
+                ]
             titles, discovered_types = discover_mixed_titles(
                 client,
                 seed_file,
@@ -231,6 +269,16 @@ def crawl_wikipedia(
                 discovery_index_path=output / "discovered_links.json",
                 priority_relations=priority_relations,
             )
+            if candidate_endpoint_rows:
+                titles = merge_discovered_titles(
+                    [row["title"] for row in candidate_endpoint_rows],
+                    [{"title": title} for title in titles],
+                    limit,
+                )
+                discovered_types["candidate_endpoints"] = sum(
+                    title.casefold() in {row["title"].casefold() for row in candidate_endpoint_rows}
+                    for title in titles
+                )
             configured_selected = sum(
                 title.casefold() in {item.casefold() for item in configured} for title in titles
             )
@@ -263,17 +311,6 @@ def crawl_wikipedia(
     )
     if summary["failed"]:
         raise typer.Exit(code=2)
-
-
-@crawl_app.command("articles")
-def crawl_articles(
-    input: Path = typer.Option(Path("config/targeted_articles.yaml"), exists=True),
-    output: Path = typer.Option(Path("data/raw/articles")),
-) -> None:
-    del input, output
-    raise typer.BadParameter(
-        "article crawling is disabled: production evidence is Wikipedia-only"
-    )
 
 
 @app.command("preprocess")
@@ -458,12 +495,55 @@ def neo4j_import(
     input_dir: Path = typer.Option(Path("data/processed")),
     replace: bool = typer.Option(False, "--replace/--merge"),
 ) -> None:
-    entities, edges, _ = _load_graph(input_dir)
+    entities, edges, evidence, _ = accepted_graph(input_dir)
     with neo4j_driver() as driver:
         initialize_schema(driver)
-        summary = import_graph(driver, entities, edges, batch_size, replace=replace)
+        summary = import_graph(
+            driver,
+            entities,
+            edges,
+            batch_size,
+            replace=replace,
+            evidence=evidence,
+        )
         summary["integrity"] = integrity_counts(driver)
     typer.echo(json.dumps(summary, indent=2))
+
+
+@neo4j_app.command("sync")
+def neo4j_sync(
+    snapshot_path: Path = typer.Option(Path("data/snapshots"), "--snapshot-path"),
+    batch_size: int = typer.Option(500, min=1),
+    replace: bool = typer.Option(True, "--replace/--merge"),
+) -> None:
+    """Synchronize one validated snapshot and its analytics into Neo4j."""
+    with neo4j_driver() as driver:
+        initialize_schema(driver)
+        summary = sync_snapshot(
+            driver,
+            snapshot_path,
+            batch_size=batch_size,
+            replace=replace,
+        )
+        summary["integrity"] = integrity_counts(driver)
+    typer.echo(json.dumps(summary, indent=2))
+
+
+@snapshot_app.command("build")
+def snapshot_build(
+    input_dir: Path = typer.Option(Path("data/processed"), "--input-dir"),
+    output_dir: Path = typer.Option(Path("data/snapshots"), "--output-dir"),
+) -> None:
+    manifest = build_snapshot(input_dir, output_dir)
+    typer.echo(json.dumps(manifest.model_dump(mode="json"), indent=2))
+
+
+@snapshot_app.command("validate")
+def snapshot_validate(
+    snapshot_path: Path = typer.Option(Path("data/snapshots"), "--snapshot-path"),
+) -> None:
+    snapshot = validate_snapshot(snapshot_path)
+    typer.echo(json.dumps(snapshot.manifest.model_dump(mode="json"), indent=2))
 
 
 @analyze_app.command("stats")
@@ -489,6 +569,17 @@ def analyze_stats(
     )
     export_count_plots(entities, edges, "outputs/plots")
     typer.echo(json.dumps(summary, indent=2))
+
+
+@analyze_app.command("batch")
+def analyze_batch(
+    snapshot_path: Path = typer.Option(Path("data/snapshots"), "--snapshot-path"),
+    seed: int = typer.Option(42),
+    resolution: float = typer.Option(1.0, min=0.01),
+) -> None:
+    """Precompute unweighted node analytics for one immutable snapshot."""
+    manifest = run_analytics_batch(snapshot_path, seed=seed, resolution=resolution)
+    typer.echo(json.dumps(manifest.model_dump(mode="json"), indent=2))
 
 
 @evaluate_app.command("sample")

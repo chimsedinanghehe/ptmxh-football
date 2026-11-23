@@ -10,7 +10,7 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 echo Dang khoi dong Football KG Pipeline Console...
-"%FOOTBALL_KG_PYTHON%" -m football_kg.webapp --open
+"%FOOTBALL_KG_PYTHON%" -m football_kg.console --open
 
 if errorlevel 1 (
   echo.

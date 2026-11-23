@@ -1,0 +1,62 @@
+import type {
+  EdgeDetail,
+  GraphResponse,
+  NodePortrait,
+  OverviewResponse,
+  PathsResponse,
+  SearchResponse,
+} from "./types";
+
+const API_BASE = import.meta.env.VITE_API_URL ?? "";
+
+async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(payload?.detail ?? `API trả về lỗi ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  overview: (signal?: AbortSignal) => request<OverviewResponse>("/api/overview", signal),
+  search: (query: string, signal?: AbortSignal) =>
+    request<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}&limit=12`, signal),
+  portrait: (entityId: string, signal?: AbortSignal) =>
+    request<NodePortrait>(`/api/nodes/${encodeURIComponent(entityId)}`, signal),
+  graph: (
+    entityId: string,
+    hops: number,
+    relationTypes: string[],
+    signal?: AbortSignal,
+  ) => {
+    const filters = relationTypes
+      .map((item) => `&relation_type=${encodeURIComponent(item)}`)
+      .join("");
+    return request<GraphResponse>(
+      `/api/nodes/${encodeURIComponent(entityId)}/graph?hops=${hops}&limit=100${filters}`,
+      signal,
+    );
+  },
+  edge: (edgeId: string, signal?: AbortSignal) =>
+    request<EdgeDetail>(`/api/edges/${encodeURIComponent(edgeId)}`, signal),
+  paths: (
+    sourceId: string,
+    targetId: string,
+    maxHops: number,
+    direction: "both" | "outgoing",
+    signal?: AbortSignal,
+  ) =>
+    request<PathsResponse>(
+      `/api/paths?source_id=${encodeURIComponent(sourceId)}&target_id=${encodeURIComponent(targetId)}&max_hops=${maxHops}&limit=5&direction=${direction}`,
+      signal,
+    ),
+  health: (signal?: AbortSignal) =>
+    request<{ status: string; snapshot_id: string; nodes: number; edges: number }>(
+      "/api/health",
+      signal,
+    ),
+};

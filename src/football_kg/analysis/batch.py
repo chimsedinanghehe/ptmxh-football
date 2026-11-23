@@ -1,0 +1,263 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import networkx as nx
+from pydantic import BaseModel, ConfigDict, Field
+
+from football_kg.analysis.communities import louvain
+from football_kg.models.entity import Entity
+from football_kg.models.relation import Relation
+from football_kg.snapshot import resolve_snapshot_dir, validate_snapshot
+from football_kg.storage.parquet_store import read_table, write_table
+
+
+ANALYTICS_VERSION = "1.0.0"
+PROJECTION_NAME = "accepted_entity_graph"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+class NodeMetrics(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    snapshot_id: str
+    entity_id: str
+    projection: str = PROJECTION_NAME
+    degree: int = Field(ge=0)
+    degree_centrality: float = Field(ge=0)
+    pagerank: float = Field(ge=0)
+    core_number: int = Field(ge=0)
+    community_id: str
+    community_size: int = Field(ge=1)
+    louvain_modularity: float
+
+
+class AnalyticsManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    analytics_version: str = ANALYTICS_VERSION
+    snapshot_id: str
+    generated_at: str
+    status: str = "ready"
+    weighted: bool = False
+    projection: dict[str, Any]
+    algorithms: dict[str, dict[str, Any]]
+    community_count: int = Field(ge=0)
+    modularity: float
+    node_metrics_sha256: str
+
+
+def build_projections(
+    entities: list[Entity], relations: list[Relation]
+) -> tuple[nx.DiGraph, nx.Graph]:
+    """Build unweighted directed and undirected views of the accepted entity graph."""
+    node_ids = [entity.entity_id for entity in entities]
+    directed = nx.DiGraph(name=f"{PROJECTION_NAME}_directed")
+    undirected = nx.Graph(name=f"{PROJECTION_NAME}_undirected")
+    directed.add_nodes_from(node_ids)
+    undirected.add_nodes_from(node_ids)
+    for relation in relations:
+        directed.add_edge(relation.source_id, relation.target_id)
+        undirected.add_edge(relation.source_id, relation.target_id)
+    return directed, undirected
+
+
+def pagerank_unweighted(
+    graph: nx.DiGraph,
+    *,
+    alpha: float = 0.85,
+    max_iter: int = 200,
+    tol: float = 1.0e-8,
+) -> dict[str, float]:
+    """Compute PageRank by power iteration without the optional SciPy dependency."""
+    if not 0.0 <= alpha < 1.0:
+        raise ValueError("alpha must be in [0, 1)")
+    if max_iter < 1 or tol <= 0:
+        raise ValueError("max_iter and tol must be positive")
+    node_count = graph.number_of_nodes()
+    if node_count == 0:
+        return {}
+
+    nodes = list(graph)
+    uniform = 1.0 / node_count
+    scores = dict.fromkeys(nodes, uniform)
+    out_degree = dict(graph.out_degree())
+    dangling_nodes = [node for node, degree in out_degree.items() if degree == 0]
+
+    for _ in range(max_iter):
+        previous = scores
+        scores = dict.fromkeys(nodes, 0.0)
+        dangling_share = alpha * sum(previous[node] for node in dangling_nodes) * uniform
+        teleport = (1.0 - alpha) * uniform
+        for node in nodes:
+            degree = out_degree[node]
+            if degree:
+                contribution = alpha * previous[node] / degree
+                for neighbor in graph.successors(node):
+                    scores[neighbor] += contribution
+        for node in nodes:
+            scores[node] += dangling_share + teleport
+        error = sum(abs(scores[node] - previous[node]) for node in nodes)
+        if error < node_count * tol:
+            return scores
+    raise nx.PowerIterationFailedConvergence(max_iter)
+
+
+def calculate_node_metrics(
+    entities: list[Entity],
+    relations: list[Relation],
+    snapshot_id: str,
+    *,
+    seed: int = 42,
+    resolution: float = 1.0,
+) -> tuple[list[NodeMetrics], dict[str, Any]]:
+    directed, undirected = build_projections(entities, relations)
+    degree_centrality = nx.degree_centrality(undirected)
+    pagerank = pagerank_unweighted(
+        directed,
+        alpha=0.85,
+        max_iter=200,
+        tol=1.0e-8,
+    )
+    core_numbers = nx.core_number(undirected) if undirected.number_of_nodes() else {}
+    communities, modularity = louvain(
+        undirected,
+        seed=seed,
+        resolution=resolution,
+        weight=None,
+    )
+    ordered_communities = sorted(
+        (set(group) for group in communities),
+        key=lambda group: min(group) if group else "",
+    )
+    community_by_node: dict[str, tuple[str, int]] = {}
+    for index, community in enumerate(ordered_communities, start=1):
+        community_id = f"community:{index:04d}"
+        for entity_id in community:
+            community_by_node[entity_id] = (community_id, len(community))
+
+    metrics = []
+    for entity in sorted(entities, key=lambda item: item.entity_id):
+        community_id, community_size = community_by_node[entity.entity_id]
+        metrics.append(
+            NodeMetrics(
+                snapshot_id=snapshot_id,
+                entity_id=entity.entity_id,
+                degree=int(undirected.degree(entity.entity_id)),
+                degree_centrality=float(degree_centrality.get(entity.entity_id, 0.0)),
+                pagerank=float(pagerank.get(entity.entity_id, 0.0)),
+                core_number=int(core_numbers.get(entity.entity_id, 0)),
+                community_id=community_id,
+                community_size=community_size,
+                louvain_modularity=float(modularity),
+            )
+        )
+    projection = {
+        "name": PROJECTION_NAME,
+        "nodes": undirected.number_of_nodes(),
+        "source_relations": len(relations),
+        "directed_edges": directed.number_of_edges(),
+        "undirected_edges": undirected.number_of_edges(),
+        "parallel_relations_collapsed": len(relations) - directed.number_of_edges(),
+        "self_loops": nx.number_of_selfloops(undirected),
+    }
+    summary = {
+        "projection": projection,
+        "community_count": len(ordered_communities),
+        "modularity": float(modularity),
+    }
+    return metrics, summary
+
+
+def run_analytics_batch(
+    snapshot_path: str | Path = "data/snapshots",
+    *,
+    seed: int = 42,
+    resolution: float = 1.0,
+) -> AnalyticsManifest:
+    snapshot_dir = resolve_snapshot_dir(snapshot_path)
+    snapshot = validate_snapshot(snapshot_dir)
+    metrics, summary = calculate_node_metrics(
+        snapshot.entities,
+        snapshot.relations,
+        snapshot.manifest.snapshot_id,
+        seed=seed,
+        resolution=resolution,
+    )
+    metrics_path = write_table(
+        metrics,
+        snapshot_dir / "node_metrics.parquet",
+        model=NodeMetrics,
+    )
+    manifest = AnalyticsManifest(
+        snapshot_id=snapshot.manifest.snapshot_id,
+        generated_at=_utc_now(),
+        projection=summary["projection"],
+        algorithms={
+            "degree_centrality": {"graph": "undirected", "weight": None},
+            "pagerank": {
+                "graph": "directed",
+                "weight": None,
+                "implementation": "python_power_iteration",
+                "alpha": 0.85,
+                "max_iter": 200,
+                "tol": 1.0e-8,
+            },
+            "core_number": {"graph": "undirected", "weight": None},
+            "louvain": {
+                "graph": "undirected",
+                "weight": None,
+                "seed": seed,
+                "resolution": resolution,
+            },
+        },
+        community_count=int(summary["community_count"]),
+        modularity=float(summary["modularity"]),
+        node_metrics_sha256=_sha256_file(metrics_path),
+    )
+    (snapshot_dir / "analytics_manifest.json").write_text(
+        json.dumps(manifest.model_dump(mode="json"), ensure_ascii=False, indent=2, sort_keys=True)
+        + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def load_node_metrics(
+    snapshot_path: str | Path,
+    *,
+    verify_hash: bool = True,
+) -> tuple[AnalyticsManifest, dict[str, NodeMetrics]]:
+    snapshot_dir = resolve_snapshot_dir(snapshot_path)
+    manifest_path = snapshot_dir / "analytics_manifest.json"
+    metrics_path = snapshot_dir / "node_metrics.parquet"
+    if not manifest_path.is_file() or not metrics_path.is_file():
+        raise FileNotFoundError("Snapshot chưa có analytics batch")
+    manifest = AnalyticsManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+    snapshot = validate_snapshot(snapshot_dir, verify_hashes=False)
+    if manifest.snapshot_id != snapshot.manifest.snapshot_id:
+        raise ValueError("Analytics không thuộc snapshot hiện tại")
+    if verify_hash and _sha256_file(metrics_path) != manifest.node_metrics_sha256:
+        raise ValueError("Checksum node_metrics.parquet không khớp")
+    rows = read_table(metrics_path, NodeMetrics)
+    metrics = {row.entity_id: row for row in rows}
+    if len(metrics) != len(rows) or set(metrics) != {item.entity_id for item in snapshot.entities}:
+        raise ValueError("node_metrics.parquet không phủ đúng accepted nodes")
+    if any(row.snapshot_id != manifest.snapshot_id for row in rows):
+        raise ValueError("node_metrics.parquet trộn snapshot_id")
+    return manifest, metrics

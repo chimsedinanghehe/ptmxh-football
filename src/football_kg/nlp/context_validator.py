@@ -30,6 +30,7 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
                 "principle",
                 "philosophy",
                 "coaching",
+                "idea of football",
                 "manager",
                 "playing under",
                 "inspiration",
@@ -39,15 +40,25 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             )
         ):
             return "insufficient_context"
+        if match.rule_id == "page_source_targets_after_list_v1" and not any(
+            cue in lowered for cue in ("influence", "inspiration", "inspired", "philosophy")
+        ):
+            return "insufficient_context"
+        if match.rule_id == "sources_before_page_target_v1" and not any(
+            cue in lowered for cue in ("as an inspiration", "tactical inspiration")
+        ):
+            return "insufficient_context"
     elif match.relation == "REPRESENTED_BY":
         if not source_roles.intersection({"player", "coach"}) or "agent" not in target_roles:
             return "entity_type_mismatch"
-        if not any(
-            cue in lowered for cue in ("agent", "represent", "representation", "client")
-        ):
+        if not any(cue in lowered for cue in ("agent", "represent", "representation", "client")):
             return "insufficient_context"
     elif match.relation == "BROKERED_TRANSFER":
-        if "agent" not in source_roles or "player" not in target_roles or not arguments.context_club:
+        if (
+            "agent" not in source_roles
+            or "player" not in target_roles
+            or not arguments.context_club
+        ):
             return "entity_type_mismatch"
     elif match.relation == "CONFLICTED_WITH":
         if not source_roles.intersection({"player", "coach"}) or not target_roles.intersection(
@@ -56,6 +67,25 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             return "entity_type_mismatch"
         if match.rule_id == "public_dispute_v2" and "fell out with or " in lowered:
             return "ambiguous_conflict_target"
+        if match.rule_id == "coordinated_fell_out_v2" and any(
+            cue in lowered
+            for cue in (
+                "fell out of favour",
+                "fell out of favor",
+                "fell out of contention",
+            )
+        ):
+            return "non_interpersonal_fall"
+        if match.rule_id == "page_subject_self_between_v1" and "altercation" not in lowered:
+            return "insufficient_context"
+        if match.rule_id == "page_subject_physical_assault_v1" and not any(
+            cue in lowered for cue in ("by the throat", "around the throat", "altercation")
+        ):
+            return "insufficient_context"
+        if match.rule_id == "eye_poking_v1" and not (
+            "eye" in lowered and any(cue in lowered for cue in ("brawl", "incident", "match"))
+        ):
+            return "insufficient_context"
         if match.rule_id == "personal_rivalry_v1":
             return None
         if not any(
@@ -98,10 +128,7 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
     if match.relation == "TRANSFERRED_TO" and match.rule_id == "joined_club_v1":
         if any(cue in lowered for cue in ("academy", "youth", "at the age")):
             return "non_transfer_context"
-        if not any(
-            cue in lowered
-            for cue in ("fee", "contract", "deal", "transfer", "permanent")
-        ):
+        if not any(cue in lowered for cue in ("fee", "contract", "deal", "transfer", "permanent")):
             return "missing_transfer_cue"
     if match.relation == "TRANSFERRED_TO" and "loan" in lowered:
         return "wrong_relation_type"

@@ -1,0 +1,24 @@
+# Targeted crawl batch for high-impact unresolved club entities.
+# Keep auto-discovery disabled when using this file so every crawl slot is
+# spent on an explicit entity below.
+resolve_batch:
+  - title: R.S.C. Anderlecht
+  - title: Blackburn Rovers F.C.
+  - title: Celtic F.C.
+  - title: Bristol City F.C.
+  - title: AFC Ajax
+  - title: Bolton Wanderers F.C.
+  - title: AC Milan
+  - title: Inter Milan
+  - title: Reading F.C.
+  - title: Portsmouth F.C.
+  - title: Derby County F.C.
+  - title: Plymouth Argyle F.C.
+  - title: Millwall F.C.
+  - title: Barnsley F.C.
+  - title: Notts County F.C.
+  - title: Walsall F.C.
+  - title: Valencia CF
+  - title: Atlético Madrid
+  - title: Feyenoord
+  - title: Sporting CP

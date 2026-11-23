@@ -1,14 +1,20 @@
 relation: TACTICALLY_INFLUENCED_BY
-version: 2
+version: 3
 argument_types: {subject: Person, object: Person}
 patterns:
-  - {id: tactically_influenced_v2, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by, was influenced by]}
-  - {id: tactical_principles_v2, mode: token_matcher, trigger_lemmas: [learn, draw], phrases: [learned tactical principles from, drew tactical inspiration from, drawn from tactical elements used by]}
+  - {id: tactically_influenced_v2, mode: dependency_matcher, trigger_lemmas: [influence], phrases: [tactically influenced by, influenced tactically by, was influenced by, influenced by]}
+  - {id: tactical_principles_v2, mode: token_matcher, trigger_lemmas: [learn, draw], phrases: [learned tactical principles from, drew tactical inspiration from, drew influence from, drawn from tactical elements used by]}
   - {id: tactical_modelled_on_v1, mode: token_matcher, trigger_lemmas: [model], phrases: [modelled his tactics on, modeled his tactics on, modelled her tactics on, modeled her tactics on, modelled his style on, modeled his style on]}
   - {id: tactical_mentor_v1, mode: token_matcher, trigger_lemmas: [learn, inspire], phrases: [coaching mentor, tactical mentor, learned his coaching philosophy from, learned her coaching philosophy from, took tactical inspiration from, cited as a tactical inspiration]}
   - {id: tactical_inspiration_v1, mode: token_matcher, trigger_lemmas: [inspire, base], phrases: [inspired by, takes inspiration from, took inspiration from, based his style on, based her style on, based his tactics on, based her tactics on]}
-  - {id: tactical_learning_v1, mode: token_matcher, trigger_lemmas: [learn], phrases: [learned from, learnt from]}
+  - {id: tactical_learning_v1, mode: token_matcher, trigger_lemmas: [learn], phrases: [learned from, learnt from, learned many things about coaching from, learnt many things about coaching from]}
   - {id: studied_training_methods_v1, mode: token_matcher, trigger_lemmas: [study], phrases: [studied the training methods of, studied training methods of]}
   - {id: cited_coaching_influence_v1, mode: dependency_matcher, trigger_lemmas: [cite, describe], phrases: []}
+  - {id: page_source_targets_after_list_v1, mode: token_matcher, trigger_lemmas: [cite, acknowledge, influence, mention], phrases: [cites the philosophy of, cites the work of, cited the teams that inspired his idea of football as, cited the teams that inspired her idea of football as, cited the offensive styles and formations of, coaches which influenced his philosophy and style, coaches which influenced her philosophy and style, major influences as a coach is, major influences as a coach are, main influences as a manager are, main influences as a coach are, acknowledged inspiration from, cited former]}
+  - {id: direct_coaching_influence_v2, mode: token_matcher, trigger_lemmas: [speak], phrases: [spoken of the influence, spoke of the influence]}
+  - {id: sources_after_page_target_v1, mode: token_matcher, trigger_lemmas: [influence, serve], phrases: [tactics have influenced approaches of managers such as, strong influence on his former players, strong influence on her former players, served as an inspiration for several other coaches]}
+  - {id: sources_before_page_target_v1, mode: token_matcher, trigger_lemmas: [cite], phrases: [have cited]}
+  - {id: page_source_target_before_v1, mode: token_matcher, trigger_lemmas: [be, name, credit], phrases: [was his greatest influence, was her greatest influence, as his biggest influence, as her biggest influence, as a big influence on]}
+  - {id: page_target_source_before_v1, mode: token_matcher, trigger_lemmas: [inspire, influence], phrases: [as a tactical inspiration, as his tactical inspiration, as her tactical inspiration, was greatly influenced by his tactics, was heavily influenced by his tactics, was greatly influenced by her tactics, was heavily influenced by her tactics]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_tactical_cue: true}
 review: optional

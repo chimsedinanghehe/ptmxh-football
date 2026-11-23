@@ -1,18 +1,39 @@
 import os
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 from neo4j import Driver
 
+from football_kg.analysis.batch import NodeMetrics, load_node_metrics
 from football_kg.models.entity import Entity
 from football_kg.models.enums import RelationType
+from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
+from football_kg.snapshot import SnapshotManifest, validate_snapshot
 
 
 NODE_QUERY = """
 UNWIND $rows AS row
 MERGE (e:Entity {entity_id: row.entity_id})
 SET e += row.properties
+"""
+
+EVIDENCE_QUERY = """
+UNWIND $rows AS row
+MERGE (e:Evidence {evidence_id: row.evidence_id})
+SET e += row.properties
+"""
+
+METRICS_QUERY = """
+UNWIND $rows AS row
+MATCH (e:Entity {entity_id: row.entity_id})
+SET e += row.properties
+"""
+
+SNAPSHOT_QUERY = """
+MERGE (s:GraphSnapshot {snapshot_id: $snapshot_id})
+SET s += $properties, s.active = true
 """
 
 LABEL_QUERIES = {
@@ -51,15 +72,21 @@ def import_graph(
     batch_size: int = 500,
     database: str | None = None,
     replace: bool = False,
-) -> dict[str, int]:
+    *,
+    evidence: list[Evidence] | None = None,
+    metrics: dict[str, NodeMetrics] | None = None,
+    snapshot: SnapshotManifest | None = None,
+) -> dict[str, object]:
     database = database or os.getenv("NEO4J_DATABASE", "neo4j")
+    snapshot_id = snapshot.snapshot_id if snapshot else None
+    entity_ids = {entity.entity_id for entity in entities}
     node_rows = []
     labels: dict[str, list[str]] = {key: [] for key in LABEL_QUERIES}
     for entity in entities:
         data = entity.model_dump(mode="json")
-        node_rows.append(
-            {"entity_id": entity.entity_id, "properties": _without_none(data)}
-        )
+        if snapshot_id:
+            data["snapshot_id"] = snapshot_id
+        node_rows.append({"entity_id": entity.entity_id, "properties": _without_none(data)})
         labels[str(entity.entity_type)].append(entity.entity_id)
         for role in entity.roles:
             if role in labels:
@@ -74,6 +101,8 @@ def import_graph(
         properties = _without_none(
             {key: value for key, value in data.items() if key not in {"source_id", "target_id"}}
         )
+        if snapshot_id:
+            properties["snapshot_id"] = snapshot_id
         grouped[relation_type].append(
             {
                 "edge_id": relation.edge_id,
@@ -83,9 +112,38 @@ def import_graph(
             }
         )
 
+    evidence_rows = []
+    for item in evidence or []:
+        data = item.model_dump(mode="json")
+        if snapshot_id:
+            data["snapshot_id"] = snapshot_id
+        evidence_rows.append(
+            {
+                "evidence_id": str(item.evidence_id),
+                "properties": _without_none(data),
+            }
+        )
+    metric_rows = []
+    for entity_id, item in sorted((metrics or {}).items()):
+        if entity_id not in entity_ids:
+            raise ValueError(f"analytics references unknown entity: {entity_id}")
+        data = item.model_dump(mode="json")
+        metric_rows.append(
+            {
+                "entity_id": entity_id,
+                "properties": _without_none(
+                    {key: value for key, value in data.items() if key != "entity_id"}
+                ),
+            }
+        )
+
     with driver.session(database=database) as session:
         if replace:
-            session.run("MATCH (n:Entity) DETACH DELETE n").consume()
+            session.run(
+                "MATCH (n) WHERE n:Entity OR n:Evidence OR n:GraphSnapshot DETACH DELETE n"
+            ).consume()
+        elif snapshot:
+            session.run("MATCH (s:GraphSnapshot) SET s.active = false").consume()
         for batch in _batches(node_rows, batch_size):
             session.run(NODE_QUERY, rows=batch).consume()
         for label, ids in labels.items():
@@ -94,23 +152,82 @@ def import_graph(
         for relation_type, rows in grouped.items():
             for batch in _batches(rows, batch_size):
                 session.run(RELATION_QUERIES[relation_type], rows=batch).consume()
-    return {"nodes": len(entities), "edges": len(relations)}
+        for batch in _batches(evidence_rows, batch_size):
+            session.run(EVIDENCE_QUERY, rows=batch).consume()
+        for batch in _batches(metric_rows, batch_size):
+            session.run(METRICS_QUERY, rows=batch).consume()
+        if snapshot:
+            session.run(
+                SNAPSHOT_QUERY,
+                snapshot_id=snapshot.snapshot_id,
+                properties={
+                    "contract_version": snapshot.contract_version,
+                    "created_at": snapshot.created_at,
+                    "accepted_only": snapshot.accepted_only,
+                    "node_count": snapshot.row_counts["nodes"],
+                    "edge_count": snapshot.row_counts["edges"],
+                    "evidence_count": snapshot.row_counts["evidence"],
+                    "analytics_status": "ready" if metrics else "missing",
+                },
+            ).consume()
+    return {
+        "snapshot_id": snapshot_id,
+        "nodes": len(entities),
+        "edges": len(relations),
+        "evidence": len(evidence_rows),
+        "analytics_nodes": len(metric_rows),
+    }
+
+
+def sync_snapshot(
+    driver: Driver,
+    snapshot_path: str | Path = "data/snapshots",
+    *,
+    batch_size: int = 500,
+    database: str | None = None,
+    replace: bool = True,
+    require_analytics: bool = True,
+) -> dict[str, object]:
+    snapshot = validate_snapshot(snapshot_path)
+    metrics: dict[str, NodeMetrics] = {}
+    try:
+        _, metrics = load_node_metrics(snapshot_path)
+    except FileNotFoundError:
+        if require_analytics:
+            raise ValueError("Snapshot chưa có node_metrics.parquet; chạy analytics batch trước")
+    return import_graph(
+        driver,
+        snapshot.entities,
+        snapshot.relations,
+        batch_size,
+        database,
+        replace,
+        evidence=snapshot.evidence,
+        metrics=metrics,
+        snapshot=snapshot.manifest,
+    )
 
 
 def integrity_counts(driver: Driver, database: str | None = None) -> dict[str, object]:
     database = database or os.getenv("NEO4J_DATABASE", "neo4j")
     queries = {
         "total_nodes": "MATCH (n:Entity) RETURN count(n) AS value",
-        "total_edges": "MATCH ()-[r]->() RETURN count(r) AS value",
+        "total_edges": "MATCH (:Entity)-[r]->(:Entity) RETURN count(r) AS value",
+        "total_evidence": "MATCH (n:Evidence) RETURN count(n) AS value",
+        "analytics_nodes": "MATCH (n:Entity) WHERE n.pagerank IS NOT NULL RETURN count(n) AS value",
         "isolated_nodes": "MATCH (n:Entity) WHERE NOT (n)--() RETURN count(n) AS value",
-        "missing_source": "MATCH ()-[r]->() WHERE r['source_urls'] IS NULL OR size(r['source_urls'])=0 RETURN count(r) AS value",
+        "missing_source": "MATCH (:Entity)-[r]->(:Entity) WHERE r['source_urls'] IS NULL OR size(r['source_urls'])=0 RETURN count(r) AS value",
     }
     result: dict[str, object] = {}
     with driver.session(database=database) as session:
         for key, query in queries.items():
             result[key] = session.run(query).single()["value"]
         rows = session.run(
-            "MATCH ()-[r]->() RETURN type(r) AS relation_type, count(r) AS edges ORDER BY relation_type"
+            "MATCH (:Entity)-[r]->(:Entity) RETURN type(r) AS relation_type, count(r) AS edges ORDER BY relation_type"
         )
         result["relation_types"] = {row["relation_type"]: row["edges"] for row in rows}
+        active = session.run(
+            "MATCH (s:GraphSnapshot {active:true}) RETURN s.snapshot_id AS value LIMIT 1"
+        ).single()
+        result["active_snapshot_id"] = active["value"] if active else None
     return result

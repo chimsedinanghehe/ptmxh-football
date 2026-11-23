@@ -42,6 +42,7 @@ class LinkedSpan:
     name: str
     start: int
     end: int
+    verification_status: str = "accepted"
 
 
 class DictionaryEntityLinker:
@@ -70,20 +71,35 @@ class DictionaryEntityLinker:
                     name=entity.name,
                     start=start,
                     end=end,
+                    verification_status=str(entity.verification_status),
                 )
             )
-        # Longest mention wins when aliases overlap; distinct entity IDs on the same span are ambiguous.
-        candidates.sort(key=lambda item: (item.start, -(item.end - item.start), item.entity_id))
+        # Resolve duplicate IDs on the exact same surface before applying the
+        # longest-span policy. A crawled/accepted entity should replace its old
+        # unresolved placeholder; two accepted entities remain truly ambiguous.
+        by_span: dict[tuple[int, int], dict[str, LinkedSpan]] = {}
+        for item in candidates:
+            by_span.setdefault((item.start, item.end), {})[item.entity_id] = item
+        resolved: list[LinkedSpan] = []
+        for items_by_id in by_span.values():
+            items = list(items_by_id.values())
+            if len(items) == 1:
+                resolved.append(items[0])
+                continue
+            accepted = [
+                item
+                for item in items
+                if str(self.entities[item.entity_id].verification_status) == "accepted"
+            ]
+            if len(accepted) == 1:
+                resolved.append(accepted[0])
+
+        resolved.sort(key=lambda item: (item.start, -(item.end - item.start), item.entity_id))
         selected: list[LinkedSpan] = []
         occupied: set[int] = set()
-        for item in candidates:
+        for item in resolved:
             positions = set(range(item.start, item.end))
-            same_span = [
-                other
-                for other in candidates
-                if other.start == item.start and other.end == item.end and other.entity_id != item.entity_id
-            ]
-            if same_span or positions & occupied:
+            if positions & occupied:
                 continue
             selected.append(item)
             occupied.update(positions)

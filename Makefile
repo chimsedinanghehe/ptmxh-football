@@ -1,4 +1,4 @@
-.PHONY: install test demo live lint
+.PHONY: install test demo live lint api web
 
 install:
 	python -m pip install -e .
@@ -15,3 +15,8 @@ live:
 lint:
 	python -m ruff check src tests
 
+api:
+	python -m football_kg.api
+
+web:
+	npm --prefix apps/web run dev

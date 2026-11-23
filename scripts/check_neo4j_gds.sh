@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if ! command -v cypher-shell >/dev/null 2>&1; then
-  echo "cypher-shell is unavailable; use the NetworkX fallback documented in docs/GRAPH_ALGORITHMS.md"
+  echo "cypher-shell is unavailable; use the NetworkX fallback documented in docs/architecture/GRAPH_ALGORITHMS.md"
   exit 2
 fi
 
@@ -12,4 +12,3 @@ fi
 
 cypher-shell -a "$NEO4J_URI" -u "$NEO4J_USER" -p "$NEO4J_PASSWORD" \
   "RETURN gds.version() AS gds_version"
-

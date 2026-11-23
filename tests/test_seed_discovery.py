@@ -1,4 +1,5 @@
 from football_kg.ingestion.seed_discovery import (
+    discover_candidate_relation_endpoints,
     discover_agents_from_pages,
     discover_club_candidates,
     discover_club_people_candidates,
@@ -10,6 +11,66 @@ from football_kg.ingestion.seed_discovery import (
     discover_targeted_people_from_pages,
     merge_discovered_titles,
 )
+
+
+def test_candidate_relation_endpoints_are_interleaved_and_exclude_completed() -> None:
+    from types import SimpleNamespace
+
+    entities = [
+        SimpleNamespace(
+            entity_id="u1",
+            verification_status="candidate",
+            canonical_title="Conflict Person",
+            name="Conflict Person",
+            wikipedia_url="https://example/u1",
+        ),
+        SimpleNamespace(
+            entity_id="u2",
+            verification_status="candidate",
+            canonical_title="Tactical Person",
+            name="Tactical Person",
+            wikipedia_url="https://example/u2",
+        ),
+        SimpleNamespace(
+            entity_id="u3",
+            verification_status="candidate",
+            canonical_title="Already Crawled",
+            name="Already Crawled",
+            wikipedia_url="https://example/u3",
+        ),
+    ]
+    relations = [
+        SimpleNamespace(
+            relation_type="CONFLICTED_WITH",
+            verification_status="candidate",
+            source_id="u1",
+            target_id="known",
+        ),
+        SimpleNamespace(
+            relation_type="TACTICALLY_INFLUENCED_BY",
+            verification_status="candidate",
+            source_id="u2",
+            target_id="known",
+        ),
+        SimpleNamespace(
+            relation_type="CONFLICTED_WITH",
+            verification_status="candidate",
+            source_id="u3",
+            target_id="known",
+        ),
+    ]
+
+    rows = discover_candidate_relation_endpoints(
+        entities,  # type: ignore[arg-type]
+        relations,  # type: ignore[arg-type]
+        ["CONFLICTED_WITH", "TACTICALLY_INFLUENCED_BY"],
+        exclude_titles={"Already Crawled"},
+    )
+
+    assert [(row["title"], row["relation_type"]) for row in rows] == [
+        ("Conflict Person", "CONFLICTED_WITH"),
+        ("Tactical Person", "TACTICALLY_INFLUENCED_BY"),
+    ]
 
 
 def test_merge_discovered_titles_deduplicates_and_respects_limit() -> None:
@@ -379,6 +440,118 @@ relation_searches:
     assert [row["relation_type"] for row in rows] == ["CONFLICTED_WITH"]
 
 
+def test_relation_search_paginates_past_completed_first_page(tmp_path) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.offsets: list[int] = []
+
+        def search_titles(self, query: str, limit: int = 25, offset: int = 0) -> list[str]:
+            self.offsets.append(offset)
+            if offset == 0:
+                return [f"Seen {index}" for index in range(limit)]
+            if offset == 25:
+                return ["New Conflict One", "New Conflict Two"]
+            return []
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_search_settings:
+  page_size: 25
+  max_pages_per_query: 3
+  minimum_candidates_per_query: 2
+relation_searches:
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: conflict query
+""",
+        encoding="utf-8",
+    )
+    client = FakeClient()
+
+    rows = discover_relation_search_candidates(
+        client,  # type: ignore[arg-type]
+        seeds,
+        target_candidates=2,
+        exclude_titles={f"Seen {index}" for index in range(25)},
+    )
+
+    assert client.offsets == [0, 25]
+    assert [row["title"] for row in rows] == [
+        "New Conflict One",
+        "New Conflict Two",
+    ]
+
+
+def test_relation_search_honors_per_query_candidate_goal(tmp_path) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.offsets: list[int] = []
+
+        def search_titles(self, query: str, limit: int = 2, offset: int = 0) -> list[str]:
+            self.offsets.append(offset)
+            return [f"Coach {offset + index}" for index in range(limit)]
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_search_settings:
+  page_size: 2
+  max_pages_per_query: 4
+  minimum_candidates_per_query: 1
+relation_searches:
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: deep tactical query
+    candidate_goal: 5
+""",
+        encoding="utf-8",
+    )
+    client = FakeClient()
+
+    rows = discover_relation_search_candidates(
+        client,  # type: ignore[arg-type]
+        seeds,
+        target_candidates=10,
+    )
+
+    assert client.offsets == [0, 2, 4]
+    assert len(rows) == 5
+
+
+def test_relation_search_expands_club_query_templates(tmp_path) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def search_titles(self, query: str, limit: int = 25, offset: int = 0) -> list[str]:
+            self.queries.append(query)
+            return [f"Result for {query}"]
+
+    seeds = tmp_path / "seeds.yaml"
+    seeds.write_text(
+        """
+relation_search_contexts:
+  - Manchester United
+  - Barcelona
+relation_searches:
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" dressing room dispute'
+""",
+        encoding="utf-8",
+    )
+    client = FakeClient()
+
+    rows = discover_relation_search_candidates(client, seeds)  # type: ignore[arg-type]
+
+    assert client.queries == [
+        '"Manchester United" dressing room dispute',
+        '"Barcelona" dressing room dispute',
+    ]
+    assert len(rows) == 2
+
+
 def test_priority_relation_batch_is_balanced_and_has_no_generic_fallback(tmp_path) -> None:
     class FakeClient:
         def search_titles(self, query: str, limit: int = 25) -> list[str]:
@@ -394,7 +567,7 @@ def test_priority_relation_batch_is_balanced_and_has_no_generic_fallback(tmp_pat
                 return {
                     "url": title,
                     "html": (
-                        '<p>He was tactically influenced by '
+                        "<p>He was tactically influenced by "
                         f'<a title="{title} Mentor">{title} Mentor</a>.</p>'
                     ),
                 }
@@ -402,7 +575,7 @@ def test_priority_relation_batch_is_balanced_and_has_no_generic_fallback(tmp_pat
                 return {
                     "url": title,
                     "html": (
-                        '<p>After falling out with club manager '
+                        "<p>After falling out with club manager "
                         f'<a title="{title} Rival">{title} Rival</a>, he left.</p>'
                     ),
                 }

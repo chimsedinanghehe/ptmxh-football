@@ -9,10 +9,14 @@ htmlcov/
 *.egg-info/
 build/
 dist/
+node_modules/
+apps/web/dist/
 data/raw/*
 !data/raw/.gitkeep
 data/interim/*
 !data/interim/.gitkeep
+data/snapshots/*
+!data/snapshots/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
 outputs/logs/*

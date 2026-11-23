@@ -7,17 +7,83 @@ from football_kg.models.entity import Entity
 @pytest.mark.parametrize(
     ("sentence", "relation", "source", "target", "status"),
     [
-        ("Player Alpha played for Club X.", "PLAYED_FOR", "fixture:player-alpha", "fixture:club-x", "accepted"),
-        ("Coach Beta was appointed manager of Club X.", "MANAGED_CLUB", "fixture:coach-beta", "fixture:club-x", "accepted"),
-        ("Player Alpha joined Club Y on loan.", "LOANED_TO", "fixture:player-alpha", "fixture:club-y", "accepted"),
-        ("Player Beta signed for Club Y.", "TRANSFERRED_TO", "fixture:player-beta", "fixture:club-y", "accepted"),
-        ("Coach Alpha served as assistant to Coach Beta.", "ASSISTANT_TO", "fixture:coach-alpha", "fixture:coach-beta", "accepted"),
-        ("Coach Beta was assisted by Coach Alpha.", "ASSISTANT_TO", "fixture:coach-alpha", "fixture:coach-beta", "accepted"),
-        ("Coach Alpha was tactically influenced by Coach Beta.", "TACTICALLY_INFLUENCED_BY", "fixture:coach-alpha", "fixture:coach-beta", "accepted"),
-        ("Agent Z brokered Player Alpha's move to Club Y.", "BROKERED_TRANSFER", "fixture:agent-z", "fixture:player-alpha", "accepted"),
-        ("Coach Beta clashed with Player Alpha at the football club.", "CONFLICTED_WITH", "fixture:coach-beta", "fixture:player-alpha", "accepted"),
-        ("Player Alpha is represented by Agent Z.", "REPRESENTED_BY", "fixture:player-alpha", "fixture:agent-z", "accepted"),
-        ("Agent Z represents Player Alpha.", "REPRESENTED_BY", "fixture:player-alpha", "fixture:agent-z", "accepted"),
+        (
+            "Player Alpha played for Club X.",
+            "PLAYED_FOR",
+            "fixture:player-alpha",
+            "fixture:club-x",
+            "accepted",
+        ),
+        (
+            "Coach Beta was appointed manager of Club X.",
+            "MANAGED_CLUB",
+            "fixture:coach-beta",
+            "fixture:club-x",
+            "accepted",
+        ),
+        (
+            "Player Alpha joined Club Y on loan.",
+            "LOANED_TO",
+            "fixture:player-alpha",
+            "fixture:club-y",
+            "accepted",
+        ),
+        (
+            "Player Beta signed for Club Y.",
+            "TRANSFERRED_TO",
+            "fixture:player-beta",
+            "fixture:club-y",
+            "accepted",
+        ),
+        (
+            "Coach Alpha served as assistant to Coach Beta.",
+            "ASSISTANT_TO",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+            "accepted",
+        ),
+        (
+            "Coach Beta was assisted by Coach Alpha.",
+            "ASSISTANT_TO",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+            "accepted",
+        ),
+        (
+            "Coach Alpha was tactically influenced by Coach Beta.",
+            "TACTICALLY_INFLUENCED_BY",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+            "accepted",
+        ),
+        (
+            "Agent Z brokered Player Alpha's move to Club Y.",
+            "BROKERED_TRANSFER",
+            "fixture:agent-z",
+            "fixture:player-alpha",
+            "accepted",
+        ),
+        (
+            "Coach Beta clashed with Player Alpha at the football club.",
+            "CONFLICTED_WITH",
+            "fixture:coach-beta",
+            "fixture:player-alpha",
+            "accepted",
+        ),
+        (
+            "Player Alpha is represented by Agent Z.",
+            "REPRESENTED_BY",
+            "fixture:player-alpha",
+            "fixture:agent-z",
+            "accepted",
+        ),
+        (
+            "Agent Z represents Player Alpha.",
+            "REPRESENTED_BY",
+            "fixture:player-alpha",
+            "fixture:agent-z",
+            "accepted",
+        ),
     ],
 )
 def test_rule_extraction_direction_and_review_policy(
@@ -32,13 +98,136 @@ def test_rule_extraction_direction_and_review_policy(
     assert evidence and matches[0].evidence_refs == [evidence[0].evidence_id]
 
 
+def test_relation_arguments_prefer_accepted_name_over_generic_candidate() -> None:
+    entities = [
+        Entity(
+            entity_id="coach:ancelotti",
+            entity_type="Person",
+            name="Carlo Ancelotti",
+            aliases=["Ancelotti"],
+            roles=["coach"],
+        ),
+        Entity(
+            entity_id="unresolved:manager",
+            entity_type="Person",
+            name="manager",
+            roles=["coach"],
+            verification_status="candidate",
+        ),
+        Entity(
+            entity_id="coach:liedholm",
+            entity_type="Person",
+            name="Nils Liedholm",
+            roles=["coach"],
+        ),
+    ]
+
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Ancelotti has cited his former manager Nils Liedholm as a major influence.",
+        "fixture://accepted-argument",
+        page_title="Carlo Ancelotti",
+    )
+
+    relation = next(row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY")
+    assert relation.source_id == "coach:ancelotti"
+    assert relation.target_id == "coach:liedholm"
+    assert str(relation.verification_status) == "accepted"
+
+
+def test_conflict_does_not_skip_unresolved_named_counterpart() -> None:
+    entities = [
+        Entity(
+            entity_id="player:balotelli",
+            entity_type="Person",
+            name="Mario Balotelli",
+            aliases=["Balotelli"],
+            roles=["player"],
+        ),
+        Entity(
+            entity_id="unresolved:mulumbu",
+            entity_type="Person",
+            name="Youssouf Mulumbu",
+            roles=["player"],
+            verification_status="candidate",
+        ),
+        Entity(
+            entity_id="coach:mancini",
+            entity_type="Person",
+            name="Roberto Mancini",
+            roles=["coach"],
+        ),
+    ]
+
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Balotelli clashed with Youssouf Mulumbu, which manager Roberto Mancini described as unfair.",
+        "fixture://named-candidate",
+        page_title="Mario Balotelli",
+    )
+    conflicts = [row for row in rows if str(row.relation_type) == "CONFLICTED_WITH"]
+
+    assert conflicts
+    assert all("coach:mancini" not in {row.source_id, row.target_id} for row in conflicts)
+    assert any(
+        "unresolved:mulumbu" in {row.source_id, row.target_id}
+        and str(row.verification_status) == "candidate"
+        for row in conflicts
+    )
+
+
+@pytest.mark.parametrize(
+    ("sentence", "page_title", "source_id", "target_id"),
+    [
+        (
+            "Coach Alpha learned many things about coaching from Coach Beta.",
+            "Coach Alpha",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "Coach Alpha named Coach Beta as his biggest influence.",
+            "Coach Alpha",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "Coach Alpha's main influences as a manager are Coach Beta.",
+            "Coach Alpha",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+        ),
+        (
+            "Coach Alpha watched Coach Beta and was greatly influenced by his tactics.",
+            "Coach Beta",
+            "fixture:coach-alpha",
+            "fixture:coach-beta",
+        ),
+    ],
+)
+def test_additional_tactical_influence_phrases(
+    entities, sentence: str, page_title: str, source_id: str, target_id: str
+) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        sentence,
+        "fixture://tactical-coverage",
+        page_title=page_title,
+    )
+
+    assert any(
+        str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
+        and str(row.verification_status) == "accepted"
+        and row.source_id == source_id
+        and row.target_id == target_id
+        for row in rows
+    )
+
+
 def test_loan_does_not_create_transfer(entities) -> None:
     rows, _ = TextRelationExtractor(entities).extract(
         "Player Alpha joined Club Y on loan.", "fixture://rules"
     )
-    assert {str(row.relation_type) for row in rows if str(row.verification_status) != "rejected"} == {
-        "LOANED_TO"
-    }
+    assert {
+        str(row.relation_type) for row in rows if str(row.verification_status) != "rejected"
+    } == {"LOANED_TO"}
 
 
 def test_repeated_same_entity_does_not_create_self_loop(entities) -> None:
@@ -101,8 +290,7 @@ def test_joined_for_fee_is_transfer_not_loan(entities) -> None:
     assert not [
         row
         for row in rows
-        if str(row.relation_type) == "LOANED_TO"
-        and str(row.verification_status) != "rejected"
+        if str(row.relation_type) == "LOANED_TO" and str(row.verification_status) != "rejected"
     ]
 
 
@@ -123,9 +311,7 @@ def test_conflict_departure_keeps_club_and_counterpart_context(entities) -> None
         "fixture://conflict-departure",
     )
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT")
     assert relation.source_id == "fixture:player-alpha"
     assert relation.target_id == "fixture:club-x"
     assert relation.context_person_id == "fixture:coach-beta"
@@ -139,9 +325,7 @@ def test_page_subject_pronoun_can_resolve_conflict_departure(entities) -> None:
         page_title="Player Alpha",
     )
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT")
     assert relation.source_id == "fixture:player-alpha"
     assert relation.target_id == "fixture:club-x"
     assert relation.context_person_id == "fixture:coach-beta"
@@ -175,9 +359,7 @@ def test_conflict_departure_uses_career_club_and_keeps_destination_context(entit
         },
     )
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT")
     assert relation.target_id == "fixture:club-x"
     assert relation.context_club_id == "fixture:club-y"
 
@@ -200,9 +382,7 @@ def test_wikipedia_inflected_tactical_influence_matches_dependency_rule(entities
         "fixture://wikipedia-tactics",
     )
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY")
     assert relation.source_id == "fixture:coach-alpha"
     assert relation.target_id == "fixture:coach-beta"
 
@@ -229,9 +409,7 @@ def test_coordinated_tactical_targets_are_all_extracted(entities) -> None:
     )
 
     targets = {
-        row.target_id
-        for row in rows
-        if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
+        row.target_id for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
     }
     assert targets == {
         "fixture:coach-beta",
@@ -261,15 +439,12 @@ def test_agent_client_list_creates_multiple_representation_relations(entities) -
     sources = {
         row.source_id
         for row in rows
-        if str(row.relation_type) == "REPRESENTED_BY"
-        and str(row.verification_status) == "accepted"
+        if str(row.relation_type) == "REPRESENTED_BY" and str(row.verification_status) == "accepted"
     }
     assert sources == {"fixture:player-alpha", "fixture:player-beta"}
-    assert {
-        row.target_id
-        for row in rows
-        if str(row.relation_type) == "REPRESENTED_BY"
-    } == {"fixture:agent-z"}
+    assert {row.target_id for row in rows if str(row.relation_type) == "REPRESENTED_BY"} == {
+        "fixture:agent-z"
+    }
 
 
 def test_agent_oversaw_transfer_is_brokered_transfer(entities) -> None:
@@ -341,9 +516,7 @@ def test_additional_conflict_language(entities, sentence, source, target) -> Non
 def test_additional_tactical_influence_language(entities, sentence) -> None:
     rows, _ = TextRelationExtractor(entities).extract(sentence, "fixture://tactical-v2")
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "TACTICALLY_INFLUENCED_BY")
     assert relation.source_id == "fixture:coach-alpha"
     assert relation.target_id == "fixture:coach-beta"
     assert str(relation.verification_status) == "accepted"
@@ -355,9 +528,7 @@ def test_wikipedia_conflict_before_departure_order(entities) -> None:
         "fixture://wikipedia-conflict-departure",
     )
 
-    relation = next(
-        row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT"
-    )
+    relation = next(row for row in rows if str(row.relation_type) == "LEFT_CLUB_DUE_TO_CONFLICT")
     assert relation.source_id == "fixture:player-alpha"
     assert relation.target_id == "fixture:club-x"
     assert relation.context_person_id == "fixture:coach-beta"

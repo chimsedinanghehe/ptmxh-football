@@ -1,18 +1,26 @@
 relation: CONFLICTED_WITH
-version: 2
+version: 3
 argument_types: {subject: Person, object: Person}
 patterns:
   - {id: clashed_with_v1, mode: dependency_matcher, trigger_lemmas: [clash], phrases: [clashed with]}
   - {id: public_dispute_v2, mode: token_matcher, trigger_lemmas: [have, fall], phrases: [had a public dispute with, fell out with, falling out with, after falling out with, following a dispute with]}
+  - {id: coordinated_fell_out_v2, mode: token_matcher, trigger_lemmas: [fall], phrases: [fell out, falling out]}
+  - {id: coordinated_dispute_v2, mode: token_matcher, trigger_lemmas: [dispute], phrases: [verbal dispute, long-running dispute, highly publicised dispute, highly publicized dispute]}
+  - {id: dispute_between_people_v2, mode: token_matcher, trigger_lemmas: [dispute], phrases: [dispute between]}
   - {id: direct_dispute_v1, mode: dependency_matcher, trigger_lemmas: [dispute], phrases: [dispute with, disputes with, had a dispute with, following disputes with]}
   - {id: professional_rift_v1, mode: token_matcher, trigger_lemmas: [develop], phrases: [rift with, developed a rift with, relationship broke down with, strained relationship with]}
   - {id: argument_with_v1, mode: token_matcher, trigger_lemmas: [argue], phrases: [argument with, heated argument with, row with, public row with]}
   - {id: public_exchange_v1, mode: token_matcher, trigger_lemmas: [argue], phrases: [war of words with, spat with, bitter spat with, public spat with, touchline spat with, feud with]}
-  - {id: confrontation_with_v1, mode: token_matcher, trigger_lemmas: [confront], phrases: [confrontation with, angry confrontation with, on-field confrontation with]}
+  - {id: confrontation_with_v1, mode: token_matcher, trigger_lemmas: [confront], phrases: [confrontation with, confrontations with, angry confrontation with, on-field confrontation with]}
   - {id: altercation_with_v1, mode: token_matcher, trigger_lemmas: [altercation], phrases: [altercation with, physical altercation with, heated altercation with]}
   - {id: altercation_between_v1, mode: token_matcher, trigger_lemmas: [altercation], phrases: [altercation between]}
   - {id: falling_out_hyphen_v1, mode: token_matcher, trigger_lemmas: [fall], phrases: [falling-out with, public falling-out with]}
   - {id: personal_rivalry_v1, mode: token_matcher, trigger_lemmas: [rivalry], phrases: [personal rivalry with, fierce rivalry with, bitter domestic rivalry with, rivalry with former]}
   - {id: violent_incident_v1, mode: dependency_matcher, trigger_lemmas: [headbutt, bite, abuse], phrases: [headbutted, racially abused]}
+  - {id: violent_pronoun_target_v2, mode: token_matcher, trigger_lemmas: [headbutt], phrases: [headbutted him, headbutted her]}
+  - {id: tunnel_bust_up_v1, mode: token_matcher, trigger_lemmas: [bust], phrases: [tunnel bust-up with, tunnel bust up with]}
+  - {id: page_subject_self_between_v1, mode: token_matcher, trigger_lemmas: [altercation], phrases: [especially between himself and, especially between herself and]}
+  - {id: page_subject_physical_assault_v1, mode: token_matcher, trigger_lemmas: [pin], phrases: [pinned down]}
+  - {id: eye_poking_v1, mode: token_matcher, trigger_lemmas: [poke], phrases: [poking, poked]}
 validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, require_football_context: true}
 review: optional

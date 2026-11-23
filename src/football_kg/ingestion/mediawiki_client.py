@@ -82,13 +82,13 @@ class MediaWikiClient:
         if elapsed < self.min_delay_seconds:
             time.sleep(self.min_delay_seconds - elapsed)
 
-    def _request(self, params: dict[str, Any]) -> dict[str, Any]:
+    def _request(self, params: dict[str, Any], api_url: str | None = None) -> dict[str, Any]:
         params = {"format": "json", "formatversion": 2, "maxlag": self.maxlag_seconds, **params}
         error: Exception | None = None
         for attempt in range(self.retries + 1):
             self._wait()
             try:
-                response = self._client.get(self.api_url, params=params)
+                response = self._client.get(api_url or self.api_url, params=params)
                 self._last_request = time.monotonic()
                 if response.status_code in {429, 502, 503, 504}:
                     raise MediaWikiError(f"transient HTTP {response.status_code}")
@@ -151,8 +151,7 @@ class MediaWikiClient:
             "title": parsed["title"],
             "page_id": str(parsed["pageid"]),
             "revision_id": revision_id,
-            "wikidata_id": page_properties.get("wikibase_item")
-            or properties.get("wikibase_item"),
+            "wikidata_id": page_properties.get("wikibase_item") or properties.get("wikibase_item"),
             "url": metadata.get("fullurl")
             or "https://en.wikipedia.org/wiki/" + parsed["title"].replace(" ", "_"),
             "html": parsed.get("text", ""),
@@ -169,14 +168,19 @@ class MediaWikiClient:
         self.cache.put("titles", title, page)
         return page
 
-    def search_titles(self, query: str, limit: int = 20) -> list[str]:
+    def search_titles(self, query: str, limit: int = 20, offset: int = 0) -> list[str]:
         """Return main-namespace Wikipedia titles for a relation discovery query.
 
         Search results are cached separately from article revisions.  The query is
         intentionally generic: callers decide which relation-oriented queries to
         run, while the MediaWiki API decides which pages belong in the frontier.
         """
-        cache_key = f"{limit}:{query}"
+        if offset < 0:
+            raise ValueError("search offset must be non-negative")
+        # Preserve the existing first-page cache while giving every later page
+        # an independent key. Search caches intentionally remain reusable: the
+        # discovery layer advances through offsets until it finds unseen titles.
+        cache_key = f"{limit}:{query}" if offset == 0 else f"{limit}:{offset}:{query}"
         cached = self.cache.get("searches", cache_key)
         if cached is not None:
             return [str(title) for title in cached.get("titles", [])]
@@ -187,6 +191,7 @@ class MediaWikiClient:
                 "srsearch": query,
                 "srnamespace": 0,
                 "srlimit": min(max(limit, 1), 50),
+                "sroffset": offset,
                 "srprop": "",
             }
         )
@@ -197,3 +202,109 @@ class MediaWikiClient:
         ]
         self.cache.put("searches", cache_key, {"query": query, "titles": titles})
         return titles
+
+    def filter_human_titles(
+        self, titles: list[str], require_football_occupation: bool = False
+    ) -> list[str]:
+        """Keep titles whose Wikidata item is explicitly an instance of human.
+
+        Relation searches are intended to discover people, but full-text search can
+        also return competitions, clubs, music genres, and other concepts. Resolve
+        page titles and Wikidata claims in batches so those results never consume a
+        crawl slot.
+        """
+        unique_titles = list(dict.fromkeys(title.strip() for title in titles if title.strip()))
+        decisions: dict[str, bool] = {}
+        uncached: list[str] = []
+        for title in unique_titles:
+            cached = self.cache.get("human_titles", title)
+            if cached is None or (
+                require_football_occupation and "is_football_person" not in cached
+            ):
+                uncached.append(title)
+            else:
+                decision_key = "is_football_person" if require_football_occupation else "is_human"
+                decisions[title.casefold()] = bool(cached.get(decision_key))
+
+        for start in range(0, len(uncached), 50):
+            batch = uncached[start : start + 50]
+            metadata = self._request(
+                {
+                    "action": "query",
+                    "titles": "|".join(batch),
+                    "redirects": 1,
+                    "prop": "pageprops",
+                    "ppprop": "wikibase_item",
+                }
+            )
+            query = metadata.get("query", {})
+            aliases: dict[str, str] = {title.casefold(): title.casefold() for title in batch}
+            for row in [*query.get("normalized", []), *query.get("redirects", [])]:
+                source = str(row.get("from", "")).casefold()
+                target = str(row.get("to", "")).casefold()
+                if source and target:
+                    aliases[source] = target
+
+            qid_by_title: dict[str, str] = {}
+            for page in query.get("pages", []):
+                page_title = str(page.get("title", "")).casefold()
+                qid = str(page.get("pageprops", {}).get("wikibase_item", ""))
+                if page_title and qid:
+                    qid_by_title[page_title] = qid
+
+            qids = list(dict.fromkeys(qid_by_title.values()))
+            human_qids: set[str] = set()
+            football_qids: set[str] = set()
+            if qids:
+                wikidata = self._request(
+                    {
+                        "action": "wbgetentities",
+                        "ids": "|".join(qids),
+                        "props": "claims",
+                    },
+                    api_url="https://www.wikidata.org/w/api.php",
+                )
+                for qid, entity in wikidata.get("entities", {}).items():
+                    instance_ids = {
+                        str(
+                            claim.get("mainsnak", {})
+                            .get("datavalue", {})
+                            .get("value", {})
+                            .get("id", "")
+                        )
+                        for claim in entity.get("claims", {}).get("P31", [])
+                    }
+                    if "Q5" in instance_ids:
+                        human_qids.add(str(qid))
+                    occupation_ids = {
+                        str(
+                            claim.get("mainsnak", {})
+                            .get("datavalue", {})
+                            .get("value", {})
+                            .get("id", "")
+                        )
+                        for claim in entity.get("claims", {}).get("P106", [])
+                    }
+                    if occupation_ids & {"Q628099", "Q937857"}:
+                        football_qids.add(str(qid))
+
+            for title in batch:
+                canonical = aliases.get(title.casefold(), title.casefold())
+                qid = qid_by_title.get(canonical, "")
+                is_human = qid in human_qids
+                is_football_person = is_human and qid in football_qids
+                decisions[title.casefold()] = (
+                    is_football_person if require_football_occupation else is_human
+                )
+                self.cache.put(
+                    "human_titles",
+                    title,
+                    {
+                        "title": title,
+                        "wikidata_id": qid or None,
+                        "is_human": is_human,
+                        "is_football_person": is_football_person,
+                    },
+                )
+
+        return [title for title in unique_titles if decisions.get(title.casefold(), False)]

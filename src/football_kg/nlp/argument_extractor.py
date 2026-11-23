@@ -12,6 +12,35 @@ class Arguments:
     context_person: LinkedSpan | None = None
 
 
+_GENERIC_PERSON_NAMES = {
+    "coach",
+    "country",
+    "director of football",
+    "fifa",
+    "general manager",
+    "goalkeeper",
+    "italian",
+    "italy",
+    "league",
+    "manager",
+    "portuguese",
+    "qualifying",
+    "referee",
+    "substitute",
+    "video assistant referee",
+}
+
+
+def _prefer_resolved_over_generic(entities: list[LinkedSpan]) -> list[LinkedSpan]:
+    preferred = [
+        entity
+        for entity in entities
+        if entity.verification_status == "accepted"
+        or entity.name.casefold() not in _GENERIC_PERSON_NAMES
+    ]
+    return preferred or entities
+
+
 def extract_arguments(
     match: RuleMatch,
     entities: list[LinkedSpan],
@@ -22,8 +51,16 @@ def extract_arguments(
     after = [entity for entity in entities if entity.start >= match.end]
     people_before = [entity for entity in before if entity.entity_type == "Person"]
     people_after = [entity for entity in after if entity.entity_type == "Person"]
+    if match.relation == "TACTICALLY_INFLUENCED_BY":
+        people_before = _prefer_resolved_over_generic(people_before)
+        people_after = _prefer_resolved_over_generic(people_after)
     clubs_before = [entity for entity in before if entity.entity_type == "Club"]
     clubs_after = [entity for entity in after if entity.entity_type == "Club"]
+    named_people_before = [
+        entity
+        for entity in people_before
+        if not page_subject or entity.entity_id != page_subject.entity_id
+    ]
 
     if (
         match.relation == "TRANSFERRED_TO"
@@ -60,9 +97,7 @@ def extract_arguments(
             if set(entity.roles).intersection({"player", "coach"})
         ]
         clients_after = [
-            entity
-            for entity in people_after
-            if set(entity.roles).intersection({"player", "coach"})
+            entity for entity in people_after if set(entity.roles).intersection({"player", "coach"})
         ]
         if (
             ("agent_subject" in match.rule_id or "agent_clients" in match.rule_id)
@@ -78,28 +113,20 @@ def extract_arguments(
     elif match.relation == "ASSISTANT_TO" and "as_possessive" in match.rule_id:
         # "X appointed Y as his assistant": Y is the assistant and X is the
         # supervisor. Biography context supplies X when it is written as a pronoun.
-        synthetic_subject = bool(
-            page_subject and page_subject.start == page_subject.end
-        )
+        synthetic_subject = bool(page_subject and page_subject.start == page_subject.end)
         named_before = [
             entity
             for entity in people_before
             if not synthetic_subject or entity.entity_id != page_subject.entity_id
         ]
-        if (
-            named_before
-            and page_subject
-            and page_subject.start == page_subject.end
-        ):
+        if named_before and page_subject and page_subject.start == page_subject.end:
             return Arguments(named_before[-1], page_subject)
         if len(named_before) >= 2:
             return Arguments(named_before[-1], named_before[-2])
     elif match.relation == "ASSISTANT_TO" and "becoming_possessive" in match.rule_id:
         # "Peter rejoined Clough, becoming his assistant": the subject occurs
         # before the possessive target.
-        synthetic_subject = bool(
-            page_subject and page_subject.start == page_subject.end
-        )
+        synthetic_subject = bool(page_subject and page_subject.start == page_subject.end)
         named_before = [
             entity
             for entity in people_before
@@ -109,9 +136,59 @@ def extract_arguments(
             return Arguments(named_before[-2], named_before[-1])
         if page_subject and page_subject.start == page_subject.end and named_before:
             return Arguments(page_subject, named_before[-1])
+    elif match.relation == "CONFLICTED_WITH" and match.rule_id == "violent_pronoun_target_v2":
+        if page_subject and named_people_before:
+            return Arguments(named_people_before[-1], page_subject)
+    elif match.relation == "CONFLICTED_WITH" and match.rule_id in {
+        "coordinated_fell_out_v2",
+        "coordinated_dispute_v2",
+    }:
+        if len(named_people_before) >= 2:
+            return Arguments(named_people_before[-2], named_people_before[-1])
+    elif match.relation == "CONFLICTED_WITH" and match.rule_id == "page_subject_self_between_v1":
+        if page_subject and people_after:
+            return Arguments(page_subject, people_after[0])
+    elif (
+        match.relation == "CONFLICTED_WITH" and match.rule_id == "page_subject_physical_assault_v1"
+    ):
+        if page_subject and people_after:
+            return Arguments(page_subject, people_after[0])
     elif match.relation == "CONFLICTED_WITH" and "between" in match.rule_id:
-        if len(people_after) >= 2:
+        # The first party must immediately follow "between". This prevents a
+        # later pair of names in the same sentence from being mistaken for the
+        # parties to an unnamed club/organisation dispute.
+        if len(people_after) >= 2 and people_after[0].start - match.end <= 2:
             return Arguments(people_after[0], people_after[1])
+    elif (
+        match.relation == "TACTICALLY_INFLUENCED_BY"
+        and match.rule_id == "page_source_targets_after_list_v1"
+    ):
+        if page_subject and people_after:
+            return Arguments(page_subject, people_after[0])
+    elif (
+        match.relation == "TACTICALLY_INFLUENCED_BY"
+        and match.rule_id == "sources_after_page_target_v1"
+    ):
+        if page_subject and people_after:
+            return Arguments(people_after[0], page_subject)
+    elif (
+        match.relation == "TACTICALLY_INFLUENCED_BY"
+        and match.rule_id == "sources_before_page_target_v1"
+    ):
+        if page_subject and named_people_before:
+            return Arguments(named_people_before[-1], page_subject)
+    elif (
+        match.relation == "TACTICALLY_INFLUENCED_BY"
+        and match.rule_id == "page_source_target_before_v1"
+    ):
+        if page_subject and named_people_before:
+            return Arguments(page_subject, named_people_before[-1])
+    elif (
+        match.relation == "TACTICALLY_INFLUENCED_BY"
+        and match.rule_id == "page_target_source_before_v1"
+    ):
+        if page_subject and named_people_before:
+            return Arguments(named_people_before[-1], page_subject)
     elif match.relation in {
         "ASSISTANT_TO",
         "TACTICALLY_INFLUENCED_BY",
@@ -126,9 +203,7 @@ def extract_arguments(
             if set(entity.roles).intersection({"player", "coach"})
         ]
         counterparts = [
-            entity
-            for entity in people_after
-            if set(entity.roles).intersection({"player", "coach"})
+            entity for entity in people_after if set(entity.roles).intersection({"player", "coach"})
         ]
         clubs = clubs_after or clubs_before or ([page_club] if page_club else [])
         if sources and counterparts and clubs:

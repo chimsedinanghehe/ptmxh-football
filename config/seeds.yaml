@@ -14,8 +14,75 @@ live_smoke:
   - title: Kevin De Bruyne
   - title: Manchester City F.C.
 
+# User-provided examples retained as a reproducible regression/audit corpus.
+relation_audit:
+  - title: Saipan incident
+  - title: Zlatan Ibrahimović
+  - title: Alex Ferguson
+  - title: David Beckham
+  - title: Arsène Wenger
+  - title: José Mourinho
+  - title: Paul Pogba
+  - title: Gennaro Gattuso
+  - title: Joe Jordan
+  - title: Luis Suárez
+  - title: Patrice Evra
+  - title: Branislav Ivanović
+  - title: Giorgio Chiellini
+  - title: List of 2014 FIFA World Cup controversies
+
 # Generic Wikipedia queries, never a hand-selected article list. Results are
 # refreshed/cached by MediaWiki and interleaved across sparse relation types.
+relation_search_settings:
+  page_size: 25
+  max_pages_per_query: 8
+  minimum_candidates_per_query: 4
+  oversample_factor: 2
+
+# The {club} templates below expand across these contexts. They are discovery
+# hints only: a result still has to pass the relation-signal pre-screen.
+relation_search_contexts:
+  - Manchester United
+  - Manchester City
+  - Liverpool
+  - Arsenal
+  - Chelsea
+  - Tottenham Hotspur
+  - Newcastle United
+  - Real Madrid
+  - Barcelona
+  - Atlético Madrid
+  - Bayern Munich
+  - Borussia Dortmund
+  - Paris Saint-Germain
+  - Marseille
+  - Juventus
+  - Inter Milan
+  - AC Milan
+  - Napoli
+  - Ajax
+  - Benfica
+  - Celtic
+  - Rangers
+  - Porto
+  - Sporting CP
+  - PSV Eindhoven
+  - Feyenoord
+  - Lyon
+  - Monaco
+  - Sevilla
+  - Valencia
+  - Bayer Leverkusen
+  - RB Leipzig
+  - Galatasaray
+  - Fenerbahce
+  - Olympiacos
+  - Shakhtar Donetsk
+  - Boca Juniors
+  - River Plate
+  - Flamengo
+  - Santos
+
 relation_searches:
   - relation_type: ASSISTANT_TO
     role: coach
@@ -26,9 +93,157 @@ relation_searches:
   - relation_type: TACTICALLY_INFLUENCED_BY
     role: coach
     query: '"managerial style" "influenced by" football'
+    candidate_goal: 100
+    pre_screen: false
   - relation_type: TACTICALLY_INFLUENCED_BY
     role: coach
     query: '"tactical approach" "influenced by" football manager'
+    candidate_goal: 100
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"coaching style" "influenced by" football'
+    candidate_goal: 100
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"management style" "influenced by" football'
+    candidate_goal: 100
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactics" "influenced by" football manager'
+    candidate_goal: 100
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"was influenced by" football manager coach'
+    candidate_goal: 100
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactical inspiration" football manager'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"major influence" "coaching philosophy" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"influenced his managerial style" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"learned his coaching philosophy from" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"cited" "as an influence" football manager'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"managerial influences" football coach'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"influence on his coaching style" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"influence on her coaching style" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"studied the methods of" football manager'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"inspired by" "coaching philosophy" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"management style was influenced by" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"managerial style has been influenced by" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"coaching style has been influenced by" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactical ideas are heavily influenced by" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactics are influenced by his time" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"cited his main coaching influences" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"cited several" "as influences on his philosophy" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"influence upon his managerial approach" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"strong influence on his former players" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"inspiration for several other coaches" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"greatest influence" "football manager"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"tactics were inspired by" football managers'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"style was inspired by" football manager'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"influenced approaches of managers such as" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"major influences as a coach" football'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" manager "influenced by"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" manager "coaching philosophy"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" manager "tactical inspiration"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" manager "coaching influence"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" coach "inspired by"'
+    pre_screen: false
+  - relation_type: TACTICALLY_INFLUENCED_BY
+    role: coach
+    query: '"{club}" manager "learned from"'
+    pre_screen: false
   - relation_type: REPRESENTED_BY
     role: agent
     query: 'football agent clients represents players'
@@ -44,3 +259,67 @@ relation_searches:
   - relation_type: CONFLICTED_WITH
     role: coach
     query: '"clashed with" football manager'
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"war of words with" football manager'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"rift with" football manager'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"altercation with" football player'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: 'headbutted football manager player'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"bust-up with" football manager'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"relationship broke down with" football'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"heated argument with" football manager player'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"physical confrontation with" football player'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"touchline spat with" football manager'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"refused to shake hands" football manager'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" "dressing room" dispute'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" "training ground" altercation'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" manager "fell out with"'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" manager "clashed with"'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" "bust-up" manager player'
+    pre_screen: false
+  - relation_type: CONFLICTED_WITH
+    role: coach
+    query: '"{club}" "relationship broke down" manager'
+    pre_screen: false

@@ -1,0 +1,404 @@
+from __future__ import annotations
+
+import hashlib
+import unicodedata
+from collections import Counter, defaultdict, deque
+from datetime import datetime, timezone
+from pathlib import Path
+
+from football_kg.analysis.batch import AnalyticsManifest, NodeMetrics, load_node_metrics
+from football_kg.api.schemas import (
+    AnalyticsPlaceholder,
+    AnalyticsReady,
+    DataStatus,
+    EdgeDetailResponse,
+    EntitySummary,
+    EvidenceItem,
+    GraphEdge,
+    GraphNode,
+    GraphResponse,
+    NeighborSummary,
+    NodeAnalytics,
+    NodePortraitResponse,
+    OverviewResponse,
+    PathResult,
+    PathsResponse,
+    SearchResponse,
+)
+from football_kg.models.entity import Entity
+from football_kg.models.evidence import Evidence
+from football_kg.models.relation import Relation
+from football_kg.snapshot import accepted_graph, resolve_snapshot_dir, validate_snapshot
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _normalize_search(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return " ".join("".join(char for char in decomposed if not unicodedata.combining(char)).split())
+
+
+class GraphRepository:
+    """In-memory read model built from the accepted Parquet snapshot."""
+
+    def __init__(self, data_dir: str | Path) -> None:
+        self.data_dir = Path(data_dir)
+        self.loaded_at = _utc_now()
+        self.entities: dict[str, Entity] = {}
+        self.edges: dict[str, Relation] = {}
+        self.evidence: dict[str, Evidence] = {}
+        self.adjacency: dict[str, list[str]] = defaultdict(list)
+        self.outgoing: dict[str, list[str]] = defaultdict(list)
+        self.search_index: dict[str, tuple[str, list[str]]] = {}
+        self.analytics_manifest: AnalyticsManifest | None = None
+        self.node_metrics: dict[str, NodeMetrics] = {}
+        self.snapshot_id = ""
+        self.source_modified_at = ""
+        self._load()
+
+    def _load(self) -> None:
+        is_snapshot = (self.data_dir / "manifest.json").is_file() or (
+            self.data_dir / "latest.json"
+        ).is_file()
+        if is_snapshot:
+            snapshot_dir = resolve_snapshot_dir(self.data_dir)
+            snapshot = validate_snapshot(snapshot_dir)
+            entities = snapshot.entities
+            accepted_edges = snapshot.relations
+            evidence_rows = snapshot.evidence
+            self.snapshot_id = snapshot.manifest.snapshot_id
+            self.source_modified_at = snapshot.manifest.created_at
+            try:
+                self.analytics_manifest, self.node_metrics = load_node_metrics(snapshot_dir)
+            except FileNotFoundError:
+                pass
+            required = {
+                "nodes": snapshot_dir / "nodes.parquet",
+                "edges": snapshot_dir / "edges.parquet",
+                "evidence": snapshot_dir / "evidence.parquet",
+            }
+        else:
+            entities, accepted_edges, evidence_rows, _ = accepted_graph(self.data_dir)
+            required = {
+                "nodes": self.data_dir / "nodes.parquet",
+                "edges": self.data_dir / "edges.parquet",
+                "evidence": self.data_dir / "evidence.parquet",
+            }
+        accepted_entities = {item.entity_id: item for item in entities}
+
+        self.entities = accepted_entities
+        self.edges = {str(edge.edge_id): edge for edge in accepted_edges}
+        self.evidence = {str(item.evidence_id): item for item in evidence_rows if item.evidence_id}
+
+        for edge_id, edge in self.edges.items():
+            self.adjacency[edge.source_id].append(edge_id)
+            self.adjacency[edge.target_id].append(edge_id)
+            self.outgoing[edge.source_id].append(edge_id)
+        for mapping in (self.adjacency, self.outgoing):
+            for edge_ids in mapping.values():
+                edge_ids.sort(key=lambda item: (str(self.edges[item].relation_type), item))
+
+        self.search_index = {
+            entity_id: (
+                _normalize_search(entity.name),
+                sorted(
+                    {
+                        _normalize_search(value)
+                        for value in [entity.canonical_title or "", *entity.aliases]
+                        if value
+                    }
+                ),
+            )
+            for entity_id, entity in self.entities.items()
+        }
+
+        if not is_snapshot:
+            latest = max(path.stat().st_mtime for path in required.values())
+            self.source_modified_at = datetime.fromtimestamp(latest, timezone.utc).replace(
+                microsecond=0
+            ).isoformat()
+            fingerprint = "|".join(
+                f"{name}:{path.stat().st_size}:{path.stat().st_mtime_ns}"
+                for name, path in sorted(required.items())
+            )
+            self.snapshot_id = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:12]
+
+    def analytics_status(self) -> AnalyticsPlaceholder | AnalyticsReady:
+        if not self.analytics_manifest:
+            return AnalyticsPlaceholder()
+        return AnalyticsReady(
+            generated_at=self.analytics_manifest.generated_at,
+            community_count=self.analytics_manifest.community_count,
+            modularity=self.analytics_manifest.modularity,
+        )
+
+    def node_analytics(self, entity_id: str) -> AnalyticsPlaceholder | NodeAnalytics:
+        metrics = self.node_metrics.get(entity_id)
+        if not metrics:
+            return AnalyticsPlaceholder()
+        return NodeAnalytics(**metrics.model_dump(mode="json"))
+
+    def entity_summary(self, entity_id: str) -> EntitySummary:
+        entity = self.entities[entity_id]
+        return EntitySummary(
+            entity_id=entity.entity_id,
+            entity_type=str(entity.entity_type),
+            name=entity.name,
+            canonical_title=entity.canonical_title,
+            wikipedia_url=entity.wikipedia_url,
+            aliases=list(entity.aliases),
+            roles=list(entity.roles),
+            country=entity.country,
+            team_level=entity.team_level,
+        )
+
+    def edge_summary(self, edge_id: str) -> GraphEdge:
+        edge = self.edges[edge_id]
+        return GraphEdge(
+            edge_id=edge_id,
+            source_id=edge.source_id,
+            target_id=edge.target_id,
+            relation_type=str(edge.relation_type),
+            seasons=list(edge.seasons),
+            start_year=edge.start_year,
+            end_year=edge.end_year,
+            evidence_count=len(edge.evidence_refs),
+            source_urls=list(edge.source_urls),
+        )
+
+    def data_status(self) -> DataStatus:
+        return DataStatus(
+            snapshot_id=self.snapshot_id,
+            loaded_at=self.loaded_at,
+            source_modified_at=self.source_modified_at,
+            analytics=self.analytics_status(),
+        )
+
+    def overview(self) -> OverviewResponse:
+        entity_types = Counter(str(entity.entity_type) for entity in self.entities.values())
+        roles = Counter(role for entity in self.entities.values() for role in entity.roles)
+        relation_types = Counter(str(edge.relation_type) for edge in self.edges.values())
+        participating = {
+            node_id
+            for edge in self.edges.values()
+            for node_id in (edge.source_id, edge.target_id)
+        }
+        referenced_evidence = {
+            evidence_id for edge in self.edges.values() for evidence_id in edge.evidence_refs
+        }
+        return OverviewResponse(
+            nodes=len(self.entities),
+            edges=len(self.edges),
+            evidence=len(referenced_evidence),
+            participating_nodes=len(participating),
+            entity_types=dict(sorted(entity_types.items())),
+            roles=dict(sorted(roles.items())),
+            relation_types=dict(sorted(relation_types.items())),
+            data_status=self.data_status(),
+        )
+
+    def search(
+        self, query: str, limit: int = 12, entity_type: str | None = None
+    ) -> SearchResponse:
+        normalized = _normalize_search(query)
+        if not normalized:
+            return SearchResponse(query=query, count=0, results=[])
+        matches: list[tuple[tuple[int, int, str], str]] = []
+        for entity_id, (name, aliases) in self.search_index.items():
+            entity = self.entities[entity_id]
+            if entity_type and str(entity.entity_type).casefold() != entity_type.casefold():
+                continue
+            all_values = [name, *aliases]
+            if name == normalized:
+                score = (0, len(name), name)
+            elif any(value == normalized for value in aliases):
+                score = (1, len(name), name)
+            elif name.startswith(normalized):
+                score = (2, len(name), name)
+            elif any(value.startswith(normalized) for value in aliases):
+                score = (3, len(name), name)
+            elif any(normalized in value for value in all_values):
+                score = (4, len(name), name)
+            else:
+                continue
+            matches.append((score, entity_id))
+        matches.sort()
+        results = [self.entity_summary(entity_id) for _, entity_id in matches[:limit]]
+        return SearchResponse(query=query, count=len(results), results=results)
+
+    def portrait(self, entity_id: str) -> NodePortraitResponse:
+        edge_ids = self.adjacency.get(entity_id, [])
+        neighbors: dict[str, list[str]] = defaultdict(list)
+        relation_distribution: Counter[str] = Counter()
+        for edge_id in edge_ids:
+            edge = self.edges[edge_id]
+            neighbor_id = edge.target_id if edge.source_id == entity_id else edge.source_id
+            neighbors[neighbor_id].append(edge_id)
+            relation_distribution[str(edge.relation_type)] += 1
+        ranked = sorted(
+            neighbors.items(),
+            key=lambda item: (-len(item[1]), self.entities[item[0]].name.casefold()),
+        )[:10]
+        top_neighbors = [
+            NeighborSummary(
+                entity=self.entity_summary(neighbor_id),
+                shared_edges=len(neighbor_edges),
+                relation_types=sorted(
+                    {str(self.edges[edge_id].relation_type) for edge_id in neighbor_edges}
+                ),
+            )
+            for neighbor_id, neighbor_edges in ranked
+        ]
+        return NodePortraitResponse(
+            entity=self.entity_summary(entity_id),
+            direct_connections=len(neighbors),
+            edge_count=len(edge_ids),
+            relation_distribution=dict(sorted(relation_distribution.items())),
+            top_neighbors=top_neighbors,
+            analytics=self.node_analytics(entity_id),
+            data_gaps=[
+                "description",
+                "image_url",
+                *([] if entity_id in self.node_metrics else ["analytics"]),
+            ],
+        )
+
+    def neighborhood(
+        self,
+        center_id: str,
+        hops: int,
+        limit: int,
+        relation_types: set[str] | None = None,
+    ) -> GraphResponse:
+        selected = {center_id}
+        queue: deque[tuple[str, int]] = deque([(center_id, 0)])
+        truncated = False
+        while queue:
+            node_id, depth = queue.popleft()
+            if depth >= hops:
+                continue
+            neighbor_rows: list[tuple[str, str]] = []
+            for edge_id in self.adjacency.get(node_id, []):
+                edge = self.edges[edge_id]
+                if relation_types and str(edge.relation_type) not in relation_types:
+                    continue
+                neighbor_id = edge.target_id if edge.source_id == node_id else edge.source_id
+                neighbor_rows.append((self.entities[neighbor_id].name.casefold(), neighbor_id))
+            for _, neighbor_id in sorted(set(neighbor_rows)):
+                if neighbor_id in selected:
+                    continue
+                if len(selected) >= limit:
+                    truncated = True
+                    break
+                selected.add(neighbor_id)
+                queue.append((neighbor_id, depth + 1))
+            if truncated:
+                break
+
+        edge_ids = {
+            edge_id
+            for node_id in selected
+            for edge_id in self.adjacency.get(node_id, [])
+            if self.edges[edge_id].source_id in selected
+            and self.edges[edge_id].target_id in selected
+            and (
+                not relation_types
+                or str(self.edges[edge_id].relation_type) in relation_types
+            )
+        }
+        nodes = [
+            GraphNode(data=self.entity_summary(node_id), is_center=node_id == center_id)
+            for node_id in sorted(selected, key=lambda item: self.entities[item].name.casefold())
+        ]
+        return GraphResponse(
+            center_id=center_id,
+            hops=hops,
+            nodes=nodes,
+            edges=[self.edge_summary(edge_id) for edge_id in sorted(edge_ids)],
+            truncated=truncated,
+        )
+
+    def edge_detail(self, edge_id: str) -> EdgeDetailResponse:
+        edge = self.edges[edge_id]
+        items = [
+            self.evidence[evidence_id]
+            for evidence_id in edge.evidence_refs
+            if evidence_id in self.evidence
+        ]
+        return EdgeDetailResponse(
+            edge=self.edge_summary(edge_id),
+            method=edge.method,
+            confidence_tier=str(edge.confidence_tier),
+            rule_ids=list(edge.rule_ids),
+            temporal_granularity=str(edge.temporal_granularity),
+            evidence=[
+                EvidenceItem(
+                    evidence_id=str(item.evidence_id),
+                    source_url=item.source_url,
+                    page_id=item.page_id,
+                    revision_id=item.revision_id,
+                    section=item.section,
+                    sentence=item.sentence,
+                    retrieved_at=item.retrieved_at,
+                )
+                for item in items
+            ],
+        )
+
+    def paths(
+        self,
+        source_id: str,
+        target_id: str,
+        max_hops: int,
+        limit: int,
+        direction: str,
+    ) -> PathsResponse:
+        queue: deque[tuple[str, list[str], list[str]]] = deque(
+            [(source_id, [source_id], [])]
+        )
+        found: list[PathResult] = []
+        explored = 0
+        exploration_limit = 50_000
+        truncated = False
+        while queue and len(found) < limit:
+            node_id, node_path, edge_path = queue.popleft()
+            if len(edge_path) >= max_hops:
+                continue
+            edge_ids = self.outgoing.get(node_id, []) if direction == "outgoing" else self.adjacency.get(node_id, [])
+            for edge_id in edge_ids:
+                explored += 1
+                if explored > exploration_limit:
+                    truncated = True
+                    queue.clear()
+                    break
+                edge = self.edges[edge_id]
+                if direction == "outgoing":
+                    neighbor_id = edge.target_id
+                else:
+                    neighbor_id = edge.target_id if edge.source_id == node_id else edge.source_id
+                if neighbor_id in node_path:
+                    continue
+                next_nodes = [*node_path, neighbor_id]
+                next_edges = [*edge_path, edge_id]
+                if neighbor_id == target_id:
+                    found.append(
+                        PathResult(
+                            hops=len(next_edges),
+                            nodes=[self.entity_summary(item) for item in next_nodes],
+                            edges=[self.edge_summary(item) for item in next_edges],
+                        )
+                    )
+                    if len(found) >= limit:
+                        break
+                else:
+                    queue.append((neighbor_id, next_nodes, next_edges))
+        return PathsResponse(
+            source_id=source_id,
+            target_id=target_id,
+            max_hops=max_hops,
+            direction=direction,
+            paths=found,
+            truncated=truncated,
+        )
