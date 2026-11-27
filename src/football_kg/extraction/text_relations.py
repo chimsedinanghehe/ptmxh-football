@@ -161,7 +161,7 @@ class TextRelationExtractor:
                 and not any("agent" in item.roles for item in linked)
             ):
                 continue
-            arguments = extract_arguments(match, linked, page_span, page_club_span)
+            arguments = extract_arguments(match, linked, page_span, page_club_span, doc)
             if (
                 arguments is not None
                 and page_span is not None

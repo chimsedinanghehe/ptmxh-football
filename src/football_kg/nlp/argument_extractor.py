@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from football_kg.nlp.entity_linker import LinkedSpan
 from football_kg.nlp.matcher_rules import RuleMatch
+from spacy.tokens import Doc
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ def extract_arguments(
     entities: list[LinkedSpan],
     page_subject: LinkedSpan | None = None,
     page_club: LinkedSpan | None = None,
+    doc: Doc | None = None,
 ) -> Arguments | None:
     before = [entity for entity in entities if entity.end <= match.start]
     after = [entity for entity in entities if entity.start >= match.end]
@@ -62,14 +64,13 @@ def extract_arguments(
         if not page_subject or entity.entity_id != page_subject.entity_id
     ]
 
-    if (
-        match.relation == "TRANSFERRED_TO"
-        and "announced_signing" in match.rule_id
-        and page_subject
-        and "player" in page_subject.roles
-        and clubs_before
-    ):
-        return Arguments(page_subject, clubs_before[-1])
+    if match.relation == "TRANSFERRED_TO":
+        transfer_arguments = _extract_transfer_arguments(match, entities, doc)
+        if transfer_arguments is not None:
+            return transfer_arguments
+        # Version 2 explicitly forbids biography/page-title subject fallback.
+        if bool(match.validation.get("no_page_subject_fallback", False)):
+            return None
     if match.relation in {"PLAYED_FOR", "MANAGED_CLUB", "LOANED_TO", "TRANSFERRED_TO"}:
         if people_before and clubs_after:
             return Arguments(people_before[-1], clubs_after[0])
@@ -217,4 +218,99 @@ def extract_arguments(
                 clubs[0],
                 context_person=people_after[0],
             )
+    return None
+
+
+def _extract_transfer_arguments(
+    match: RuleMatch,
+    entities: list[LinkedSpan],
+    doc: Doc | None,
+) -> Arguments | None:
+    """Resolve transfer endpoints locally, using dependencies when available."""
+    people = [
+        item
+        for item in entities
+        if item.entity_type == "Person"
+        and "player" in item.roles
+        and item.start != item.end
+    ]
+    clubs = [item for item in entities if item.entity_type == "Club"]
+    before_people = [item for item in people if item.end <= match.start]
+    after_people = [item for item in people if item.start >= match.end]
+    before_clubs = [item for item in clubs if item.end <= match.start]
+    after_clubs = [item for item in clubs if item.start >= match.end]
+
+    if "announced_signing" in match.rule_id:
+        if before_clubs and after_people:
+            return Arguments(after_people[0], before_clubs[-1])
+        return None
+
+    if doc is not None and doc.has_annotation("DEP"):
+        dependency_result = _dependency_transfer_arguments(
+            match, doc, before_people, after_people, before_clubs, after_clubs
+        )
+        if dependency_result is not None:
+            return dependency_result
+        if bool(match.validation.get("require_grammatical_subject", False)):
+            return None
+
+    # Deterministic tokenizer fallback: require endpoints to be local to the
+    # matched phrase. This avoids borrowing an earlier person or a later match
+    # opponent when no dependency parser is installed.
+    if before_people and after_clubs:
+        source = before_people[-1]
+        target = after_clubs[0]
+        if match.start - source.end <= 3 and target.start - match.end <= 5:
+            return Arguments(source, target)
+    return None
+
+
+def _dependency_transfer_arguments(
+    match: RuleMatch,
+    doc: Doc,
+    before_people: list[LinkedSpan],
+    after_people: list[LinkedSpan],
+    before_clubs: list[LinkedSpan],
+    after_clubs: list[LinkedSpan],
+) -> Arguments | None:
+    pattern = match.pattern or {}
+    allowed_subject_deps = {
+        str(value).replace("nsubjpass", "nsubj:pass")
+        for value in pattern.get("subject_dep", [])
+    }
+    allowed_object_deps = {
+        str(value).replace("dobj", "obj").replace("pobj", "pobj")
+        for value in pattern.get("object_dep", [])
+    }
+    preps = {str(value).casefold() for value in pattern.get("preps", [])}
+    trigger_lemmas = {str(value).casefold() for value in pattern.get("trigger_lemmas", [])}
+    triggers = [
+        token
+        for token in doc
+        if token.lemma_.casefold() in trigger_lemmas
+        and max(match.start - 1, 0) <= token.i <= match.end
+    ]
+    if not triggers:
+        return None
+
+    def root(item: LinkedSpan):
+        return doc[item.start:item.end].root
+
+    def subject_of(item: LinkedSpan, trigger) -> bool:
+        token = root(item)
+        return token.dep_ in allowed_subject_deps and token.head == trigger
+
+    def target_of(item: LinkedSpan, trigger) -> bool:
+        token = root(item)
+        if token.dep_ in allowed_object_deps and token.head == trigger:
+            return True
+        if token.dep_ in {"pobj", "obj"} and token.head.lower_ in preps:
+            return token.head.head == trigger or token.head.head.head == trigger
+        return False
+
+    for trigger in triggers:
+        sources = [item for item in before_people if subject_of(item, trigger)]
+        targets = [item for item in after_clubs if target_of(item, trigger)]
+        if sources and targets:
+            return Arguments(sources[-1], targets[0])
     return None

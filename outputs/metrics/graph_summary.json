@@ -1,42 +1,42 @@
 {
   "entity_types": {
-    "Club": 3624,
-    "Person": 2761
+    "Club": 3667,
+    "Person": 2833
   },
   "extraction_methods": {
-    "club_page": 1504,
-    "dependency_rule": 17,
-    "infobox": 6181,
-    "spacy_matcher": 3734,
-    "temporal_inference": 7488,
+    "club_page": 1724,
+    "dependency_rule": 258,
+    "infobox": 12790,
+    "spacy_matcher": 3381,
+    "temporal_inference": 7513,
     "wikipedia_anchor": 16
   },
-  "generated_at": "2026-11-23T09:13:55+00:00",
-  "participating_nodes": 2422,
+  "generated_at": "2026-11-26T17:31:07+00:00",
+  "participating_nodes": 3401,
   "populated_relation_types": 12,
   "relation_types": {
-    "ASSISTANT_TO": 121,
-    "BROKERED_TRANSFER": 16,
+    "ASSISTANT_TO": 125,
+    "BROKERED_TRANSFER": 3,
     "COACHED_PLAYER": 885,
     "CONFLICTED_WITH": 102,
-    "LEFT_CLUB_DUE_TO_CONFLICT": 2,
-    "LOANED_TO": 2326,
-    "MANAGED_CLUB": 1659,
-    "PLAYED_FOR": 5388,
-    "REPRESENTED_BY": 24,
-    "TACTICALLY_INFLUENCED_BY": 99,
-    "TEAMMATE_OF": 6603,
-    "TRANSFERRED_TO": 1715
+    "LEFT_CLUB_DUE_TO_CONFLICT": 3,
+    "LOANED_TO": 4334,
+    "MANAGED_CLUB": 3757,
+    "PLAYED_FOR": 9566,
+    "REPRESENTED_BY": 25,
+    "TACTICALLY_INFLUENCED_BY": 88,
+    "TEAMMATE_OF": 6628,
+    "TRANSFERRED_TO": 166
   },
   "social_projection": {
-    "connected_components": 1962,
+    "connected_components": 2047,
     "degree_max": 89,
-    "degree_mean": 5.634190510684535,
+    "degree_mean": 5.4938228026826685,
     "degree_min": 0,
-    "density": 0.0020413733734364254,
-    "edges": 7778,
-    "isolated_nodes": 1887,
-    "nodes": 2761,
+    "density": 0.0019399091817382304,
+    "edges": 7782,
+    "isolated_nodes": 1978,
+    "nodes": 2833,
     "top_20_degree": [
       {
         "degree": 89,
@@ -141,11 +141,11 @@
     ]
   },
   "source_domains": {
-    "en.wikipedia.org": 24676
+    "en.wikipedia.org": 31387
   },
-  "total_edges": 18940,
-  "total_nodes": 6385,
+  "total_edges": 25682,
+  "total_nodes": 6500,
   "verification_status": {
-    "accepted": 18940
+    "accepted": 25682
   }
 }

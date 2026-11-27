@@ -1,3 +1,5 @@
+import re
+
 from football_kg.nlp.argument_extractor import Arguments
 from football_kg.nlp.matcher_rules import RuleMatch
 
@@ -125,9 +127,35 @@ def validate_context(match: RuleMatch, arguments: Arguments, sentence: str) -> s
             return "missing_causal_departure_cue"
     if match.relation == "LOANED_TO" and "loan" not in lowered:
         return "missing_loan_cue"
-    if match.relation == "TRANSFERRED_TO" and match.rule_id == "joined_club_v1":
-        if any(cue in lowered for cue in ("academy", "youth", "at the age")):
+    if match.relation == "TRANSFERRED_TO":
+        if any(
+            cue in lowered
+            for cue in ("academy", "youth", "under-18", "under-21", "reserve team")
+        ) or re.search(r"\bat the age of\b", lowered):
             return "non_transfer_context"
+        if re.search(
+            r"\b(?:due|set|expected|poised|scheduled|agreed)\s+to\s+"
+            r"(?:sign|join|move|transfer)\b",
+            lowered,
+        ):
+            return "transfer_not_completed"
+        if any(
+            cue in lowered
+            for cue in (
+                "deal fell through",
+                "move fell through",
+                "transfer fell through",
+                "opted not to sign",
+                "opted not to join",
+                "turned down the move",
+                "turned down an offer",
+                "failed to sign",
+                "failed to join",
+                "failed to complete",
+            )
+        ):
+            return "transfer_not_completed"
+    if match.relation == "TRANSFERRED_TO" and match.rule_id.startswith("joined_club_"):
         if not any(cue in lowered for cue in ("fee", "contract", "deal", "transfer", "permanent")):
             return "missing_transfer_cue"
     if match.relation == "TRANSFERRED_TO" and "loan" in lowered:

@@ -18,6 +18,7 @@ class RuleMatch:
     validation: dict[str, object]
     review: str
     matcher_mode: str = "phrase_matcher"
+    pattern: dict[str, object] | None = None
 
 
 class ConfiguredRuleMatcher:
@@ -49,11 +50,16 @@ class ConfiguredRuleMatcher:
                         "validation": rule_file.get("validation", {}),
                         "review": rule_file.get("review", "optional"),
                         "matcher_mode": "phrase_matcher",
+                        "pattern": pattern,
                     }
 
                     # PhraseMatcher remains the deterministic fallback when the spaCy
                     # model is unavailable. With a lemmatizer, token rules also match
                     # inflections such as "are influenced by" for "was influenced by".
+                    if mode == "dependency_matcher" and self.has_parser:
+                        # The dependency anchor registered below is authoritative.
+                        # Exact phrases are retained only as a tokenizer-only fallback.
+                        continue
                     if self.has_lemma and trigger_lemmas:
                         phrase_doc = nlp(str(phrase))
                         token_pattern: list[dict[str, object]] = []
@@ -95,6 +101,7 @@ class ConfiguredRuleMatcher:
                         "validation": rule_file.get("validation", {}),
                         "review": rule_file.get("review", "optional"),
                         "matcher_mode": "dependency_matcher",
+                        "pattern": pattern,
                     }
 
     def match(self, doc: Doc) -> list[RuleMatch]:
@@ -216,4 +223,6 @@ class ConfiguredRuleMatcher:
                     "touchline",
                 )
             )
+        if relation == "TRANSFERRED_TO":
+            return True
         return False

@@ -305,6 +305,53 @@ def test_joined_youth_academy_is_not_transfer(entities) -> None:
     assert transfer.rejection_reason == "non_transfer_context"
 
 
+def test_transfer_does_not_borrow_previous_player_or_origin_club(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Player Alpha departed, and Sokratis joined the club from Club Y for a fee.",
+        "fixture://wrong-transfer-endpoints",
+    )
+
+    assert not [
+        row
+        for row in rows
+        if str(row.relation_type) == "TRANSFERRED_TO"
+        and str(row.verification_status) != "rejected"
+    ]
+
+
+def test_joined_contract_does_not_use_later_match_opponent_as_club(entities) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(
+        "Player Alpha joined on a two-year contract and debuted in a match versus Club Y.",
+        "fixture://later-opponent",
+    )
+
+    assert not [
+        row
+        for row in rows
+        if str(row.relation_type) == "TRANSFERRED_TO"
+        and str(row.verification_status) != "rejected"
+    ]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Player Alpha was due to sign for Club Y, but opted not to sign.",
+        "Player Alpha agreed to join Club Y on a permanent deal.",
+        "Player Alpha was linked with a deal to join Club Y, but the deal fell through.",
+    ],
+)
+def test_uncompleted_transfer_language_is_not_accepted(entities, sentence: str) -> None:
+    rows, _ = TextRelationExtractor(entities).extract(sentence, "fixture://uncompleted-transfer")
+
+    assert not [
+        row
+        for row in rows
+        if str(row.relation_type) == "TRANSFERRED_TO"
+        and str(row.verification_status) != "rejected"
+    ]
+
+
 def test_conflict_departure_keeps_club_and_counterpart_context(entities) -> None:
     rows, _ = TextRelationExtractor(entities).extract(
         "Player Alpha left Club X after falling out with Coach Beta.",

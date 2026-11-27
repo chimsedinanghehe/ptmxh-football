@@ -1,10 +1,20 @@
 relation: TRANSFERRED_TO
-version: 1
+version: 2
 argument_types: {subject: Person, object: Club}
 patterns:
-  - {id: signed_for_v1, mode: token_matcher, trigger_lemmas: [sign], phrases: [signed for, sign for, signs for]}
-  - {id: completed_move_v1, mode: token_matcher, trigger_lemmas: [complete], phrases: [completed a move to, completed his move to, transferred to]}
-  - {id: joined_club_v1, mode: token_matcher, trigger_lemmas: [join], phrases: [joined, joins]}
-  - {id: announced_signing_v1, mode: token_matcher, trigger_lemmas: [announce], phrases: [announced the signing of, announced signing of]}
-validation: {require_resolved_entities: true, reject_negation: true, reject_hypothetical: true, reject_rumour: true}
+  - {id: signed_for_v2, mode: dependency_matcher, trigger_lemmas: [sign], preps: [for, with], subject_dep: [nsubj, nsubjpass], object_dep: [pobj], phrases: [signed for, sign for, signs for]}
+  - {id: transferred_to_v2, mode: dependency_matcher, trigger_lemmas: [transfer, move, switch], preps: [to], subject_dep: [nsubj, nsubjpass], object_dep: [pobj], phrases: [transferred to, moved to, switched to]}
+  - {id: completed_move_v2, mode: dependency_matcher, trigger_lemmas: [complete], objects: [move, transfer], preps: [to], subject_dep: [nsubj], object_dep: [pobj], phrases: [completed a move to, completed his move to]}
+  - {id: joined_club_v2, mode: dependency_matcher, trigger_lemmas: [join], subject_dep: [nsubj, nsubjpass], object_dep: [dobj], phrases: [joined, joins], tag_if: {loan: true}}
+  - {id: left_for_v2, mode: dependency_matcher, trigger_lemmas: [leave], preps: [for], subject_dep: [nsubj], object_dep: [pobj], phrases: [left for, left X for]}
+  - {id: announced_signing_v2, mode: dependency_matcher, trigger_lemmas: [announce], objects: [signing], preps: [of], subject_from: pobj_of_prep, object_from: nsubj, phrases: [announced the signing of, announced signing of]}
+validation:
+  require_resolved_entities: true
+  require_grammatical_subject: true
+  same_clause_only: true
+  no_page_subject_fallback: true
+  pronoun_fallback_via_coreference_only: true
+  reject_negation: true
+  reject_hypothetical: true
+  reject_rumour: true
 review: optional
