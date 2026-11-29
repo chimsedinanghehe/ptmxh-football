@@ -17,8 +17,8 @@ const NodeExplorerPage = lazy(() =>
 const PathExplorerPage = lazy(() =>
   import("./pages/PathExplorerPage").then((module) => ({ default: module.PathExplorerPage })),
 );
-const PlaceholderPage = lazy(() =>
-  import("./pages/PlaceholderPage").then((module) => ({ default: module.PlaceholderPage })),
+const InsightsPage = lazy(() =>
+  import("./pages/InsightsPage").then((module) => ({ default: module.InsightsPage })),
 );
 
 type PageId = "overview" | "nodes" | "paths" | "insights";
@@ -90,7 +90,7 @@ export default function App() {
           {page === "overview" && <OverviewPage />}
           {page === "nodes" && <NodeExplorerPage />}
           {page === "paths" && <PathExplorerPage />}
-          {page === "insights" && <PlaceholderPage />}
+          {page === "insights" && <InsightsPage />}
         </Suspense>
       </main>
     </div>

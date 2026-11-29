@@ -132,6 +132,7 @@ class GraphRepository:
             generated_at=self.analytics_manifest.generated_at,
             community_count=self.analytics_manifest.community_count,
             modularity=self.analytics_manifest.modularity,
+            small_world=self.analytics_manifest.small_world,
         )
 
     def node_analytics(self, entity_id: str) -> AnalyticsPlaceholder | NodeAnalytics:

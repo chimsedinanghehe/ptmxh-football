@@ -146,6 +146,26 @@ export function OverviewPage() {
                   <dt>Modularity</dt>
                   <dd>{data.data_status.analytics.modularity.toFixed(4)}</dd>
                 </div>
+                <div>
+                  <dt>Avg. shortest path</dt>
+                  <dd>{Number(data.data_status.analytics.small_world.average_shortest_path ?? 0).toFixed(3)}</dd>
+                </div>
+                <div>
+                  <dt>Diameter</dt>
+                  <dd>{Number(data.data_status.analytics.small_world.diameter ?? 0)}</dd>
+                </div>
+                <div>
+                  <dt>Clustering</dt>
+                  <dd>{Number(data.data_status.analytics.small_world.clustering_coefficient ?? 0).toFixed(4)}</dd>
+                </div>
+                <div>
+                  <dt>Small-world σ</dt>
+                  <dd>{Number(data.data_status.analytics.small_world.small_world_sigma ?? 0).toFixed(2)}</dd>
+                </div>
+                <div>
+                  <dt>Kết luận</dt>
+                  <dd>{data.data_status.analytics.small_world.is_small_world ? "Small-world" : "Chưa đủ bằng chứng"}</dd>
+                </div>
               </dl>
             ) : (
               <div className="planned-list">

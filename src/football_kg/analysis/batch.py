@@ -59,7 +59,42 @@ class AnalyticsManifest(BaseModel):
     algorithms: dict[str, dict[str, Any]]
     community_count: int = Field(ge=0)
     modularity: float
+    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
     node_metrics_sha256: str
+
+
+def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[str, float | int | bool]:
+    """Compare the giant component with an equally sized Erdos-Renyi graph."""
+    if graph.number_of_nodes() < 2 or graph.number_of_edges() == 0:
+        return {"is_small_world": False, "giant_component_nodes": graph.number_of_nodes()}
+    giant_nodes = max(nx.connected_components(graph), key=len)
+    giant = graph.subgraph(giant_nodes).copy()
+    n = giant.number_of_nodes()
+    m = giant.number_of_edges()
+    average_path = float(nx.average_shortest_path_length(giant))
+    diameter = int(nx.diameter(giant))
+    clustering = float(nx.average_clustering(giant))
+    random_graph = nx.gnm_random_graph(n, m, seed=seed)
+    random_nodes = max(nx.connected_components(random_graph), key=len)
+    random_giant = random_graph.subgraph(random_nodes).copy()
+    random_path = float(nx.average_shortest_path_length(random_giant))
+    random_clustering = float(nx.average_clustering(random_giant))
+    sigma = (
+        (clustering / random_clustering) / (average_path / random_path)
+        if random_clustering > 0 and average_path > 0
+        else 0.0
+    )
+    return {
+        "giant_component_nodes": n,
+        "giant_component_edges": m,
+        "average_shortest_path": average_path,
+        "diameter": diameter,
+        "clustering_coefficient": clustering,
+        "random_average_shortest_path": random_path,
+        "random_clustering_coefficient": random_clustering,
+        "small_world_sigma": float(sigma),
+        "is_small_world": bool(sigma > 1.0),
+    }
 
 
 def build_projections(
@@ -141,6 +176,7 @@ def calculate_node_metrics(
         resolution=resolution,
         weight=None,
     )
+    small_world = calculate_small_world_metrics(undirected, seed=seed)
     ordered_communities = sorted(
         (set(group) for group in communities),
         key=lambda group: min(group) if group else "",
@@ -180,6 +216,7 @@ def calculate_node_metrics(
         "projection": projection,
         "community_count": len(ordered_communities),
         "modularity": float(modularity),
+        "small_world": small_world,
     }
     return metrics, summary
 
@@ -228,6 +265,7 @@ def run_analytics_batch(
         },
         community_count=int(summary["community_count"]),
         modularity=float(summary["modularity"]),
+        small_world=summary["small_world"],
         node_metrics_sha256=_sha256_file(metrics_path),
     )
     (snapshot_dir / "analytics_manifest.json").write_text(

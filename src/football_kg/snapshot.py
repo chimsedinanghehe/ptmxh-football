@@ -267,19 +267,19 @@ def build_snapshot(
 
 def resolve_snapshot_dir(path: str | Path = "data/snapshots") -> Path:
     path = Path(path)
+    latest_path = path / "latest.json"
+    if latest_path.is_file():
+        latest = json.loads(latest_path.read_text(encoding="utf-8"))
+        snapshot_id = str(latest.get("snapshot_id", "")).strip()
+        if not snapshot_id:
+            raise ValueError("latest.json thiếu snapshot_id")
+        resolved = path / snapshot_id
+        if not (resolved / "manifest.json").is_file():
+            raise FileNotFoundError(f"Không tìm thấy snapshot {snapshot_id}")
+        return resolved
     if (path / "manifest.json").is_file():
         return path
-    latest_path = path / "latest.json"
-    if not latest_path.is_file():
-        raise FileNotFoundError(f"Không tìm thấy manifest hoặc latest.json trong {path}")
-    latest = json.loads(latest_path.read_text(encoding="utf-8"))
-    snapshot_id = str(latest.get("snapshot_id", "")).strip()
-    if not snapshot_id:
-        raise ValueError("latest.json thiếu snapshot_id")
-    resolved = path / snapshot_id
-    if not (resolved / "manifest.json").is_file():
-        raise FileNotFoundError(f"Không tìm thấy snapshot {snapshot_id}")
-    return resolved
+    raise FileNotFoundError(f"Không tìm thấy manifest hoặc latest.json trong {path}")
 
 
 def validate_snapshot(

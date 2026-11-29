@@ -5,7 +5,7 @@ import pytest
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
-from football_kg.snapshot import build_snapshot, validate_snapshot
+from football_kg.snapshot import build_snapshot, resolve_snapshot_dir, validate_snapshot
 from football_kg.storage.parquet_store import write_table
 
 
@@ -91,3 +91,18 @@ def test_validate_snapshot_detects_changed_parquet(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="Checksum"):
         validate_snapshot(snapshot_dir)
+
+
+def test_resolve_snapshot_dir_prefers_latest_over_legacy_root_manifest(
+    tmp_path: Path,
+) -> None:
+    snapshots = tmp_path / "snapshots"
+    latest_snapshot = snapshots / "new-snapshot"
+    latest_snapshot.mkdir(parents=True)
+    (snapshots / "manifest.json").write_text("{}", encoding="utf-8")
+    (latest_snapshot / "manifest.json").write_text("{}", encoding="utf-8")
+    (snapshots / "latest.json").write_text(
+        '{"snapshot_id": "new-snapshot"}', encoding="utf-8"
+    )
+
+    assert resolve_snapshot_dir(snapshots) == latest_snapshot

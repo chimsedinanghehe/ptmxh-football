@@ -40,6 +40,7 @@ class AnalyticsReady(BaseModel):
     generated_at: str
     community_count: int
     modularity: float
+    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
 
 
 class NodeAnalytics(BaseModel):
@@ -152,6 +153,49 @@ class PathsResponse(BaseModel):
     direction: Literal["both", "outgoing"]
     paths: list[PathResult]
     truncated: bool = False
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=6)
+
+
+class ChatCitation(BaseModel):
+    index: int = Field(ge=1)
+    title: str
+    url: str
+    sentence: str
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    snapshot_id: str
+    provider: str
+    model: str
+    grounded: bool
+    grounding_status: Literal[
+        "fully_grounded", "partially_grounded", "insufficient_evidence"
+    ] = "insufficient_evidence"
+    reasoning_type: Literal["direct", "multi_hop", "network_analysis", "none"] = "none"
+    hops: int = 0
+    entities: list[EntitySummary] = Field(default_factory=list)
+    citations: list[ChatCitation] = Field(default_factory=list)
+    paths: list[PathResult] = Field(default_factory=list)
+    network_insights: list[str] = Field(default_factory=list)
+
+
+class ChatStatusResponse(BaseModel):
+    configured: bool
+    provider: str
+    model: str
+    snapshot_id: str
+    parameter_count_b: float | None = None
+    meets_9b_requirement: bool = False
 
 
 class AnalyticsStatusResponse(BaseModel):

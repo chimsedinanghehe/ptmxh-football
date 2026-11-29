@@ -92,7 +92,8 @@ Parquet, cùng `metrics/graph_summary.json` và `relation_summary.csv`. Đây l�
 ## Chạy ứng dụng sản phẩm
 
 FastAPI chỉ đọc accepted snapshot (fallback về `data/processed` khi chưa build snapshot); API
-không khởi động hoặc điều khiển pipeline.
+không khởi động hoặc điều khiển pipeline. AI Insights là lớp Graph-RAG tùy chọn: nó chỉ đọc
+graph/evidence đã accepted và không tham gia trích xuất hay xác minh quan hệ.
 Tạo accepted snapshot và analytics cache trước:
 
 ```powershell
@@ -114,7 +115,23 @@ npm run dev
 
 Mở `http://127.0.0.1:5173`. Overview, tìm kiếm, Node Portrait, graph và multi-hop dùng dữ
 liệu thật. PageRank, community và core number đọc từ `node_metrics.parquet`; nếu batch chưa
-chạy, UI tự chuyển về placeholder. AI Insights vẫn là placeholder.
+chạy, UI tự chuyển về placeholder. Để bật AI Insights, thêm vào `.env`:
+
+```dotenv
+OPENAI_API_KEY=your_api_key_here
+OPENAI_MODEL=gpt-6.2-astra
+```
+
+API key chỉ được đọc ở backend; không đặt khóa trong biến `VITE_*` hoặc mã frontend. Khởi động
+lại `python -m football_kg.api` sau khi thay đổi `.env`.
+
+Để dùng Google AI Studio thay cho OpenAI:
+
+```dotenv
+LLM_PROVIDER=google
+LLM_MODEL=gemini-3.8-flash
+GEMINI_API_KEY=your_google_ai_studio_key
+```
 Xem thêm [hướng dẫn ứng dụng](apps/README.md).
 
 ## Pipeline dữ liệu thật

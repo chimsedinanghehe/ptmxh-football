@@ -74,6 +74,9 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
         item.louvain_modularity == pytest.approx(manifest.modularity)
         for item in metrics.values()
     )
+    assert manifest.small_world["giant_component_nodes"] == 3
+    assert manifest.small_world["average_shortest_path"] > 0
+    assert "small_world_sigma" in manifest.small_world
 
 
 def test_analytics_batch_is_deterministic_for_same_snapshot(tmp_path: Path) -> None:

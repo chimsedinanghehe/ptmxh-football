@@ -25,6 +25,7 @@ export type AnalyticsReady = {
   generated_at: string;
   community_count: number;
   modularity: number;
+  small_world: Record<string, number | boolean>;
 };
 
 export type NodeAnalytics = {
@@ -132,4 +133,40 @@ export type PathsResponse = {
   direction: "both" | "outgoing";
   paths: PathResult[];
   truncated: boolean;
+};
+
+export type ChatTurn = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+export type ChatCitation = {
+  index: number;
+  title: string;
+  url: string;
+  sentence: string;
+};
+
+export type ChatResponse = {
+  answer: string;
+  snapshot_id: string;
+  provider: string;
+  model: string;
+  grounded: boolean;
+  grounding_status: "fully_grounded" | "partially_grounded" | "insufficient_evidence";
+  reasoning_type: "direct" | "multi_hop" | "network_analysis" | "none";
+  hops: number;
+  entities: EntitySummary[];
+  citations: ChatCitation[];
+  paths: PathResult[];
+  network_insights: string[];
+};
+
+export type ChatStatus = {
+  configured: boolean;
+  provider: string;
+  model: string;
+  snapshot_id: string;
+  parameter_count_b: number | null;
+  meets_9b_requirement: boolean;
 };

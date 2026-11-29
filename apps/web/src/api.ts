@@ -1,4 +1,7 @@
 import type {
+  ChatResponse,
+  ChatStatus,
+  ChatTurn,
   EdgeDetail,
   GraphResponse,
   NodePortrait,
@@ -9,9 +12,14 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function request<T>(
+  path: string,
+  signal?: AbortSignal,
+  init: RequestInit = {},
+): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: { Accept: "application/json" },
+    ...init,
+    headers: { Accept: "application/json", ...init.headers },
     signal,
   });
   if (!response.ok) {
@@ -59,4 +67,12 @@ export const api = {
       "/api/health",
       signal,
     ),
+  chatStatus: (signal?: AbortSignal) =>
+    request<ChatStatus>("/api/chat/status", signal),
+  chat: (message: string, history: ChatTurn[], signal?: AbortSignal) =>
+    request<ChatResponse>("/api/chat", signal, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, history }),
+    }),
 };

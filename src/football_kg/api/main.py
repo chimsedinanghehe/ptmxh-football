@@ -12,6 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from football_kg.api.repository import GraphRepository
 from football_kg.api.schemas import (
     AnalyticsStatusResponse,
+    ChatRequest,
+    ChatResponse,
+    ChatStatusResponse,
     EdgeDetailResponse,
     GraphResponse,
     NodePortraitResponse,
@@ -19,9 +22,21 @@ from football_kg.api.schemas import (
     PathsResponse,
     SearchResponse,
 )
+from football_kg.chat import ChatNotConfiguredError, ChatProviderError, ChatService
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _load_env(path: Path = PROJECT_ROOT / ".env") -> None:
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip())
 
 
 def create_app(data_dir: str | Path | None = None) -> FastAPI:
@@ -40,6 +55,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.repository = GraphRepository(resolved_data_dir)
+        app.state.chat_service = ChatService()
         yield
 
     application = FastAPI(
@@ -56,12 +72,15 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=[item.strip() for item in origins.split(",") if item.strip()],
         allow_credentials=False,
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
 
     def repository(request: Request) -> GraphRepository:
         return request.app.state.repository
+
+    def chat_service(request: Request) -> ChatService:
+        return request.app.state.chat_service
 
     def require_entity(repo: GraphRepository, entity_id: str) -> None:
         if entity_id not in repo.entities:
@@ -138,7 +157,35 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             analytics=repo.analytics_status(), source_snapshot_id=repo.snapshot_id
         )
 
+    @application.get("/api/chat/status", response_model=ChatStatusResponse)
+    def chat_status(
+        repo: GraphRepository = Depends(repository),
+        service: ChatService = Depends(chat_service),
+    ) -> ChatStatusResponse:
+        return ChatStatusResponse(
+            configured=service.configured,
+            provider=service.provider,
+            model=service.model,
+            snapshot_id=repo.snapshot_id,
+            parameter_count_b=service.parameter_count_b,
+            meets_9b_requirement=service.meets_9b_requirement,
+        )
+
+    @application.post("/api/chat", response_model=ChatResponse)
+    def chat(
+        payload: ChatRequest,
+        repo: GraphRepository = Depends(repository),
+        service: ChatService = Depends(chat_service),
+    ) -> ChatResponse:
+        try:
+            return service.answer(payload, repo)
+        except ChatNotConfiguredError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ChatProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
     return application
 
 
+_load_env()
 app = create_app()
