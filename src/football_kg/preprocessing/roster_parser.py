@@ -9,6 +9,16 @@ _CLUB_SEASON_PAGE = re.compile(
     r"^(?P<start>\d{4})[–—-](?P<end>\d{2})\s+(?P<club>.+?)\s+season$",
     re.IGNORECASE,
 )
+_SENIOR_ROSTER_HEADINGS = {
+    "players",
+    "squad",
+    "squad information",
+    "first team",
+    "first team squad",
+    "first-team squad",
+    "current squad",
+    "season squad",
+}
 
 
 def season_page_context(title: str) -> tuple[str, str] | None:
@@ -23,13 +33,21 @@ def parse_squad_tables(html: str, season_id: str, source_url: str) -> list[dict[
     soup = BeautifulSoup(html, "html.parser")
     rows: list[dict[str, str]] = []
     for table in soup.select("table.football-squad, table.wikitable"):
+        heading = table.find_previous(["h2", "h3", "h4"])
+        heading_text = (
+            clean_text(heading.get_text(" ", strip=True)).casefold()
+            if heading is not None
+            else ""
+        )
+        if heading_text not in _SENIOR_ROSTER_HEADINGS:
+            continue
         player_column: int | None = None
         for header_row in table.select("tr"):
             cells = header_row.find_all(["th", "td"], recursive=False)
             for index, cell in enumerate(cells):
                 if cell.name == "th" and clean_text(
                     cell.get_text(" ", strip=True)
-                ).casefold() in {"player", "name"}:
+                ).casefold() in {"player", "name", "player name"}:
                     player_column = index
                     break
             if player_column is not None:

@@ -36,7 +36,7 @@ Giao diện cũng hiển thị log, trạng thái từng bước và cho phép m
 - Neo4j schema/import idempotent: đã xác nhận runtime với 945 node/933 cạnh, 0 cạnh thiếu nguồn.
 - KPI 2.000 nodes/5.000 edges/10 populated types và precision ≥90%: **mục tiêu**, chưa phải kết quả.
 
-Xem [PROGRESS.md](docs/planning/PROGRESS.md) để biết phần đã chạy và blocker thực tế.
+Xem [WORKLOG.md](docs/WORKLOG.md) để biết việc đang làm, blocker và bằng chứng kiểm chứng.
 
 Tài liệu vận hành chi tiết và giải thích vai trò từng thành phần nằm tại
 [Hướng dẫn sử dụng và kiến trúc](docs/architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md).
@@ -52,7 +52,7 @@ Tài liệu vận hành chi tiết và giải thích vai trò từng thành ph�
 - `docs/`: tài liệu đã phân nhóm theo kiến trúc, dữ liệu, vận hành, kế hoạch và chất lượng.
 - `report/`: báo cáo LaTeX.
 
-Xem [mô tả layout và quy ước module](docs/architecture/REPOSITORY_LAYOUT.md) hoặc
+Xem [hướng dẫn kiến trúc](docs/architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md) hoặc
 [mục lục tài liệu](docs/README.md) trước khi thêm thành phần mới.
 
 ## Cài đặt
@@ -132,7 +132,7 @@ LLM_PROVIDER=google
 LLM_MODEL=gemini-3.8-flash
 GEMINI_API_KEY=your_google_ai_studio_key
 ```
-Xem thêm [hướng dẫn ứng dụng](apps/README.md).
+Xem thêm [hướng dẫn sử dụng và kiến trúc](docs/architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md).
 
 ## Pipeline dữ liệu thật
 
@@ -193,6 +193,14 @@ python -m football_kg.cli analyze stats
 Importer chỉ dispatch 12 relationship type trong whitelist, dùng parameterized Cypher và
 `MERGE` theo `entity_id`/`edge_id`. Chạy lại không tạo bản sao. GDS không phải dependency;
 analytics cơ bản dùng NetworkX khi GDS vắng mặt.
+
+Chatbot dùng active snapshot trong Neo4j để tìm thực thể, quan hệ, đường đi và evidence;
+Parquet vẫn là nguồn snapshot chuẩn. `START_ALL.bat` kiểm tra snapshot và chỉ đồng bộ khi
+Neo4j chưa cùng `snapshot_id`. Cấu hình truy xuất/model nằm tại `config/chat.yaml`, còn
+quy tắc trả lời ngắn nằm tại `config/chat_prompt.txt`; thay đổi hành vi không cần sửa code.
+
+Mỗi graph fact đưa cho model phải có evidence tồn tại, câu nguồn và URL HTTP(S). Chatbot
+chỉ báo `fully_grounded` khi câu trả lời dùng citation hợp lệ đã có trong context.
 
 ## Đánh giá thủ công
 

@@ -11,6 +11,7 @@ build/
 dist/
 node_modules/
 apps/web/dist/
+*.tsbuildinfo
 data/raw/*
 !data/raw/.gitkeep
 data/interim/*
@@ -23,6 +24,8 @@ outputs/logs/*
 !outputs/logs/.gitkeep
 outputs/demo/
 outputs/live/
+outputs/runtime/
+/outputs/semantic_dev_staging_20261204_v1/
 .cache/
 neo4j-data/
 neo4j-logs/

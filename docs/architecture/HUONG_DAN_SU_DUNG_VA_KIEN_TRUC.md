@@ -386,7 +386,23 @@ Importer:
 
 Chạy lại cùng dữ liệu phải giữ nguyên số node/edge.
 
-### 6.3 Truy vấn kiểm tra mẫu
+### 6.3 Truy xuất chatbot
+
+Luồng hỏi đáp hiện tại
+
+```text
+Câu hỏi và lịch sử → LLM lập kế hoạch JSON → kiểm tra kế hoạch và gắn ID thực thể
+  → truy vấn Neo4j theo loại yêu cầu → lấy dẫn chứng → trả lời và kiểm tra trích dẫn
+```
+
+Kế hoạch JSON mô tả ý định, tên thực thể và các điều kiện như thời gian, mùa giải hoặc xếp hạng.
+Backend kiểm tra các trường, đối chiếu tên với snapshot và gọi truy vấn có sẵn. Khi model
+gặp lỗi hoặc trả kế hoạch không hợp lệ, chatbot dùng bộ phân tích theo luật để dự phòng.
+Chatbot chỉ đọc active snapshot có `snapshot_id` trùng với snapshot Parquet của API.
+Các giới hạn truy xuất, provider và độ dài sinh đặt trong `config/chat.yaml`. Prompt tạo
+câu trả lời nằm ở `config/chat_prompt.txt`. Quan hệ đưa vào ngữ cảnh phải có dẫn chứng hợp lệ.
+
+### 6.4 Truy vấn kiểm tra mẫu
 
 ```cypher
 MATCH (n:Entity) RETURN count(n) AS total_nodes;
@@ -638,15 +654,13 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 | Tài liệu | Khi nào đọc |
 |---|---|
 | `planning/PROJECT_PLAN.md` | Đặc tả đầy đủ và acceptance criteria |
-| `planning/PROGRESS.md` | Trạng thái đã kiểm chứng, blocker và verification log |
+| `WORKLOG.md` | Công việc hiện tại, blocker và verification log |
 | `data/DATA_SOURCES.md` | Chính sách nguồn, crawl và bản quyền |
 | `architecture/DATA_DICTIONARY.md` | Ý nghĩa field của nodes/edges/evidence |
 | `architecture/RELATION_ONTOLOGY.md` | Định nghĩa và điều kiện 12 relation types |
 | `architecture/NLP_RULES.md` | Nguyên tắc thiết kế rules và semantic filters |
 | `quality/EVALUATION.md` | Sampling, annotation và precision protocol |
-| `architecture/GRAPH_ALGORITHMS.md` | Projection và thuật toán mạng |
-| `planning/REPORT_OUTLINE.md` | Khung báo cáo học phần ≥10 trang |
-| `planning/TEAM_ASSIGNMENTS.md` | Điền tên và bằng chứng đóng góp thật |
+| `architecture/DATA_SNAPSHOT_ANALYTICS.md` | Snapshot, projection và thuật toán mạng |
 | `architecture/HUONG_DAN_SU_DUNG_VA_KIEN_TRUC.md` | Hướng dẫn vận hành và kiến trúc tổng hợp |
 
 ## 11. Cách mở rộng hệ thống an toàn
@@ -757,5 +771,5 @@ Người mới nên đọc theo thứ tự:
 3. `DATA_DICTIONARY.md` để đọc output.
 4. `NLP_RULES.md` nếu sửa extraction.
 5. `EVALUATION.md` trước khi công bố precision.
-6. `GRAPH_ALGORITHMS.md` trước khi chạy centrality/community/link prediction.
-7. `PROGRESS.md` để biết phần nào đã được chạy thật và phần nào còn blocker.
+6. `DATA_SNAPSHOT_ANALYTICS.md` trước khi chạy centrality/community/link prediction.
+7. `WORKLOG.md` để biết phần nào đã được chạy thật và phần nào còn blocker.

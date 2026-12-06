@@ -1,0 +1,22 @@
+{
+  "snapshot_id": "2fa6c9e36b8c5147",
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "total_edges": 27992,
+  "processed_edges": 27992,
+  "remaining_edges": 0,
+  "completion_pct": 100.0,
+  "last_batch_id": 280,
+  "verdict_counts": {
+    "Correct": 18973,
+    "Incorrect": 1451,
+    "Uncertain": 7568
+  },
+  "token_usage": {
+    "input_tokens": 8649136,
+    "output_tokens": 2679008,
+    "total_tokens": 11328144
+  },
+  "estimated_cost_usd": 2.904775,
+  "updated_at": "2026-12-04T06:47:04+00:00"
+}

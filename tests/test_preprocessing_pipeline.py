@@ -114,7 +114,9 @@ def test_preprocess_reuses_revision_and_rebuilds_only_when_it_changes(
     assert read_preprocessed(output)[0]["revision_id"] == 789
 
 
-def test_preprocess_adopts_existing_snapshot_without_version(tmp_path, monkeypatch) -> None:
+def test_preprocess_rebuilds_legacy_snapshot_after_parser_version_change(
+    tmp_path, monkeypatch
+) -> None:
     raw = tmp_path / "raw"
     raw.mkdir()
     raw_page = {
@@ -130,14 +132,19 @@ def test_preprocess_adopts_existing_snapshot_without_version(tmp_path, monkeypat
         encoding="utf-8",
     )
 
-    def fail_if_called(page):
-        raise AssertionError(f"legacy cached page was preprocessed again: {page['title']}")
+    calls = 0
+
+    def count_call(page):
+        nonlocal calls
+        calls += 1
+        return dict(page)
 
     monkeypatch.setattr(
         "football_kg.preprocessing.pipeline.preprocess_page",
-        fail_if_called,
+        count_call,
     )
     summary = preprocess_raw(raw, output)
 
-    assert summary["cache_hits"] == 1
-    assert read_preprocessed(output)[0]["_preprocess_version"] == 1
+    assert summary["cache_misses"] == 1
+    assert calls == 1
+    assert read_preprocessed(output)[0]["_preprocess_version"] == 2

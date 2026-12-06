@@ -1,0 +1,12 @@
+{
+  "active_snapshot_id": "44f8ed7df757859b",
+  "previous_snapshot_id": "2fa6c9e36b8c5147",
+  "deleted_neo4j_relationships": 1451,
+  "neo4j_total_edges_after": 26541,
+  "neo4j_active_edges_after": 26541,
+  "bad_edge_ids_remaining": 0,
+  "api_snapshot_edges": 26541,
+  "tests": "19 passed: test_snapshot.py, test_api.py, test_analytics_batch.py, test_neo4j_snapshot.py",
+  "verified_at_utc": "2026-12-04T16:10:23.167022+00:00",
+  "rollback_pointer": "outputs\\audit\\filtered_snapshot_20261204\\previous_latest.json"
+}

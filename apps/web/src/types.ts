@@ -140,6 +140,10 @@ export type ChatTurn = {
   content: string;
 };
 
+export type ChatEntitySelection = { mention: string; entity_id: string };
+
+export type ChatClarification = { mention: string; choices: EntitySummary[] };
+
 export type ChatCitation = {
   index: number;
   title: string;
@@ -160,6 +164,7 @@ export type ChatResponse = {
   citations: ChatCitation[];
   paths: PathResult[];
   network_insights: string[];
+  clarification?: ChatClarification | null;
 };
 
 export type ChatStatus = {

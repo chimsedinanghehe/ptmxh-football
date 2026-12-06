@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -67,6 +67,70 @@ class Settings(BaseModel):
     output: OutputSection
 
 
+class ChatRelationIntentSection(BaseModel):
+    terms: set[str]
+    relation_types: set[str]
+
+
+class ChatRetrievalSection(BaseModel):
+    entity_limit: int = Field(gt=0)
+    candidate_limit: int = Field(gt=0)
+    min_token_length: int = Field(gt=0)
+    max_edges: int = Field(gt=0)
+    max_citations: int = Field(gt=0)
+    max_hops: int = Field(gt=0, le=4)
+    path_limit: int = Field(gt=0)
+    direction: Literal["both", "outgoing"]
+    require_evidence: bool
+    include_neighbors_for_multi_entity: bool
+    analytics_top_limit: int = Field(gt=0, le=20)
+    stopwords: set[str]
+    query_expansions: dict[str, str]
+    entity_aliases: dict[str, str] = Field(default_factory=dict)
+    relation_intents: dict[str, ChatRelationIntentSection]
+    analytics_terms: set[str]
+    analytics_intents: dict[str, set[str]]
+    general_relation_terms: set[str] = Field(default_factory=set)
+    follow_up_terms: set[str] = Field(default_factory=set)
+
+
+class ChatGenerationSection(BaseModel):
+    history_limit: int = Field(ge=0)
+    max_tokens: int = Field(gt=0)
+    response_language: str
+    prompt_path: Path
+    insufficient_evidence_message: str
+    semantic_classifier_enabled: bool = True
+
+
+class ChatProviderSection(BaseModel):
+    api_style: Literal["google", "responses", "chat_completions"]
+    model_env: str
+    default_model: str
+    api_key_env: str | None = None
+    base_url_env: str | None = None
+    default_base_url: str | None = None
+    timeout_seconds: float = Field(gt=0)
+    max_retries: int = Field(ge=0)
+    min_completion_tokens_by_model: dict[str, int] = Field(default_factory=dict)
+
+
+class ChatRuntimeSection(BaseModel):
+    provider_env: str
+    model_env: str
+    parameter_count_env: str
+    require_snapshot_match: bool
+
+
+class ChatSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    runtime: ChatRuntimeSection
+    retrieval: ChatRetrievalSection
+    generation: ChatGenerationSection
+    providers: dict[str, ChatProviderSection]
+
+
 def load_yaml(path: str | Path) -> dict[str, Any]:
     with Path(path).open("r", encoding="utf-8") as handle:
         value = yaml.safe_load(handle) or {}
@@ -77,3 +141,7 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 def load_settings(path: str | Path = "config/project.yaml") -> Settings:
     return Settings.model_validate(load_yaml(path))
+
+
+def load_chat_settings(path: str | Path = "config/chat.yaml") -> ChatSettings:
+    return ChatSettings.model_validate(load_yaml(path))

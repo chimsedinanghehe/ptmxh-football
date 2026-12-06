@@ -5,12 +5,15 @@ from typing import Any
 
 from neo4j import Driver
 
-from football_kg.analysis.batch import NodeMetrics, load_node_metrics
+from football_kg.analysis.batch import AnalyticsManifest, NodeMetrics, load_node_metrics
 from football_kg.models.entity import Entity
 from football_kg.models.enums import RelationType
 from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
 from football_kg.snapshot import SnapshotManifest, validate_snapshot
+
+
+ANALYTICS_CONTRACT_VERSION = 1
 
 
 NODE_QUERY = """
@@ -65,6 +68,39 @@ def _batches(rows: list[Any], size: int) -> Iterable[list[Any]]:
         yield rows[offset : offset + size]
 
 
+def _analytics_snapshot_properties(
+    analytics: AnalyticsManifest | None,
+) -> dict[str, Any]:
+    if analytics is None:
+        return {}
+    projection = analytics.projection
+    small_world = analytics.small_world
+    return _without_none(
+        {
+            "analytics_contract_version": ANALYTICS_CONTRACT_VERSION,
+            "analytics_version": analytics.analytics_version,
+            "analytics_generated_at": analytics.generated_at,
+            "community_count": analytics.community_count,
+            "modularity": analytics.modularity,
+            "projection_nodes": projection.get("nodes"),
+            "projection_source_relations": projection.get("source_relations"),
+            "projection_directed_edges": projection.get("directed_edges"),
+            "projection_undirected_edges": projection.get("undirected_edges"),
+            "projection_parallel_relations_collapsed": projection.get(
+                "parallel_relations_collapsed"
+            ),
+            "projection_self_loops": projection.get("self_loops"),
+            "giant_component_nodes": small_world.get("giant_component_nodes"),
+            "giant_component_edges": small_world.get("giant_component_edges"),
+            "average_shortest_path": small_world.get("average_shortest_path"),
+            "diameter": small_world.get("diameter"),
+            "clustering_coefficient": small_world.get("clustering_coefficient"),
+            "small_world_sigma": small_world.get("small_world_sigma"),
+            "is_small_world": small_world.get("is_small_world"),
+        }
+    )
+
+
 def import_graph(
     driver: Driver,
     entities: list[Entity],
@@ -76,6 +112,7 @@ def import_graph(
     evidence: list[Evidence] | None = None,
     metrics: dict[str, NodeMetrics] | None = None,
     snapshot: SnapshotManifest | None = None,
+    analytics: AnalyticsManifest | None = None,
 ) -> dict[str, object]:
     database = database or os.getenv("NEO4J_DATABASE", "neo4j")
     snapshot_id = snapshot.snapshot_id if snapshot else None
@@ -168,6 +205,7 @@ def import_graph(
                     "edge_count": snapshot.row_counts["edges"],
                     "evidence_count": snapshot.row_counts["evidence"],
                     "analytics_status": "ready" if metrics else "missing",
+                    **_analytics_snapshot_properties(analytics),
                 },
             ).consume()
     return {
@@ -190,8 +228,9 @@ def sync_snapshot(
 ) -> dict[str, object]:
     snapshot = validate_snapshot(snapshot_path)
     metrics: dict[str, NodeMetrics] = {}
+    analytics: AnalyticsManifest | None = None
     try:
-        _, metrics = load_node_metrics(snapshot_path)
+        analytics, metrics = load_node_metrics(snapshot_path)
     except FileNotFoundError:
         if require_analytics:
             raise ValueError("Snapshot chưa có node_metrics.parquet; chạy analytics batch trước")
@@ -205,6 +244,7 @@ def sync_snapshot(
         evidence=snapshot.evidence,
         metrics=metrics,
         snapshot=snapshot.manifest,
+        analytics=analytics,
     )
 
 
@@ -227,7 +267,12 @@ def integrity_counts(driver: Driver, database: str | None = None) -> dict[str, o
         )
         result["relation_types"] = {row["relation_type"]: row["edges"] for row in rows}
         active = session.run(
-            "MATCH (s:GraphSnapshot {active:true}) RETURN s.snapshot_id AS value LIMIT 1"
+            "MATCH (s:GraphSnapshot {active:true}) "
+            "RETURN s.snapshot_id AS snapshot_id, "
+            "s.analytics_contract_version AS analytics_contract_version LIMIT 1"
         ).single()
-        result["active_snapshot_id"] = active["value"] if active else None
+        result["active_snapshot_id"] = active["snapshot_id"] if active else None
+        result["analytics_contract_version"] = (
+            active["analytics_contract_version"] if active else None
+        )
     return result

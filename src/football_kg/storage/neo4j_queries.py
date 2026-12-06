@@ -7,11 +7,11 @@ from typing import Any, Literal
 from neo4j import Driver
 
 
-def _fulltext_query(value: str) -> str:
+def _fulltext_query(value: str, operator: Literal["AND", "OR"] = "AND") -> str:
     tokens = re.findall(r"[^\W_]+", value, flags=re.UNICODE)
     if not tokens:
         raise ValueError("search query must contain a letter or number")
-    return " AND ".join(f"{token}*" for token in tokens)
+    return f" {operator} ".join(f"{token}*" for token in tokens)
 
 
 def _record_data(record: Any) -> dict[str, Any]:
@@ -67,6 +67,155 @@ class Neo4jQueryService:
             limit=limit,
         )
         return rows
+
+    def search_any(self, query: str, *, limit: int) -> list[dict[str, Any]]:
+        """Return active-snapshot entities matching any significant question term."""
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        return self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            CALL db.index.fulltext.queryNodes('entity_search', $query)
+            YIELD node, score
+            WHERE node.snapshot_id = snapshot.snapshot_id
+            RETURN node{.*} AS entity, score
+            ORDER BY score DESC, node.name ASC
+            LIMIT $limit
+            """,
+            query=_fulltext_query(query, "OR"),
+            limit=limit,
+        )
+
+    def entity_catalog(self, snapshot_id: str) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (node:Entity {snapshot_id: $snapshot_id})
+            RETURN node{.entity_id, .entity_type, .name, .canonical_title,
+                        .wikipedia_url, .aliases, .roles, .country, .team_level,
+                        .pagerank, .degree, .core_number, .community_id,
+                        .community_size} AS entity
+            """,
+            snapshot_id=snapshot_id,
+        )
+
+    def metric_results(
+        self,
+        *,
+        snapshot_id: str,
+        metric: Literal["degree", "pagerank"],
+        descending: bool,
+        limit: int,
+        exact_degree: int | None,
+        entity_type: Literal["Person", "Club"] | None,
+        players_only: bool,
+        teammates_of: str | None,
+        entity_ids: tuple[str, ...],
+    ) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (node:Entity {snapshot_id: $snapshot_id})
+            WITH node, CASE $metric WHEN 'pagerank' THEN node.pagerank ELSE node.degree END AS value
+            WHERE value IS NOT NULL
+              AND ($exact_degree IS NULL OR value = $exact_degree)
+              AND ($entity_type IS NULL OR node.entity_type = $entity_type)
+              AND (NOT $players_only OR 'player' IN coalesce(node.roles, []))
+              AND (size($entity_ids) = 0 OR node.entity_id IN $entity_ids)
+              AND ($teammates_of IS NULL OR EXISTS {
+                MATCH (node)-[relation:TEAMMATE_OF]-(player:Entity)
+                WHERE relation.snapshot_id = $snapshot_id
+                  AND player.snapshot_id = $snapshot_id
+                  AND player.entity_id = $teammates_of
+              })
+            RETURN node.entity_id AS entity_id, node.name AS name, value
+            ORDER BY CASE WHEN $descending THEN value END DESC,
+                     CASE WHEN NOT $descending THEN value END ASC,
+                     name ASC, entity_id ASC
+            LIMIT $limit
+            """,
+            snapshot_id=snapshot_id,
+            metric=metric,
+            descending=descending,
+            limit=limit,
+            exact_degree=exact_degree,
+            entity_type=entity_type,
+            players_only=players_only,
+            teammates_of=teammates_of,
+            entity_ids=list(entity_ids),
+        )
+
+    def teammate_counts(self, snapshot_id: str, entity_ids: list[str]) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (person:Entity {snapshot_id: $snapshot_id, entity_type: 'Person'})
+            WHERE size($entity_ids) = 0 OR person.entity_id IN $entity_ids
+            OPTIONAL MATCH (person)-[:TEAMMATE_OF {snapshot_id: $snapshot_id}]-
+                (teammate:Entity {snapshot_id: $snapshot_id, entity_type: 'Person'})
+            WITH person, count(DISTINCT teammate) AS total
+            WHERE size($entity_ids) > 0 OR total > 0
+            RETURN person.entity_id AS entity_id, person.name AS name, total
+            ORDER BY total DESC, name ASC
+            """,
+            snapshot_id=snapshot_id,
+            entity_ids=entity_ids,
+        )
+
+    def graph_analytics(self, *, limit: int) -> dict[str, Any]:
+        """Return snapshot-wide aggregates and rankings used by graph questions."""
+        if not 1 <= limit <= 20:
+            raise ValueError("limit must be between 1 and 20")
+        snapshot = self.active_snapshot()
+        if snapshot is None:
+            return {}
+        relation_counts = self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (:Entity)-[rel]->(:Entity)
+            WHERE rel.snapshot_id = snapshot.snapshot_id
+            RETURN type(rel) AS relation_type, count(rel) AS edge_count
+            ORDER BY edge_count DESC, relation_type ASC
+            """
+        )
+        top_degree = self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = snapshot.snapshot_id AND node.degree IS NOT NULL
+            RETURN node{.*} AS entity
+            ORDER BY node.degree DESC, node.pagerank DESC, node.name ASC
+            LIMIT $limit
+            """,
+            limit=limit,
+        )
+        top_pagerank = self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = snapshot.snapshot_id AND node.pagerank IS NOT NULL
+            RETURN node{.*} AS entity
+            ORDER BY node.pagerank DESC, node.degree DESC, node.name ASC
+            LIMIT $limit
+            """,
+            limit=limit,
+        )
+        communities = self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = snapshot.snapshot_id
+              AND node.community_id IS NOT NULL
+            RETURN node.community_id AS community_id, count(node) AS size
+            ORDER BY size DESC, community_id ASC
+            LIMIT $limit
+            """,
+            limit=limit,
+        )
+        return {
+            "snapshot": snapshot,
+            "relation_counts": relation_counts,
+            "top_degree": top_degree,
+            "top_pagerank": top_pagerank,
+            "communities": communities,
+        }
 
     def neighborhood(
         self,
@@ -128,6 +277,7 @@ class Neo4jQueryService:
         max_hops: int = 4,
         limit: int = 5,
         direction: Literal["both", "outgoing"] = "both",
+        excluded_ids: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         if source_id == target_id:
             raise ValueError("source and target must differ")
@@ -152,7 +302,8 @@ class Neo4jQueryService:
             MATCH path={pattern}
             WHERE all(rel IN relationships(path) WHERE rel.snapshot_id = snapshot.snapshot_id)
               AND all(node IN nodes(path)
-                      WHERE single(other IN nodes(path) WHERE other = node))
+                      WHERE single(other IN nodes(path) WHERE other = node)
+                        AND NOT node.entity_id IN $excluded_ids)
             RETURN length(path) AS hops,
                    [node IN nodes(path) | node{{.*}}] AS nodes,
                    [rel IN relationships(path) |
@@ -166,6 +317,7 @@ class Neo4jQueryService:
             source_id=source_id,
             target_id=target_id,
             limit=limit,
+            excluded_ids=sorted(excluded_ids or ()),
         )
 
     def evidence(self, edge_id: str) -> dict[str, Any] | None:
@@ -188,3 +340,138 @@ class Neo4jQueryService:
             edge_id=edge_id,
         )
         return rows[0] if rows else None
+
+    def club_teammate_edges(
+        self, player_id: str, club_id: str, *,
+        other_id: str | None = None, seasons: tuple[str, ...] = (),
+    ) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (player:Entity {entity_id:$player_id})-[rel:TEAMMATE_OF]-(other:Entity)
+            WHERE player.snapshot_id = snapshot.snapshot_id
+              AND other.snapshot_id = snapshot.snapshot_id
+              AND rel.snapshot_id = snapshot.snapshot_id
+              AND other.entity_type = 'Person'
+              AND rel.context_club_id = $club_id
+              AND ($other_id IS NULL OR other.entity_id = $other_id)
+              AND (size($seasons) = 0 OR any(season IN coalesce(rel.seasons, []) WHERE season IN $seasons))
+            OPTIONAL MATCH (item:Evidence)
+            WHERE item.snapshot_id = snapshot.snapshot_id
+              AND item.evidence_id IN coalesce(rel.evidence_refs, [])
+            WITH startNode(rel) AS source, rel, endNode(rel) AS target, other,
+                 collect(item{.*}) AS evidence
+            WHERE size(evidence) > 0
+            RETURN source{.*} AS source, rel{.*,
+                       relation_type:type(rel), source_id:source.entity_id, target_id:target.entity_id
+                   } AS edge, target{.*} AS target, evidence
+            ORDER BY other.name, rel.edge_id
+            """,
+            player_id=player_id, club_id=club_id, other_id=other_id, seasons=list(seasons),
+        )
+
+    def playing_club_edges(self, player_ids: list[str]) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (source:Entity)-[rel:PLAYED_FOR|LOANED_TO]->(target:Entity)
+            WHERE source.entity_id IN $player_ids AND target.entity_type = 'Club'
+              AND source.snapshot_id = snapshot.snapshot_id
+              AND target.snapshot_id = snapshot.snapshot_id
+              AND rel.snapshot_id = snapshot.snapshot_id
+            OPTIONAL MATCH (item:Evidence)
+            WHERE item.snapshot_id = snapshot.snapshot_id
+              AND item.evidence_id IN coalesce(rel.evidence_refs, [])
+            WITH source, target, rel, collect(item{.*}) AS evidence
+            WHERE size(evidence) > 0
+            RETURN source{.*} AS source, rel{.*,
+                       relation_type:type(rel), source_id:source.entity_id, target_id:target.entity_id
+                   } AS edge, target{.*} AS target, evidence
+            ORDER BY source.name, target.name, rel.edge_id
+            """,
+            player_ids=player_ids,
+        )
+
+    def dated_club_memberships(
+        self, player_id: str, club_id: str, *, other_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (player:Entity {entity_id:$player_id})-[tenure:PLAYED_FOR]->(club:Entity {entity_id:$club_id})
+            MATCH (source:Entity)-[rel:PLAYED_FOR]->(club)
+            WHERE all(node IN [player, club, source] WHERE node.snapshot_id = snapshot.snapshot_id)
+              AND tenure.snapshot_id = snapshot.snapshot_id
+              AND rel.snapshot_id = snapshot.snapshot_id
+              AND source.entity_type = 'Person'
+              AND size(coalesce(tenure.evidence_refs, [])) > 0
+              AND size(coalesce(rel.evidence_refs, [])) > 0
+              AND tenure.start_year < tenure.end_year AND rel.start_year < rel.end_year
+              AND tenure.start_year < rel.end_year AND rel.start_year < tenure.end_year
+              AND ($other_id IS NULL OR source.entity_id IN [$player_id, $other_id])
+            WITH DISTINCT source, rel, club, snapshot
+            OPTIONAL MATCH (item:Evidence)
+            WHERE item.snapshot_id = snapshot.snapshot_id
+              AND item.evidence_id IN rel.evidence_refs
+            WITH source, rel, club, collect(item{.*}) AS evidence
+            RETURN source{.*} AS source, rel{.*,
+                       relation_type:type(rel), source_id:source.entity_id, target_id:club.entity_id
+                   } AS edge, club{.*} AS target, evidence
+            ORDER BY CASE WHEN source.entity_id = $player_id THEN 0 ELSE 1 END, source.name, rel.edge_id
+            """,
+            player_id=player_id, club_id=club_id, other_id=other_id,
+        )
+
+    def context_edges(
+        self,
+        entity_ids: list[str],
+        path_edge_ids: list[str],
+        *,
+        limit: int,
+        relation_types: set[str],
+        include_neighbors: bool,
+    ) -> list[dict[str, Any]]:
+        """Fetch relevant relationships and their evidence in one active-snapshot query."""
+        if not entity_ids:
+            return []
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        return self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (source:Entity)-[rel]->(target:Entity)
+            WHERE rel.snapshot_id = snapshot.snapshot_id
+              AND (size($relation_types) = 0 OR type(rel) IN $relation_types)
+              AND (
+                rel.edge_id IN $path_edge_ids
+                OR (source.entity_id IN $entity_ids AND target.entity_id IN $entity_ids)
+                OR ($include_neighbors AND (
+                  source.entity_id IN $entity_ids OR target.entity_id IN $entity_ids
+                ))
+              )
+            OPTIONAL MATCH (item:Evidence)
+            WHERE item.snapshot_id = snapshot.snapshot_id
+              AND item.evidence_id IN coalesce(rel.evidence_refs, [])
+            WITH source, rel, target, collect(item{.*}) AS evidence,
+                 CASE
+                   WHEN rel.edge_id IN $path_edge_ids THEN 0
+                   WHEN source.entity_id IN $entity_ids
+                    AND target.entity_id IN $entity_ids THEN 1
+                   ELSE 2
+                 END AS priority
+            RETURN source{.*} AS source,
+                   rel{.*,
+                       relation_type:type(rel),
+                       source_id:source.entity_id,
+                       target_id:target.entity_id} AS edge,
+                   target{.*} AS target,
+                   evidence
+            ORDER BY priority ASC, size(evidence) DESC, type(rel), rel.edge_id
+            LIMIT $limit
+            """,
+            entity_ids=entity_ids,
+            path_edge_ids=path_edge_ids,
+            relation_types=sorted(relation_types),
+            include_neighbors=include_neighbors,
+            limit=limit,
+        )

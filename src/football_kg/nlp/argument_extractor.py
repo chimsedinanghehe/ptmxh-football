@@ -278,16 +278,16 @@ def _dependency_transfer_arguments(
         str(value).replace("nsubjpass", "nsubj:pass")
         for value in pattern.get("subject_dep", [])
     }
-    allowed_object_deps = {
-        str(value).replace("dobj", "obj").replace("pobj", "pobj")
-        for value in pattern.get("object_dep", [])
-    }
+    allowed_object_deps = {str(value) for value in pattern.get("object_dep", [])}
+    if "dobj" in allowed_object_deps or "obj" in allowed_object_deps:
+        allowed_object_deps.update({"dobj", "obj"})
     preps = {str(value).casefold() for value in pattern.get("preps", [])}
     trigger_lemmas = {str(value).casefold() for value in pattern.get("trigger_lemmas", [])}
     triggers = [
         token
         for token in doc
         if token.lemma_.casefold() in trigger_lemmas
+        and token.pos_ in {"VERB", "AUX"}
         and max(match.start - 1, 0) <= token.i <= match.end
     ]
     if not triggers:
@@ -298,7 +298,17 @@ def _dependency_transfer_arguments(
 
     def subject_of(item: LinkedSpan, trigger) -> bool:
         token = root(item)
-        return token.dep_ in allowed_subject_deps and token.head == trigger
+        if token.dep_ in allowed_subject_deps and token.head == trigger:
+            return True
+        # spaCy can parse "re-signed" as re/ROOT -/punct signed/advcl.
+        return (
+            trigger.i >= 2
+            and doc[trigger.i - 2].lower_ == "re"
+            and doc[trigger.i - 1].text == "-"
+            and token.head == trigger.head
+            and trigger.head.i == trigger.i - 2
+            and token.dep_ in allowed_subject_deps | {"compound"}
+        )
 
     def target_of(item: LinkedSpan, trigger) -> bool:
         token = root(item)
@@ -306,11 +316,36 @@ def _dependency_transfer_arguments(
             return True
         if token.dep_ in {"pobj", "obj"} and token.head.lower_ in preps:
             return token.head.head == trigger or token.head.head.head == trigger
+        if (
+            trigger.lemma_.casefold() == "sign"
+            and token.dep_ in {"dobj", "obj"}
+            and token.head == trigger
+            and any(child.lower_ == "for" for child in trigger.children)
+        ):
+            return True
         return False
 
     for trigger in triggers:
+        if any(ancestor.lemma_.casefold() in {"reject", "decline", "refuse"}
+               for ancestor in trigger.ancestors):
+            continue
         sources = [item for item in before_people if subject_of(item, trigger)]
         targets = [item for item in after_clubs if target_of(item, trigger)]
+        targets = [
+            item for item in targets
+            if not (
+                root(item).ent_type_ == "GPE"
+                and any(
+                    other.entity_id != item.entity_id
+                    and other.start > item.end
+                    and any(
+                        token.lemma_.casefold() in {"sign", "join", "transfer"}
+                        for token in doc[item.end:other.start]
+                    )
+                    for other in after_clubs
+                )
+            )
+        ]
         if sources and targets:
             return Arguments(sources[-1], targets[0])
     return None
