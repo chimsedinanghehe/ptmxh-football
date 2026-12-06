@@ -8,6 +8,7 @@ import { useCallback, useMemo, useState } from "react";
 import { api } from "../api";
 import { GraphCanvas } from "../components/GraphCanvas";
 import { SearchBox } from "../components/SearchBox";
+import { relationLabel } from "../displayLabels";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "../components/States";
 import type {
   EdgeDetail,
@@ -17,15 +18,17 @@ import type {
   PathsResponse,
 } from "../types";
 
-function pathToGraph(path: PathResult, sourceId: string): GraphResponse {
+function pathsToGraph(paths: PathResult[], sourceId: string): GraphResponse {
+  const nodes = new Map(paths.flatMap((path) => path.nodes.map((entity) => [entity.entity_id, entity] as const)));
+  const edges = new Map(paths.flatMap((path) => path.edges.map((edge) => [edge.edge_id, edge] as const)));
   return {
     center_id: sourceId,
-    hops: path.hops,
-    nodes: path.nodes.map((entity) => ({
+    hops: Math.max(...paths.map((path) => path.hops)),
+    nodes: [...nodes.values()].map((entity) => ({
       data: entity,
       is_center: entity.entity_id === sourceId,
     })),
-    edges: path.edges,
+    edges: [...edges.values()],
     truncated: false,
   };
 }
@@ -43,9 +46,11 @@ export function PathExplorerPage() {
 
   const activePath = result?.paths[selectedPath] ?? null;
   const graph = useMemo(
-    () => (activePath && source ? pathToGraph(activePath, source.entity_id) : null),
-    [activePath, source],
+    () => (result?.paths.length && source ? pathsToGraph(result.paths, source.entity_id) : null),
+    [result, source],
   );
+  const activePathNodeIds = useMemo(() => activePath?.nodes.map((node) => node.entity_id) ?? [], [activePath]);
+  const activePathEdgeIds = useMemo(() => activePath?.edges.map((edge) => edge.edge_id) ?? [], [activePath]);
 
   const findPaths = async () => {
     if (!source || !target) return;
@@ -83,9 +88,7 @@ export function PathExplorerPage() {
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <span className="eyebrow">Multi-hop Explorer</span>
-          <h1>Tìm đường nối giữa hai thực thể</h1>
-          <p>Khám phá tối đa 4 hop trên accepted graph, không suy diễn thêm quan hệ.</p>
+          <h1>Tìm đường đi</h1>
         </div>
       </header>
 
@@ -120,11 +123,11 @@ export function PathExplorerPage() {
           }}
         />
         <label className="select-control">
-          Số hop tối đa
+          Số bước tối đa
           <select value={maxHops} onChange={(event) => setMaxHops(Number(event.target.value))}>
-            <option value={2}>2 hop</option>
-            <option value={3}>3 hop</option>
-            <option value={4}>4 hop</option>
+            <option value={2}>2 bước</option>
+            <option value={3}>3 bước</option>
+            <option value={4}>4 bước</option>
           </select>
         </label>
         <label className="select-control">
@@ -134,7 +137,7 @@ export function PathExplorerPage() {
             onChange={(event) => setDirection(event.target.value as "both" | "outgoing")}
           >
             <option value="both">Hai chiều</option>
-            <option value="outgoing">Theo chiều edge</option>
+            <option value="outgoing">Theo chiều quan hệ</option>
           </select>
         </label>
         <button
@@ -148,17 +151,17 @@ export function PathExplorerPage() {
       </section>
 
       {error && <ErrorBlock message={error} />}
-      {loading && <LoadingBlock label="Đang duyệt accepted graph" />}
+      {loading && <LoadingBlock label="Đang tìm đường đi..." />}
       {!error && !loading && !result && (
         <EmptyBlock
-          title="Chọn hai thực thể để bắt đầu"
-          message="Kết quả chỉ chứa đường đi tồn tại trong snapshot hiện tại."
+          title="Chọn hai thực thể"
+          message="Sau đó nhấn Tìm đường nối."
         />
       )}
       {!loading && result && result.paths.length === 0 && (
         <EmptyBlock
-          title={`Không có đường đi trong ${result.max_hops} hop`}
-          message="Hãy thử tăng giới hạn hop hoặc chuyển sang chế độ hai chiều."
+          title={`Không có đường đi trong ${result.max_hops} bước`}
+          message="Thử tăng số bước hoặc chọn hai chiều."
         />
       )}
 
@@ -167,8 +170,7 @@ export function PathExplorerPage() {
           <article className="panel graph-panel">
             <div className="panel-heading graph-heading">
               <div>
-                <span className="section-kicker">Path {selectedPath + 1}</span>
-                <h2>{activePath.hops} hop</h2>
+                <h2>Đường {selectedPath + 1} · {activePath.hops} bước</h2>
               </div>
               <span>{result.paths.length} đường tìm thấy</span>
             </div>
@@ -180,15 +182,19 @@ export function PathExplorerPage() {
                 </span>
               ))}
             </div>
-            <GraphCanvas graph={graph} onEdgeSelect={selectEdge} />
+            <GraphCanvas
+              graph={graph}
+              onEdgeSelect={selectEdge}
+              activePathNodeIds={activePathNodeIds}
+              activePathEdgeIds={activePathEdgeIds}
+            />
           </article>
 
           <aside className="detail-column">
             <article className="panel">
               <div className="panel-heading">
                 <div>
-                  <span className="section-kicker">Các đường thay thế</span>
-                  <h2>Chọn kết quả</h2>
+                  <h2>Các đường tìm thấy</h2>
                 </div>
               </div>
               <div className="path-result-list">
@@ -202,8 +208,8 @@ export function PathExplorerPage() {
                       setEdgeDetail(null);
                     }}
                   >
-                    <span>Path {index + 1}</span>
-                    <strong>{path.hops} hop</strong>
+                    <span>Đường {index + 1}</span>
+                    <strong>{path.hops} bước</strong>
                     <small>{path.nodes.map((node) => node.name).join(" → ")}</small>
                   </button>
                 ))}
@@ -213,13 +219,12 @@ export function PathExplorerPage() {
             <article className="panel evidence-panel">
               <div className="panel-heading">
                 <div>
-                  <span className="section-kicker">Edge evidence</span>
-                  <h2>{edgeDetail?.edge.relation_type ?? "Chọn một edge"}</h2>
+                  <h2>{edgeDetail ? relationLabel(edgeDetail.edge.relation_type) : "Dẫn chứng"}</h2>
                 </div>
                 <LinkSimple size={19} />
               </div>
               {!edgeDetail ? (
-                <p className="muted-copy">Chọn một đường nối trên graph để xem bằng chứng nguồn.</p>
+                <p className="muted-copy">Chọn đường nối để xem nguồn.</p>
               ) : (
                 <div className="evidence-list">
                   {edgeDetail.evidence.map((item) => (

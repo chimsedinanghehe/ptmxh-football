@@ -1,0 +1,102 @@
+{
+  "accepted_only": true,
+  "content_hashes": {
+    "edges": "e794cc31d6819ac6888912aa8d9927abb0c8a1ecf2a6f131ec32f7b11c7ff8e8",
+    "evidence": "7a2034e9f53150191b9caa880c0393a914527e2d985f599b1efa84d881361f14",
+    "nodes": "84d108de84154a993b602af2f4584eff9c3d0b48f825cdfe99f4597d18f5933a"
+  },
+  "contract_version": "1.0.0",
+  "created_at": "2026-12-04T10:47:44+00:00",
+  "files": {
+    "edges.parquet": {
+      "bytes": 2452110,
+      "columns": [
+        "edge_id",
+        "source_id",
+        "target_id",
+        "relation_type",
+        "context_club_id",
+        "context_person_id",
+        "start_date",
+        "end_date",
+        "start_year",
+        "end_year",
+        "seasons",
+        "temporal_granularity",
+        "method",
+        "rule_ids",
+        "confidence_tier",
+        "verification_status",
+        "evidence_refs",
+        "source_urls",
+        "rejection_reason",
+        "derived_from",
+        "event_key",
+        "created_at"
+      ],
+      "rows": 26541,
+      "schema_sha256": "b3d605e605feeb8c2af768aa0c92df339bb582dc364f0d853af2b375885b91dc",
+      "sha256": "810106d89f41c26f98d440f9570bb1a27972af9057ee44ded1b348c6cccd83f2"
+    },
+    "evidence.parquet": {
+      "bytes": 1024462,
+      "columns": [
+        "evidence_id",
+        "source_url",
+        "page_id",
+        "revision_id",
+        "section",
+        "sentence",
+        "char_start",
+        "char_end",
+        "retrieved_at",
+        "source_type",
+        "source_license",
+        "extractor_version"
+      ],
+      "rows": 9993,
+      "schema_sha256": "d96a0f607b3e2d9096f2d10edc7f95cb751c36839807b8a95439ec81d593b7fd",
+      "sha256": "57335562fc437b7f45456c7ab2c38c133d1f198375f52121416f4e96f15aeeb9"
+    },
+    "nodes.parquet": {
+      "bytes": 339673,
+      "columns": [
+        "entity_id",
+        "entity_type",
+        "name",
+        "canonical_title",
+        "wikidata_id",
+        "wikipedia_url",
+        "aliases",
+        "roles",
+        "first_seen_source",
+        "country",
+        "team_level",
+        "verification_status"
+      ],
+      "rows": 3540,
+      "schema_sha256": "478e609abf18cfcb746c28efa9050a2b0593d3ca01ab1d49d529df07a2ecf8fb",
+      "sha256": "6bb7b3ab691cf3ca78e936240241b36a77cd6a8bb7b5389a0ac459ff32d814fa"
+    }
+  },
+  "row_counts": {
+    "edges": 26541,
+    "evidence": 9993,
+    "nodes": 3540
+  },
+  "snapshot_id": "44f8ed7df757859b",
+  "source_files": {
+    "edges.parquet": "810106d89f41c26f98d440f9570bb1a27972af9057ee44ded1b348c6cccd83f2",
+    "evidence.parquet": "6eb1fbb1e66fa7e4ddb9a742ac6976348d5859e2f4757c4577889e728dbf80eb",
+    "nodes.parquet": "6bb7b3ab691cf3ca78e936240241b36a77cd6a8bb7b5389a0ac459ff32d814fa"
+  },
+  "validation": {
+    "candidate_nodes_excluded": 0,
+    "duplicate_edge_ids": 0,
+    "duplicate_evidence_ids": 0,
+    "duplicate_node_ids": 0,
+    "missing_evidence_refs": 0,
+    "nonaccepted_edges_excluded": 0,
+    "orphan_edges": 0
+  }
+}

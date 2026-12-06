@@ -36,12 +36,12 @@ const navigation: Array<{
   label: string;
   icon: ComponentType<{ size?: number; weight?: "regular" | "fill" }>;
 }> = [
-  { id: "overview", label: "Overview", icon: ChartDonut },
-  { id: "nodes", label: "Node Explorer", icon: MagnifyingGlass },
-  { id: "communities", label: "Communities", icon: CirclesThreePlus },
-  { id: "quality", label: "Quality", icon: ShieldCheck },
-  { id: "paths", label: "Multi-hop", icon: Path },
-  { id: "insights", label: "AI Insights", icon: Brain },
+  { id: "overview", label: "Tổng quan", icon: ChartDonut },
+  { id: "nodes", label: "Khám phá thực thể", icon: MagnifyingGlass },
+  { id: "communities", label: "Cộng đồng", icon: CirclesThreePlus },
+  { id: "quality", label: "Chất lượng", icon: ShieldCheck },
+  { id: "paths", label: "Đường đi", icon: Path },
+  { id: "insights", label: "Hỏi đáp AI", icon: Brain },
 ];
 
 export default function App() {
@@ -66,7 +66,6 @@ export default function App() {
           <span><SoccerBall size={23} weight="fill" /></span>
           <div>
             <strong>Football KG</strong>
-            <small>Evidence graph</small>
           </div>
         </div>
         <nav aria-label="Điều hướng chính">
@@ -89,9 +88,8 @@ export default function App() {
         <div className="sidebar-foot">
           <div className={`connection connection-${health}`}>
             <span aria-hidden="true" />
-            API {health === "online" ? "đang hoạt động" : health === "offline" ? "mất kết nối" : "đang kiểm tra"}
+            {health === "online" ? "Đã kết nối" : health === "offline" ? "Mất kết nối" : "Đang kết nối"}
           </div>
-          <small>Read-only product layer</small>
         </div>
       </aside>
 

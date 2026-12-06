@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { GraphCanvas } from "../components/GraphCanvas";
 import { SearchBox } from "../components/SearchBox";
+import { entityTypeLabel, relationLabel, roleLabel } from "../displayLabels";
 import {
   EmptyBlock,
   ErrorBlock,
@@ -83,8 +84,7 @@ export function NodeExplorerPage() {
     <div className="page-stack">
       <header className="page-header explorer-header">
         <div>
-          <span className="eyebrow">Node Explorer</span>
-          <h1>Chân dung và mạng quan hệ</h1>
+          <h1>Khám phá thực thể</h1>
         </div>
         <div className="header-search">
           <SearchBox
@@ -104,12 +104,12 @@ export function NodeExplorerPage() {
       {error && <ErrorBlock message={error} />}
       {!error && !selected && (
         <EmptyBlock
-          title="Chọn một nhân vật hoặc câu lạc bộ"
-          message="Chỉ accepted entities trong snapshot hiện tại xuất hiện trong tìm kiếm."
+          title="Tìm cầu thủ, huấn luyện viên hoặc câu lạc bộ"
+          message="Chọn một kết quả để xem các mối quan hệ."
         />
       )}
       {!error && selected && loading && !portrait && (
-        <LoadingBlock label="Đang dựng Node Portrait" />
+        <LoadingBlock label="Đang tải thông tin..." />
       )}
 
       {portrait && selected && (
@@ -124,15 +124,15 @@ export function NodeExplorerPage() {
             </div>
             <div className="profile-copy">
               <div className="profile-meta">
-                <span>{portrait.entity.entity_type}</span>
+                <span>{entityTypeLabel(portrait.entity.entity_type)}</span>
                 {portrait.entity.roles.map((role) => (
-                  <span key={role}>{role}</span>
+                  <span key={role}>{roleLabel(role)}</span>
                 ))}
               </div>
               <h2>{portrait.entity.name}</h2>
               <p>
                 {portrait.description ??
-                  "Mô tả chưa có trong schema nguồn. Thông tin bên dưới chỉ lấy từ graph."}
+                  "Chưa có mô tả."}
               </p>
             </div>
             {portrait.entity.wikipedia_url && (
@@ -146,9 +146,7 @@ export function NodeExplorerPage() {
             <article className="metric-card compact">
               <Network size={20} />
               <span>
-                {portrait.analytics.status === "ready"
-                  ? `Degree · centrality ${portrait.analytics.degree_centrality.toPrecision(4)}`
-                  : "Direct connections"}
+                Số kết nối
               </span>
               <strong>
                 {portrait.analytics.status === "ready"
@@ -163,19 +161,19 @@ export function NodeExplorerPage() {
                   <strong>{portrait.analytics.pagerank.toPrecision(4)}</strong>
                 </article>
                 <article className="metric-card compact analytics-metric">
-                  <span>Community</span>
+                  <span>Cộng đồng</span>
                   <strong>{portrait.analytics.community_id.replace("community:", "#")}</strong>
                 </article>
                 <article className="metric-card compact analytics-metric">
-                  <span>Core Number</span>
+                  <span>Bậc lõi</span>
                   <strong>{portrait.analytics.core_number}</strong>
                 </article>
               </>
             ) : (
               <>
                 <MetricPlaceholder label="PageRank" />
-                <MetricPlaceholder label="Community" />
-                <MetricPlaceholder label="Core Number" />
+                <MetricPlaceholder label="Cộng đồng" />
+                <MetricPlaceholder label="Bậc lõi" />
               </>
             )}
           </section>
@@ -184,10 +182,9 @@ export function NodeExplorerPage() {
             <article className="panel graph-panel">
               <div className="panel-heading graph-heading">
                 <div>
-                  <span className="section-kicker">Interactive graph</span>
-                  <h2>Mạng lưới quan hệ</h2>
+                  <h2>Mạng quan hệ</h2>
                 </div>
-                <div className="segmented-control" aria-label="Số hop">
+                <div className="segmented-control" aria-label="Số bước">
                   {[1, 2].map((value) => (
                     <button
                       type="button"
@@ -195,7 +192,7 @@ export function NodeExplorerPage() {
                       key={value}
                       onClick={() => setHops(value)}
                     >
-                      {value}-hop
+                      {value} bước
                     </button>
                   ))}
                 </div>
@@ -217,7 +214,7 @@ export function NodeExplorerPage() {
                         )
                       }
                     >
-                      {relation.replaceAll("_", " ")}
+                      {relationLabel(relation)}
                     </button>
                   );
                 })}
@@ -227,7 +224,7 @@ export function NodeExplorerPage() {
                   </button>
                 )}
               </div>
-              {loading && graph ? <div className="graph-loading">Đang cập nhật graph...</div> : null}
+              {loading && graph ? <div className="graph-loading">Đang cập nhật đồ thị...</div> : null}
               {graph && (
                 <GraphCanvas
                   graph={graph}
@@ -241,14 +238,13 @@ export function NodeExplorerPage() {
               <article className="panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">Relationship mix</span>
-                    <h2>{portrait.edge_count} edge</h2>
+                    <h2>Các loại quan hệ ({portrait.edge_count})</h2>
                   </div>
                 </div>
                 <dl className="compact-stats">
                   {Object.entries(portrait.relation_distribution).map(([name, count]) => (
                     <div key={name}>
-                      <dt>{name.replaceAll("_", " ")}</dt>
+                      <dt>{relationLabel(name)}</dt>
                       <dd>{count}</dd>
                     </div>
                   ))}
@@ -258,13 +254,12 @@ export function NodeExplorerPage() {
               <article className="panel evidence-panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">Edge evidence</span>
-                    <h2>{edgeDetail ? edgeDetail.edge.relation_type : "Chọn một edge"}</h2>
+                    <h2>{edgeDetail ? relationLabel(edgeDetail.edge.relation_type) : "Dẫn chứng"}</h2>
                   </div>
                   <LinkSimple size={19} />
                 </div>
                 {!edgeDetail ? (
-                  <p className="muted-copy">Click một đường nối để xem câu dẫn chứng và nguồn.</p>
+                  <p className="muted-copy">Chọn đường nối để xem nguồn.</p>
                 ) : (
                   <div className="evidence-list">
                     {edgeDetail.evidence.map((item) => (

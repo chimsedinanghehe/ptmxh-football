@@ -119,6 +119,7 @@ class TextRelationExtractor:
                 end=0,
             )
             linked.insert(0, page_span)
+        transfer_linked = self._transfer_page_mentions(doc, linked, page_entity, family_subject)
         page_club_span = (
             LinkedSpan(
                 entity_id=page_club_entity.entity_id,
@@ -161,7 +162,8 @@ class TextRelationExtractor:
                 and not any("agent" in item.roles for item in linked)
             ):
                 continue
-            arguments = extract_arguments(match, linked, page_span, page_club_span, doc)
+            argument_entities = transfer_linked if match.relation == "TRANSFERRED_TO" else linked
+            arguments = extract_arguments(match, argument_entities, page_span, page_club_span, doc)
             if (
                 arguments is not None
                 and page_span is not None
@@ -336,6 +338,47 @@ class TextRelationExtractor:
             for character in unicodedata.normalize("NFKD", value).casefold()
             if not unicodedata.combining(character)
         )
+
+    @staticmethod
+    def _transfer_page_mentions(
+        doc: Doc,
+        linked: list[LinkedSpan],
+        page_entity: Entity | None,
+        family_subject: bool,
+    ) -> list[LinkedSpan]:
+        """Link a biography subject only where its surname or safe pronoun occurs."""
+        if page_entity is None or family_subject or "player" not in page_entity.roles:
+            return linked
+        surname = page_entity.name.rsplit(" ", 1)[-1].casefold()
+        result = linked.copy()
+        occupied = {i for item in linked if item.start < item.end for i in range(item.start, item.end)}
+        for token in doc:
+            if token.i in occupied:
+                continue
+            is_surname = len(surname) >= 3 and token.text.casefold() == surname
+            is_pronoun = token.lower_ in {"he", "she", "they"} and token.dep_ in {
+                "nsubj", "nsubjpass"
+            }
+            if is_pronoun and any(
+                item.entity_type == "Person"
+                and item.entity_id != page_entity.entity_id
+                and item.start < token.i
+                for item in linked
+            ):
+                is_pronoun = False
+            if not (is_surname or is_pronoun):
+                continue
+            result.append(
+                LinkedSpan(
+                    entity_id=page_entity.entity_id,
+                    entity_type="Person",
+                    roles=tuple(page_entity.roles),
+                    name=page_entity.name,
+                    start=token.i,
+                    end=token.i + 1,
+                )
+            )
+        return sorted(result, key=lambda item: item.start)
 
     @staticmethod
     def _coordinated_targets(

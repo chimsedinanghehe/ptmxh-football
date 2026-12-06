@@ -1,9 +1,11 @@
 import type {
   ChatResponse,
+  ChatEntitySelection,
   ChatStatus,
   ChatTurn,
   CommunitiesResponse,
   CommunityGraphResponse,
+  AnalyticsReady,
   EdgeDetail,
   GraphResponse,
   NodePortrait,
@@ -34,6 +36,7 @@ async function request<T>(
 
 export const api = {
   overview: (signal?: AbortSignal) => request<OverviewResponse>("/api/overview", signal),
+  runAnalytics: () => request<AnalyticsReady>("/api/analytics/run", undefined, { method: "POST" }),
   search: (query: string, signal?: AbortSignal) =>
     request<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}&limit=12`, signal),
   portrait: (entityId: string, signal?: AbortSignal) =>
@@ -81,10 +84,15 @@ export const api = {
     request<QualityEvaluationResponse>("/api/quality", signal),
   chatStatus: (signal?: AbortSignal) =>
     request<ChatStatus>("/api/chat/status", signal),
-  chat: (message: string, history: ChatTurn[], signal?: AbortSignal) =>
+  chat: (
+    message: string,
+    history: ChatTurn[],
+    signal?: AbortSignal,
+    entitySelections: ChatEntitySelection[] = [],
+  ) =>
     request<ChatResponse>("/api/chat", signal, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, history }),
+      body: JSON.stringify({ message, history, entity_selections: entitySelections }),
     }),
 };

@@ -1,0 +1,308 @@
+runtime:
+  provider_env: LLM_PROVIDER
+  model_env: LLM_MODEL
+  parameter_count_env: LLM_PARAMETER_COUNT_B
+  require_snapshot_match: true
+
+retrieval:
+  entity_limit: 3
+  candidate_limit: 40
+  min_token_length: 3
+  max_edges: 20
+  max_citations: 8
+  max_hops: 4
+  path_limit: 3
+  direction: both
+  require_evidence: true
+  include_neighbors_for_multi_entity: false
+  analytics_top_limit: 5
+  stopwords:
+    - ai
+    - and
+    - are
+    - ao
+    - bao
+    - bo
+    - cau
+    - cho
+    - choi
+    - club
+    - cua
+    - của
+    - do
+    - does
+    - dan
+    - dat
+    - doi
+    - for
+    - gi
+    - gì
+    - how
+    - huan
+    - la
+    - là
+    - khoac
+    - lac
+    - luyen
+    - nao
+    - nhung
+    - những
+    - quoc
+    - the
+    - thi
+    - thì
+    - to
+    - tung
+    - từng
+    - tu
+    - tuyen
+    - va
+    - và
+    - vien
+    - what
+    - which
+    - who
+    - anh
+    - ay
+    - con
+    - cung
+    - da
+    - giua
+    - hoi
+    - nguoi
+    - ben
+    - co
+    - khong
+    - lai
+    - qua
+    - voi
+    - nhat
+    - sang
+    - bong
+    - nut
+    - dung
+  query_expansions:
+    clb: cau lac bo
+    hlv: huan luyen vien
+    dt: doi tuyen
+    dtqg: doi tuyen quoc gia
+    vdv: van dong vien
+    cdv: co dong vien
+    cn: chuyen nhuong
+    tm: thu mon
+    hv: hau ve
+    td: tien dao
+    nha: ngoai hang anh
+    c1: champions league
+    c2: europa league
+  # Bí danh quen dùng được đối chiếu với ID có thật trong snapshot.
+  entity_aliases:
+    cr7: wd:Q11571
+    kdb: wd:Q357984
+    psg: wd:Q483020
+    pep: wd:Q164038
+    salah: wd:Q1354960
+    barcelona: wd:Q7156
+    liverpool: wd:Q1130849
+    ronaldo nguoi bo: wd:Q11571
+    ronaldo nguoi brazil: wd:Q529207
+  relation_intents:
+    played_for_club:
+      terms:
+        - choi cho
+        - khoac ao
+        - thi dau cho
+        - da cho
+        - dau quan cho
+        - da o
+        - da ben
+        - da doi nao
+        - thi dau o
+        - doi cu cua
+      relation_types:
+        - PLAYED_FOR
+        - LOANED_TO
+    managed_club:
+      terms:
+        - dan dat
+        - hlv cua
+        - huan luyen vien cua
+        - huan luyen vien truong
+        - lam huan luyen vien
+      relation_types:
+        - MANAGED_CLUB
+    teammates:
+      terms:
+        - dong doi
+        - choi cung
+        - da chung
+        - thi dau cung
+        - thi dau chung
+        - cung thi dau
+      relation_types:
+        - TEAMMATE_OF
+    transfers:
+      terms:
+        - chuyen nhuong
+        - chuyen den
+        - chuyen tu
+      relation_types:
+        - TRANSFERRED_TO
+        - LOANED_TO
+    loans:
+      terms:
+        - cho muon
+        - tung muon
+        - doi nao muon
+      relation_types:
+        - LOANED_TO
+    coached_players:
+      terms:
+        - huan luyen ai
+        - huan luyen khong
+        - huan luyen chua
+      relation_types:
+        - COACHED_PLAYER
+  general_relation_terms:
+    - moi quan he
+    - lien he
+    - lien quan gi
+    - noi voi nhau
+    - noi qua
+    - ket noi
+    - duong di
+    - la ai
+  follow_up_terms:
+    - anh ay
+    - ong ay
+    - cau ay
+    - nguoi do
+    - cau thu nay
+    - cau thu do
+    - doi bong do
+    - cau lac bo do
+  analytics_terms:
+    - pagerank
+    - xep hang
+    - cong dong
+    - chi so mang
+    - mang xa hoi
+    - do thi
+    - graph
+    - network
+    - degree
+    - bac cua
+    - trung tam
+    - centrality
+    - nhieu ket noi
+    - ket noi nhat
+    - loai quan he
+    - bao nhieu quan he
+    - bao nhieu nguoi va doi bong
+    - xa nhau nhat
+    - quan he kieu nao
+    - nhieu edge
+    - nhieu canh
+    - pho bien nhat
+    - so dinh
+    - so canh
+    - modularity
+    - phan cum
+    - clustering
+    - duong kinh
+    - diameter
+    - hat nhan
+    - core number
+    - the gioi nho
+    - khoang cach ngan nhat
+    - small world
+    - community
+  analytics_intents:
+    overview:
+      - tong quan do thi
+      - so dinh
+      - so canh
+      - bao nhieu dinh
+      - bao nhieu canh
+      - bao nhieu nguoi va doi bong
+    relation_counts:
+      - loai quan he
+      - bao nhieu quan he
+      - quan he nao
+      - quan he kieu nao
+      - nhieu edge
+      - pho bien nhat
+    degree:
+      - degree
+      - degree centrality
+      - bac cua
+      - trung tam
+      - nhieu ket noi
+      - ket noi nhat
+    pagerank:
+      - pagerank
+    community:
+      - cong dong
+      - modularity
+      - community
+    network_shape:
+      - small world
+      - xa nhau nhat
+      - the gioi nho
+      - khoang cach ngan nhat
+      - duong kinh
+      - diameter
+      - clustering
+      - he so phan cum
+
+generation:
+  history_limit: 6
+  semantic_classifier_enabled: true
+  max_tokens: 400
+  response_language: Vietnamese
+  prompt_path: config/chat_prompt.txt
+  insufficient_evidence_message: Snapshot hiện tại không có đủ dữ liệu đã kiểm chứng để trả lời câu hỏi này.
+
+providers:
+  openai:
+    api_style: responses
+    model_env: OPENAI_MODEL
+    default_model: gpt-6.2-astra
+    api_key_env: OPENAI_API_KEY
+    timeout_seconds: 30
+    max_retries: 2
+  google:
+    api_style: google
+    model_env: GEMINI_MODEL
+    default_model: gemini-3.8-flash
+    api_key_env: GEMINI_API_KEY
+    timeout_seconds: 30
+    max_retries: 2
+  openrouter:
+    api_style: chat_completions
+    model_env: OPENROUTER_MODEL
+    default_model: liquid/lfm-3-1.7b:free
+    min_completion_tokens_by_model:
+      liquid/lfm-3-1.7b:free: 8192
+    api_key_env: OPENROUTER_API_KEY
+    base_url_env: OPENROUTER_BASE_URL
+    default_base_url: https://openrouter.ai/api/v1
+    timeout_seconds: 60
+    max_retries: 2
+  9router:
+    api_style: chat_completions
+    model_env: NINE_ROUTER_MODEL
+    default_model: ""
+    api_key_env: NINE_ROUTER_API_KEY
+    base_url_env: NINE_ROUTER_BASE_URL
+    default_base_url: http://localhost:20128/v1
+    timeout_seconds: 30
+    max_retries: 2
+  ollama:
+    api_style: chat_completions
+    model_env: OLLAMA_MODEL
+    default_model: qwen2.5:7b
+    base_url_env: OLLAMA_BASE_URL
+    default_base_url: http://127.0.0.1:11434/v1
+    timeout_seconds: 60
+    max_retries: 1

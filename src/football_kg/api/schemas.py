@@ -199,9 +199,20 @@ class ChatTurn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
+class ChatEntitySelection(BaseModel):
+    mention: str = Field(min_length=1, max_length=160)
+    entity_id: str = Field(min_length=1, max_length=200)
+
+
+class ChatClarification(BaseModel):
+    mention: str
+    choices: list[EntitySummary]
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
-    history: list[ChatTurn] = Field(default_factory=list, max_length=6)
+    history: list[ChatTurn] = Field(default_factory=list)
+    entity_selections: list[ChatEntitySelection] = Field(default_factory=list, max_length=3)
 
 
 class ChatCitation(BaseModel):
@@ -226,6 +237,7 @@ class ChatResponse(BaseModel):
     citations: list[ChatCitation] = Field(default_factory=list)
     paths: list[PathResult] = Field(default_factory=list)
     network_insights: list[str] = Field(default_factory=list)
+    clarification: ChatClarification | None = None
 
 
 class ChatStatusResponse(BaseModel):

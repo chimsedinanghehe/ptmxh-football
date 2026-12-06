@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if ! command -v cypher-shell >/dev/null 2>&1; then
-  echo "cypher-shell is unavailable; use the NetworkX fallback documented in docs/architecture/GRAPH_ALGORITHMS.md"
+  echo "cypher-shell is unavailable; use the NetworkX fallback documented in docs/architecture/DATA_SNAPSHOT_ANALYTICS.md"
   exit 2
 fi
 

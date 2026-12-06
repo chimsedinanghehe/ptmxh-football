@@ -4,7 +4,7 @@
 > quan hệ. Bản chạy hiện tại mở rộng thêm `REPRESENTED_BY` và
 > `LEFT_CLUB_DUE_TO_CONFLICT` theo yêu cầu đề tài; các mẫu mạnh được tự chấp nhận sau role,
 > context, negation/hypothetical/rumour gates vì hiện chưa thể duyệt tay. Xem số liệu thật và
-> giới hạn đánh giá trong `docs/planning/PROGRESS.md` và ontology hiện hành trong
+> giới hạn đánh giá trong `docs/WORKLOG.md` và ontology hiện hành trong
 > `docs/architecture/RELATION_ONTOLOGY.md`.
 >
 > **Cập nhật chính sách nguồn:** production chỉ sử dụng trang Wikipedia. Agent, môi giới
@@ -33,7 +33,7 @@ Bạn là kỹ sư triển khai toàn bộ repository. Thực hiện từng giai
 7. Viết tests trước hoặc song song cùng từng module. Chạy test trên fixture trước khi crawl diện rộng. Ghi log, số bản ghi được chấp nhận/từ chối, lý do từ chối.
 8. Không được giả định Graph Data Science đã cài sẵn hoặc được cấp phép. Hỗ trợ fallback NetworkX cho thuật toán cơ bản; hướng dẫn kiểm tra GDS trước khi bật.
 9. Dùng phiên bản thư viện tương thích được pin qua lockfile hoặc requirements với mức version ổn định, kiểm tra tài liệu hiện hành; không cố định bừa phiên bản Neo4j/GDS dễ xung đột.
-10. Khi hoàn tất mỗi milestone, cập nhật checklist `docs/planning/PROGRESS.md`, số liệu thực tế trong `outputs/metrics/` và hướng dẫn chạy. Không khẳng định chức năng đã hoàn tất nếu chưa được chạy và kiểm tra.
+10. Khi hoàn tất mỗi milestone, cập nhật `docs/WORKLOG.md`, số liệu thực tế trong `outputs/metrics/` và hướng dẫn chạy. Không khẳng định chức năng đã hoàn tất nếu chưa được chạy và kiểm tra.
 
 ### Định nghĩa hoàn thành chính
 
@@ -347,7 +347,6 @@ Giai đoạn đầu chỉ nhập production nếu `accepted` qua rule mạnh ho�
 ```text
 football-relation-kg/
 ├── README.md
-├── PROJECT_PLAN.md                 # liên kết tới bản canonical trong docs/planning
 ├── pyproject.toml                  # project metadata + dependencies, tool settings
 ├── uv.lock / requirements.lock     # chọn 1, pin phiên bản thực tế
 ├── .env.example
@@ -447,20 +446,19 @@ football-relation-kg/
 │   └── check_neo4j_gds.sh
 ├── docs/
 │   ├── README.md
+│   ├── WORKLOG.md
 │   ├── architecture/
 │   │   ├── DATA_DICTIONARY.md
 │   │   ├── RELATION_ONTOLOGY.md
 │   │   ├── NLP_RULES.md
-│   │   └── GRAPH_ALGORITHMS.md
+│   │   └── DATA_SNAPSHOT_ANALYTICS.md
 │   ├── data/
 │   │   └── DATA_SOURCES.md
 │   ├── operations/
 │   │   └── ARTICLE_INSPECTOR.md
 │   ├── planning/
 │   │   ├── PROJECT_PLAN.md
-│   │   ├── PROGRESS.md
-│   │   ├── REPORT_OUTLINE.md
-│   │   └── TEAM_ASSIGNMENTS.md
+│   │   └── INCREMENTAL_PIPELINE_PLAN.md
 │   └── quality/
 │       └── EVALUATION.md
 └── outputs/
@@ -753,7 +751,8 @@ Không tự chèn email, token hoặc thông tin cá nhân thật trong repo. Gi
 | Member C — Graph engineering | schema, suy diễn theo thời gian, Neo4j import, integrity tests | `extraction/`, `storage/`, graph |
 | Member D — Analytics & reporting | thống kê mạng, gold annotations, visualization, báo cáo | `analysis/`, `evaluation/`, docs |
 
-Nếu ít hơn 4 thành viên, gộp vai trò theo khả năng. `docs/planning/TEAM_ASSIGNMENTS.md` cần ghi **tên và phần việc thật**; đừng điền tên hoặc kết quả giả.
+Nếu ít hơn 4 thành viên, gộp vai trò theo khả năng. Phân công thực tế được ghi trong
+`docs/WORKLOG.md` và báo cáo; đừng điền tên hoặc kết quả giả.
 
 ---
 
@@ -935,7 +934,7 @@ Không chỉ chụp hình Neo4j với hàng nghìn nút chồng lên nhau; chọ
 4. Script thống kê và hình minh họa kèm kết quả chạy có timestamp.
 5. Bản báo cáo ≥10 trang có bảng phân công nhóm và link GitHub.
 6. Script GDS/NetworkX để mở rộng cho Degree, Betweenness, Louvain, Shortest Path và Link Prediction baseline về sau.
-7. `docs/planning/PROGRESS.md` liệt kê milestone hoàn thành/chưa hoàn thành, blocker và các số liệu có thật.
+7. `docs/WORKLOG.md` liệt kê công việc hoàn thành/chưa hoàn thành, blocker và bằng chứng thật.
 
 ### Định nghĩa chất lượng triển khai
 
@@ -964,4 +963,4 @@ Các liên kết này dành cho Codex tra cứu API tương ứng; khi triển k
 
 ## 19. PROMPT MẪU ĐỂ DÁN CHO CODEX
 
-> Hãy đọc toàn bộ file `PROJECT_PLAN.md` trong repo này. Triển khai dự án theo đúng đặc tả, **tuyệt đối không dùng LLM để trích xuất quan hệ**, chỉ dùng spaCy NER/Matcher/DependencyMatcher, quy tắc xử lý Infobox và suy diễn thời gian có bằng chứng. Khởi tạo repository, environment, cấu hình, Pydantic schemas, fixtures và tests trước. Sau đó làm pipeline Wikipedia crawl → preprocessing → entity linking → relation candidates → validation → exported graph → Neo4j → statistics. Làm tuần tự theo milestone M0–M5, ghi tiến độ và output thực trong `docs/planning/PROGRESS.md`. Không bịa dữ liệu để đạt KPI. Nếu không truy cập Internet/Neo4j, vẫn hoàn thành offline fixture pipeline và hướng dẫn chạy production, đồng thời ghi rõ phần chưa được kiểm thử. Khi mỗi bước hoàn tất, chạy tests, sửa lỗi, rồi chuyển bước. Kết thúc tạo README với đầy đủ lệnh chạy và bảng tình trạng nghiệm thu.
+> Hãy đọc toàn bộ file `docs/planning/PROJECT_PLAN.md` trong repo này. Triển khai dự án theo đúng đặc tả, **tuyệt đối không dùng LLM để trích xuất quan hệ**, chỉ dùng spaCy NER/Matcher/DependencyMatcher, quy tắc xử lý Infobox và suy diễn thời gian có bằng chứng. Khởi tạo repository, environment, cấu hình, Pydantic schemas, fixtures và tests trước. Sau đó làm pipeline Wikipedia crawl → preprocessing → entity linking → relation candidates → validation → exported graph → Neo4j → statistics. Làm tuần tự theo milestone M0–M5, ghi tiến độ và output thực trong `docs/WORKLOG.md`. Không bịa dữ liệu để đạt KPI. Nếu không truy cập Internet/Neo4j, vẫn hoàn thành offline fixture pipeline và hướng dẫn chạy production, đồng thời ghi rõ phần chưa được kiểm thử. Khi mỗi bước hoàn tất, chạy tests, sửa lỗi, rồi chuyển bước. Kết thúc tạo README với đầy đủ lệnh chạy và bảng tình trạng nghiệm thu.

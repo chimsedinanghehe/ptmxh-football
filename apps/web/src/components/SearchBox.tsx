@@ -2,6 +2,7 @@ import { MagnifyingGlass, X } from "@phosphor-icons/react";
 import { useEffect, useId, useState } from "react";
 import { api } from "../api";
 import type { EntitySummary } from "../types";
+import { entityTypeLabel, roleLabel } from "../displayLabels";
 
 type SearchBoxProps = {
   label: string;
@@ -91,11 +92,11 @@ export function SearchBox({
       {focused && query.trim().length >= 2 && status !== "idle" && (
         <div id={`${inputId}-results`} className="search-results" role="listbox">
           {status === "loading" ? (
-            <div className="search-result-status">Đang tìm trong accepted graph...</div>
+            <div className="search-result-status">Đang tìm...</div>
           ) : status === "error" ? (
             <div className="search-result-status search-result-error">Không thể tải kết quả.</div>
           ) : results.length === 0 ? (
-            <div className="search-result-status">Không tìm thấy accepted entity phù hợp.</div>
+            <div className="search-result-status">Không tìm thấy thực thể phù hợp.</div>
           ) : (
             results.map((entity) => (
               <button
@@ -111,10 +112,10 @@ export function SearchBox({
                   setStatus("idle");
                 }}
               >
-                <span className="entity-mark">{entity.entity_type === "Club" ? "CLB" : "NV"}</span>
+                <span className="entity-mark">{entity.entity_type === "Club" ? "CLB" : "CN"}</span>
                 <span>
                   <strong>{entity.name}</strong>
-                  <small>{[entity.entity_type, ...entity.roles].join(" · ")}</small>
+                  <small>{[entityTypeLabel(entity.entity_type), ...entity.roles.map(roleLabel)].join(" · ")}</small>
                 </span>
               </button>
             ))

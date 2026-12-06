@@ -19,7 +19,7 @@ from football_kg.preprocessing.roster_parser import parse_squad_tables, season_p
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
 
 
-PREPROCESS_VERSION = 1
+PREPROCESS_VERSION = 2
 _PREPROCESS_VERSION_FIELD = "_preprocess_version"
 
 
@@ -71,6 +71,11 @@ def preprocess_page(page: dict[str, object]) -> dict[str, object]:
     person_roles = infer_person_roles(html, career, soup)
     if entity_type_hint is None and person_roles:
         entity_type_hint = "Person"
+    season_context = season_page_context(str(page.get("title") or ""))
+    if season_context is not None:
+        # A club-season article contains squad data, but is not a club entity.
+        entity_type_hint = None
+        person_roles = []
     anchors = extract_anchors(html, soup)
     agent_mentions = parse_agent_mentions(html, soup)
     relation_people = parse_relation_person_mentions(html, soup)
@@ -79,7 +84,6 @@ def preprocess_page(page: dict[str, object]) -> dict[str, object]:
         if entity_type_hint == "Club"
         else []
     )
-    season_context = season_page_context(str(page.get("title") or ""))
     roster_records = (
         parse_squad_tables(
             html,

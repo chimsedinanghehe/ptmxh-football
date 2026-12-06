@@ -1,7 +1,10 @@
 import { ArrowSquareOut, Brain, PaperPlaneTilt, ShieldCheck } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
-import type { ChatCitation, ChatStatus, ChatTurn, PathResult } from "../types";
+import { relationLabel } from "../displayLabels";
+import type { ChatCitation, ChatClarification, ChatEntitySelection, ChatStatus, ChatTurn, PathResult } from "../types";
+
+type QuestionRequest = { message: string; history: ChatTurn[]; selections: ChatEntitySelection[] };
 
 type DisplayMessage = ChatTurn & {
   citations?: ChatCitation[];
@@ -12,13 +15,21 @@ type DisplayMessage = ChatTurn & {
   hops?: number;
   paths?: PathResult[];
   networkInsights?: string[];
+  clarification?: ChatClarification;
+  request?: QuestionRequest;
 };
 
 const suggestions = [
   "Rivaldo từng chơi cho những câu lạc bộ nào?",
   "Mối quan hệ giữa Lionel Messi và FC Barcelona là gì?",
-  "Những loại quan hệ nào có nhiều edge nhất?",
+  "Những loại quan hệ nào xuất hiện nhiều nhất?",
 ];
+
+function evidenceStatus(value?: string, grounded?: boolean) {
+  return value === "fully_grounded" || (!value && grounded)
+    ? "Có dẫn chứng"
+    : "Chưa đủ dẫn chứng";
+}
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   return text
@@ -84,25 +95,26 @@ export function InsightsPage() {
     const history = messages.slice(-6).map(({ role, content }) => ({ role, content }));
     setMessages((current) => [...current, { role: "user", content: message }]);
     setQuestion("");
+    await send({ message, history, selections: [] });
+  }
+
+  async function send(request: QuestionRequest, selectedName?: string) {
     setError(null);
     setBusy(true);
     try {
-      const response = await api.chat(message, history);
-      setMessages((current) => [
-        ...current,
-        {
-          role: "assistant",
-          content: response.answer,
-          citations: response.citations,
-          snapshotId: response.snapshot_id,
-          grounded: response.grounded,
-          groundingStatus: response.grounding_status,
-          reasoningType: response.reasoning_type,
-          hops: response.hops,
-          paths: response.paths,
-          networkInsights: response.network_insights,
-        },
-      ]);
+      const response = await api.chat(request.message, request.history, undefined, request.selections);
+      setMessages((current) => {
+        const next: DisplayMessage[] = [...current];
+        if (selectedName) next.push({ role: "user", content: selectedName });
+        next.push({
+          role: "assistant", content: response.answer, citations: response.citations,
+          snapshotId: response.snapshot_id, grounded: response.grounded,
+          groundingStatus: response.grounding_status, reasoningType: response.reasoning_type,
+          hops: response.hops, paths: response.paths, networkInsights: response.network_insights,
+          clarification: response.clarification ?? undefined, request,
+        });
+        return next;
+      });
     } catch (value) {
       setError(value instanceof Error ? value.message : "Chatbot không thể trả lời");
     } finally {
@@ -110,23 +122,27 @@ export function InsightsPage() {
     }
   }
 
+  function selectEntity(message: DisplayMessage, choice: { entity_id: string; name: string }) {
+    if (busy || !message.request || !message.clarification) return;
+    const { request, clarification } = message;
+    const mention = clarification.mention;
+    const selections = request.selections.filter((item) => item.mention !== mention);
+    void send({ ...request, selections: [...selections, { mention, entity_id: choice.entity_id }] }, choice.name);
+  }
+
   return (
     <div className="page-stack insights-page">
       <header className="page-header insights-header">
         <div>
-          <span className="eyebrow">AI Insights</span>
-          <h1>Hỏi đáp trên accepted graph</h1>
-          <p>Câu trả lời dùng facts và evidence từ snapshot hiện tại, kèm nguồn Wikipedia.</p>
+          <h1>Hỏi đáp về mạng quan hệ</h1>
         </div>
         <div className={`chat-status ${status?.configured ? "ready" : "missing"}`}>
           <span />
-          {status?.configured
-            ? `${status.provider} · ${status.model} · đã cấu hình`
-            : `Chưa cấu hình API key cho ${status?.provider ?? "provider"}`}
+          {status === null ? "Đang kiểm tra..." : status.configured ? "Sẵn sàng" : "Chưa sẵn sàng"}
         </div>
         {status?.configured && !status.meets_9b_requirement && (
           <div className="model-rubric-warning">
-            Chưa xác minh model ≤9B. Hãy chọn model có tài liệu chính thức và cấu hình LLM_PARAMETER_COUNT_B.
+            Cấu hình AI chưa được xác minh theo yêu cầu của dự án.
           </div>
         )}
       </header>
@@ -136,8 +152,7 @@ export function InsightsPage() {
           {messages.length === 0 && (
             <div className="chat-welcome">
               <Brain size={36} weight="duotone" />
-              <h2>Khám phá Football KG</h2>
-              <p>Hỏi về cầu thủ, huấn luyện viên, câu lạc bộ, đường đi và bằng chứng.</p>
+              <h2>Bạn muốn tìm hiểu điều gì?</h2>
               <div className="chat-suggestions">
                 {suggestions.map((item) => (
                   <button key={item} type="button" onClick={() => setQuestion(item)}>{item}</button>
@@ -151,16 +166,24 @@ export function InsightsPage() {
               {message.role === "assistant"
                 ? <FormattedAnswer content={message.content} />
                 : <div className="chat-copy">{message.content}</div>}
-              {message.role === "assistant" && (
+              {message.clarification && message.request && index === messages.length - 1 && (
+                <div className="chat-suggestions">
+                  {message.clarification.choices.map((choice) => (
+                    <button key={choice.entity_id} type="button" disabled={busy} onClick={() => selectEntity(message, choice)}>
+                      {choice.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {message.role === "assistant" && !message.clarification && (
                 <div className="chat-meta">
-                  <span><ShieldCheck size={15} /> {message.groundingStatus ?? (message.grounded ? "fully_grounded" : "insufficient_evidence")}</span>
-                  <span>{message.reasoningType} · {message.hops ?? 0} hop</span>
-                  <span>Snapshot {message.snapshotId}</span>
+                  <span><ShieldCheck size={15} /> {evidenceStatus(message.groundingStatus, message.grounded)}</span>
+                  {!!message.hops && <span>{message.hops} bước</span>}
                 </div>
               )}
               {!!message.paths?.length && (
                 <div className="chat-reasoning">
-                  <strong>Đường suy luận trên graph</strong>
+                  <strong>Đường liên kết</strong>
                   {message.paths.map((path, pathIndex) => (
                     <div className="reasoning-path" key={`${index}-path-${pathIndex}`}>
                       {path.nodes.map((node, nodeIndex) => (
@@ -169,13 +192,13 @@ export function InsightsPage() {
                           {nodeIndex < path.edges.length && (
                             <span className="reasoning-edge">
                               {path.edges[nodeIndex].source_id === node.entity_id
-                                ? `${path.edges[nodeIndex].relation_type} →`
-                                : `← ${path.edges[nodeIndex].relation_type}`}
+                                ? `${relationLabel(path.edges[nodeIndex].relation_type)} →`
+                                : `← ${relationLabel(path.edges[nodeIndex].relation_type)}`}
                             </span>
                           )}
                         </div>
                       ))}
-                      <small>{path.hops} hop</small>
+                      <small>{path.hops} bước</small>
                     </div>
                   ))}
                 </div>
@@ -199,7 +222,7 @@ export function InsightsPage() {
               )}
             </article>
           ))}
-          {busy && <div className="chat-thinking"><span /><span /><span /> Đang truy vấn graph và evidence</div>}
+          {busy && <div className="chat-thinking"><span /><span /><span /> Đang tìm câu trả lời...</div>}
           <div ref={endRef} />
         </div>
 
@@ -223,7 +246,6 @@ export function InsightsPage() {
             <PaperPlaneTilt size={20} weight="fill" />
           </button>
         </form>
-        <div className="chat-disclaimer">AI chỉ diễn giải accepted snapshot; không tạo hoặc sửa knowledge graph.</div>
       </section>
     </div>
   );

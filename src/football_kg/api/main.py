@@ -5,13 +5,16 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from football_kg.analysis.batch import run_analytics_batch
 from football_kg.api.repository import GraphRepository
 from football_kg.api.schemas import (
+    AnalyticsReady,
     AnalyticsStatusResponse,
     ChatRequest,
     ChatResponse,
@@ -27,7 +30,11 @@ from football_kg.api.schemas import (
     SearchResponse,
 )
 from football_kg.chat import ChatNotConfiguredError, ChatProviderError, ChatService
+from football_kg.chat.neo4j_repository import Neo4jChatRepository
+from football_kg.config import load_chat_settings
 from football_kg.evaluation.quality_metrics import schema_quality_metrics
+from football_kg.storage.neo4j_client import driver_from_env
+from football_kg.storage.neo4j_queries import Neo4jQueryService
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -44,7 +51,13 @@ def _load_env(path: Path = PROJECT_ROOT / ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip())
 
 
-def create_app(data_dir: str | Path | None = None) -> FastAPI:
+def create_app(
+    data_dir: str | Path | None = None,
+    *,
+    chat_repository: Neo4jChatRepository | None = None,
+    chat_service_instance: ChatService | None = None,
+    connect_chat_backend: bool = True,
+) -> FastAPI:
     default_snapshot_dir = PROJECT_ROOT / "data" / "snapshots"
     default_data_dir = (
         default_snapshot_dir
@@ -59,16 +72,36 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.repository = GraphRepository(resolved_data_dir)
-        app.state.chat_service = ChatService()
-        yield
+        graph_repository = GraphRepository(resolved_data_dir)
+        chat_config_path = Path(os.getenv("CHAT_CONFIG_PATH", "config/chat.yaml"))
+        if not chat_config_path.is_absolute():
+            chat_config_path = PROJECT_ROOT / chat_config_path
+        chat_settings = load_chat_settings(chat_config_path)
+        app.state.repository = graph_repository
+        app.state.chat_service = chat_service_instance or ChatService(settings=chat_settings)
+        app.state.chat_repository = chat_repository
+        neo4j_driver = None
+        if app.state.chat_repository is None and connect_chat_backend:
+            neo4j_driver = driver_from_env()
+            neo4j_driver.verify_connectivity()
+            app.state.chat_repository = Neo4jChatRepository(
+                Neo4jQueryService(neo4j_driver),
+                expected_snapshot_id=graph_repository.snapshot_id,
+                require_snapshot_match=chat_settings.runtime.require_snapshot_match,
+            )
+        try:
+            yield
+        finally:
+            if neo4j_driver is not None:
+                neo4j_driver.close()
 
     application = FastAPI(
         title="Football Network Explorer API",
         version="0.1.0",
-        description="Read-only API over the accepted Football Knowledge Graph snapshot.",
+        description="API over the accepted Football Knowledge Graph snapshot and its analytics cache.",
         lifespan=lifespan,
     )
+    application.state.analytics_lock = Lock()
     origins = os.getenv(
         "FOOTBALL_KG_CORS_ORIGINS",
         "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173",
@@ -86,6 +119,15 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     def chat_service(request: Request) -> ChatService:
         return request.app.state.chat_service
+
+    def chat_repository_dependency(request: Request) -> Neo4jChatRepository:
+        repo = request.app.state.chat_repository
+        if repo is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Neo4j chat repository chưa được kết nối",
+            )
+        return repo
 
     def require_entity(repo: GraphRepository, entity_id: str) -> None:
         if entity_id not in repo.entities:
@@ -200,16 +242,45 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
         return repo.community_graph(community_id, nucleus_only=nucleus_only, limit=limit)
 
+    @application.post("/api/analytics/run", response_model=AnalyticsReady)
+    def run_analytics(request: Request) -> AnalyticsReady:
+        lock: Lock = request.app.state.analytics_lock
+        if not lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="Analytics batch đang được chạy")
+        try:
+            if not (
+                (resolved_data_dir / "latest.json").is_file()
+                or (resolved_data_dir / "manifest.json").is_file()
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cần có snapshot hợp lệ trước khi tính analytics batch",
+                )
+            run_analytics_batch(resolved_data_dir)
+            refreshed_repository = GraphRepository(resolved_data_dir)
+            request.app.state.repository = refreshed_repository
+            analytics = refreshed_repository.analytics_status()
+            if analytics.status != "ready":
+                raise HTTPException(status_code=500, detail="Không đọc được analytics cache vừa tạo")
+            return analytics
+        except HTTPException:
+            raise
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Không thể chạy analytics batch: {exc}") from exc
+        finally:
+            lock.release()
+
     @application.get("/api/chat/status", response_model=ChatStatusResponse)
     def chat_status(
-        repo: GraphRepository = Depends(repository),
+        request: Request,
         service: ChatService = Depends(chat_service),
     ) -> ChatStatusResponse:
+        repo = request.app.state.chat_repository
         return ChatStatusResponse(
-            configured=service.configured,
+            configured=service.configured and repo is not None,
             provider=service.provider,
             model=service.model,
-            snapshot_id=repo.snapshot_id,
+            snapshot_id=repo.snapshot_id if repo is not None else "",
             parameter_count_b=service.parameter_count_b,
             meets_9b_requirement=service.meets_9b_requirement,
         )
@@ -217,7 +288,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @application.post("/api/chat", response_model=ChatResponse)
     def chat(
         payload: ChatRequest,
-        repo: GraphRepository = Depends(repository),
+        repo: Neo4jChatRepository = Depends(chat_repository_dependency),
         service: ChatService = Depends(chat_service),
     ) -> ChatResponse:
         try:

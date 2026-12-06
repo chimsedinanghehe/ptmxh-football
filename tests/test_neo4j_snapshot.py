@@ -105,6 +105,13 @@ def test_sync_snapshot_imports_metrics_evidence_and_snapshot_metadata(tmp_path: 
         parameters for query, parameters in calls if "MERGE (a)-[r:PLAYED_FOR" in query
     )
     assert relation_parameters["rows"][0]["properties"]["snapshot_id"] == snapshot.snapshot_id
+    snapshot_parameters = next(
+        parameters for query, parameters in calls if "MERGE (s:GraphSnapshot" in query
+    )
+    assert snapshot_parameters["properties"]["analytics_contract_version"] == 1
+    assert snapshot_parameters["properties"]["community_count"] >= 1
+    assert "modularity" in snapshot_parameters["properties"]
+    assert "is_small_world" in snapshot_parameters["properties"]
 
 
 def test_neo4j_query_layer_returns_search_graph_paths_and_evidence() -> None:
@@ -125,6 +132,22 @@ def test_neo4j_query_layer_returns_search_graph_paths_and_evidence() -> None:
             return [{"center": center, "nodes": [center, neighbor], "edges": [edge]}]
         if "MATCH path=" in query:
             return [{"hops": 1, "nodes": [center, neighbor], "edges": [edge]}]
+        if "RETURN source{.*} AS source" in query:
+            return [
+                {
+                    "source": center,
+                    "edge": edge,
+                    "target": neighbor,
+                    "evidence": [
+                        {
+                            "evidence_id": "ev:1",
+                            "source_url": "https://example.test/source",
+                            "sentence": "Alpha and Beta are connected.",
+                            "retrieved_at": "2026-01-01T00:00:00+00:00",
+                        }
+                    ],
+                }
+            ]
         if "OPTIONAL MATCH (item:Evidence)" in query:
             return [{"edge": edge, "evidence": [{"evidence_id": "ev:1"}]}]
         return []
@@ -138,3 +161,65 @@ def test_neo4j_query_layer_returns_search_graph_paths_and_evidence() -> None:
     assert graph["edges"] == [edge]
     assert service.paths("wd:a", "wd:b", direction="outgoing")[0]["hops"] == 1
     assert service.evidence("edge:1")["evidence"][0]["evidence_id"] == "ev:1"
+    context = service.context_edges(
+        ["wd:a", "wd:b"],
+        ["edge:1"],
+        limit=5,
+        relation_types={"TEAMMATE_OF"},
+        include_neighbors=False,
+    )
+    assert context[0]["evidence"][0]["evidence_id"] == "ev:1"
+
+
+def test_graph_analytics_returns_rankings_and_snapshot_scoped_aggregates() -> None:
+    snapshot = {
+        "snapshot_id": "snapshot:active",
+        "node_count": 3540,
+        "edge_count": 27992,
+        "community_count": 21,
+        "modularity": 0.68,
+        "diameter": 11,
+    }
+    degree_leader = {
+        "entity_id": "wd:degree",
+        "name": "Degree Leader",
+        "degree": 312,
+        "pagerank": 0.01,
+    }
+    pagerank_leader = {
+        "entity_id": "wd:pagerank",
+        "name": "PageRank Leader",
+        "degree": 280,
+        "pagerank": 0.02,
+    }
+
+    def handler(query: str, parameters: dict[str, Any]) -> list[dict[str, Any]]:
+        assert "GraphSnapshot {active:true}" in query
+        if "RETURN snapshot{.*}" in query:
+            return [{"snapshot": snapshot}]
+        if "type(rel) AS relation_type" in query:
+            return [
+                {"relation_type": "PLAYED_FOR", "edge_count": 9567},
+                {"relation_type": "TEAMMATE_OF", "edge_count": 6628},
+            ]
+        if "ORDER BY node.degree DESC" in query:
+            assert parameters["limit"] == 5
+            return [{"entity": degree_leader}]
+        if "ORDER BY node.pagerank DESC" in query:
+            return [{"entity": pagerank_leader}]
+        if "RETURN node.community_id AS community_id" in query:
+            return [{"community_id": "community:0003", "size": 412}]
+        raise AssertionError(f"Unexpected analytics query: {query}")
+
+    analytics = Neo4jQueryService(FakeDriver(handler)).graph_analytics(limit=5)
+
+    assert analytics["snapshot"]["edge_count"] == 27992
+    assert analytics["relation_counts"][0] == {
+        "relation_type": "PLAYED_FOR",
+        "edge_count": 9567,
+    }
+    assert analytics["top_degree"][0]["entity"]["name"] == "Degree Leader"
+    assert analytics["top_pagerank"][0]["entity"]["name"] == "PageRank Leader"
+    assert analytics["communities"] == [
+        {"community_id": "community:0003", "size": 412}
+    ]

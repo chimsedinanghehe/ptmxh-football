@@ -5,10 +5,18 @@ from fastapi.testclient import TestClient
 
 from football_kg.analysis.batch import run_analytics_batch
 from football_kg.api.main import create_app
-from football_kg.api.repository import GraphRepository
-from football_kg.api.schemas import ChatRequest
+from football_kg.api.schemas import (
+    ChatRequest,
+    EntitySummary,
+    EvidenceItem,
+    GraphEdge,
+    PathResult,
+)
+from football_kg.chat.entity_resolution import EntityNameIndex
+from football_kg.chat.neo4j_repository import EvidenceBackedEdge, RetrievedEntity
 from football_kg.chat.service import ChatService
 from football_kg.chat.retrieval import _mentioned_entities, retrieve_graph_context
+from football_kg.config import load_chat_settings
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
@@ -98,9 +106,74 @@ def _write_graph(root: Path) -> tuple[str, str]:
     return str(relations[0].edge_id), str(relations[1].edge_id)
 
 
+class StubChatRepository:
+    snapshot_id = "test-snapshot"
+
+    def __init__(self, entities: list[EntitySummary] | None = None) -> None:
+        self.player = EntitySummary(
+            entity_id="wd:player",
+            entity_type="Person",
+            name="Álvaro Player",
+            canonical_title="Alvaro Player",
+            aliases=["A. Player"],
+            roles=["player"],
+        )
+        self.club = EntitySummary(
+            entity_id="wd:club",
+            entity_type="Club",
+            name="Northbridge FC",
+            roles=["club"],
+        )
+        self.entities = entities or [self.player, self.club]
+        self.entity_name_index = EntityNameIndex(self.search_entities("", limit=len(self.entities)))
+        self.edge = GraphEdge(
+            edge_id="edge:played-for",
+            source_id=self.player.entity_id,
+            target_id=self.club.entity_id,
+            relation_type="PLAYED_FOR",
+            evidence_count=1,
+            source_urls=["https://example.test/alvaro"],
+        )
+        self.evidence = EvidenceItem(
+            evidence_id="ev:played-for",
+            source_url="https://example.test/alvaro",
+            section="Career",
+            sentence="Álvaro Player played for Northbridge FC.",
+            retrieved_at="2026-01-01T00:00:00+00:00",
+        )
+        self.second_evidence = EvidenceItem(
+            evidence_id="ev:played-for-2",
+            source_url="https://example.test/northbridge",
+            section="Players",
+            sentence="Northbridge FC listed Álvaro Player in its squad.",
+            retrieved_at="2026-01-01T00:00:00+00:00",
+        )
+
+    def search_entities(self, _terms: str, *, limit: int) -> list[RetrievedEntity]:
+        return [
+            RetrievedEntity(summary=entity, metrics={"entity_id": entity.entity_id})
+            for entity in self.entities[:limit]
+        ]
+
+    def paths(self, *_args, **_kwargs) -> list[PathResult]:
+        return [
+            PathResult(hops=1, nodes=[self.player, self.club], edges=[self.edge])
+        ]
+
+    def context_edges(self, *_args, limit: int, **_kwargs) -> list[EvidenceBackedEdge]:
+        return [
+            EvidenceBackedEdge(
+                source=self.player,
+                edge=self.edge,
+                target=self.club,
+                evidence=[self.evidence, self.second_evidence],
+            )
+        ][:limit]
+
+
 def test_api_exposes_only_accepted_graph_and_placeholder_analytics(tmp_path: Path) -> None:
     _write_graph(tmp_path)
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
         overview = client.get("/api/overview").json()
         search = client.get("/api/search", params={"q": "alvaro"}).json()
         hidden = client.get("/api/search", params={"q": "Hidden"}).json()
@@ -119,9 +192,10 @@ def test_api_exposes_automatic_quality_without_claiming_manual_scores(
     tmp_path: Path, monkeypatch
 ) -> None:
     _write_graph(tmp_path)
+    monkeypatch.setenv("CHAT_CONFIG_PATH", str(Path("config/chat.yaml").resolve()))
     monkeypatch.setattr("football_kg.api.main.PROJECT_ROOT", tmp_path)
 
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
         response = client.get("/api/quality")
 
     assert response.status_code == 200
@@ -134,7 +208,7 @@ def test_api_exposes_automatic_quality_without_claiming_manual_scores(
 
 def test_api_returns_graph_paths_and_edge_evidence(tmp_path: Path) -> None:
     played_for_id, _ = _write_graph(tmp_path)
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
         graph = client.get("/api/nodes/wd:club/graph", params={"hops": 1}).json()
         paths = client.get(
             "/api/paths",
@@ -170,15 +244,18 @@ def test_api_reads_precomputed_snapshot_analytics(tmp_path: Path) -> None:
     manifest = build_snapshot(processed, snapshots)
     run_analytics_batch(snapshots)
 
-    with TestClient(create_app(snapshots)) as client:
+    with TestClient(create_app(snapshots, connect_chat_backend=False)) as client:
         overview = client.get("/api/overview").json()
         portrait = client.get("/api/nodes/wd:player").json()
+        rerun = client.post("/api/analytics/run")
 
     assert overview["data_status"]["snapshot_id"] == manifest.snapshot_id
     assert overview["data_status"]["analytics"]["status"] == "ready"
     assert portrait["analytics"]["status"] == "ready"
     assert portrait["analytics"]["pagerank"] > 0
     assert "analytics" not in portrait["data_gaps"]
+    assert rerun.status_code == 200
+    assert rerun.json()["small_world"]["average_shortest_path"] > 0
 
 
 def test_api_exposes_community_graph_and_local_nucleus(tmp_path: Path) -> None:
@@ -188,7 +265,7 @@ def test_api_exposes_community_graph_and_local_nucleus(tmp_path: Path) -> None:
     build_snapshot(processed, snapshots)
     run_analytics_batch(snapshots)
 
-    with TestClient(create_app(snapshots)) as client:
+    with TestClient(create_app(snapshots, connect_chat_backend=False)) as client:
         catalog = client.get("/api/communities")
         community_id = catalog.json()["communities"][0]["community_id"]
         graph = client.get(f"/api/communities/{community_id}/graph")
@@ -212,7 +289,7 @@ def test_chat_status_and_missing_key_are_explicit(tmp_path: Path, monkeypatch) -
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path, chat_repository=StubChatRepository())) as client:
         status = client.get("/api/chat/status")
         response = client.post("/api/chat", json={"message": "Álvaro chơi cho CLB nào?"})
 
@@ -229,11 +306,11 @@ def test_chat_service_sends_grounded_context_and_returns_citations(tmp_path: Pat
     class FakeResponses:
         def create(self, **kwargs):
             captured.update(kwargs)
-            return SimpleNamespace(output_text="Álvaro chơi cho Northbridge FC. [1]")
+            return SimpleNamespace(output_text="Álvaro chơi cho Northbridge FC. [1, 2]")
 
     fake_client = SimpleNamespace(responses=FakeResponses())
     service = ChatService(client=fake_client, model="test-model", provider="openai")
-    repo = GraphRepository(tmp_path)
+    repo = StubChatRepository()
 
     response = service.answer(ChatRequest(message="Álvaro chơi cho CLB nào?"), repo)
 
@@ -241,36 +318,83 @@ def test_chat_service_sends_grounded_context_and_returns_citations(tmp_path: Pat
     assert response.provider == "openai"
     assert response.model == "test-model"
     assert response.entities[0].entity_id == "wd:player"
-    assert response.citations[0].url.endswith("Alvaro_Player")
+    assert response.citations[0].url == "https://example.test/alvaro"
     assert "PLAYED_FOR" in str(captured["input"])
 
 
 def test_chat_entity_detection_does_not_match_alias_inside_word() -> None:
-    repo = SimpleNamespace(
-        entities={
-            "rivaldo": Entity(entity_id="rivaldo", entity_type="Person", name="Rivaldo"),
-            "aldershot": Entity(
+    repo = StubChatRepository(
+        entities=[
+            EntitySummary(entity_id="rivaldo", entity_type="Person", name="Rivaldo"),
+            EntitySummary(
                 entity_id="aldershot",
                 entity_type="Club",
                 name="Aldershot F.C.",
                 aliases=["ALD"],
             ),
-        }
+        ]
     )
+    settings = load_chat_settings().retrieval
 
-    assert _mentioned_entities("Rivaldo từng chơi cho câu lạc bộ nào?", repo) == ["rivaldo"]
+    matched = _mentioned_entities("Rivaldo từng chơi cho câu lạc bộ nào?", repo, settings)
+    assert [item.summary.entity_id for item in matched] == ["rivaldo"]
+
+
+def test_chat_resolves_alias_ambiguity_before_retrieval(tmp_path: Path) -> None:
+    _write_graph(tmp_path)
+    calls = []
+
+    class AmbiguousRepository(StubChatRepository):
+        def __init__(self):
+            super().__init__()
+            self.player.aliases.append("Alvaro")
+            other = EntitySummary(
+                entity_id="wd:other", entity_type="Person", name="Álvaro Coach",
+                aliases=["Alvaro"],
+            )
+            self.entity_name_index = EntityNameIndex([
+                RetrievedEntity(self.player, {}), RetrievedEntity(other, {}),
+            ])
+
+        def context_edges(self, entity_ids, *args, **kwargs):
+            calls.append(entity_ids)
+            return super().context_edges(entity_ids, *args, **kwargs)
+
+    responses = SimpleNamespace(create=lambda **_: SimpleNamespace(
+        output_text="Álvaro Player từng chơi cho Northbridge FC. [1]",
+    ))
+    service = ChatService(client=SimpleNamespace(responses=responses), model="test", provider="openai")
+    repo = AmbiguousRepository()
+    request = {"message": "Alvaro từng thi đấu cho CLB nào?"}
+    with TestClient(create_app(tmp_path, chat_repository=repo, chat_service_instance=service)) as client:
+        result = client.post("/api/chat", json=request).json()
+        assert result["clarification"]["mention"] == "alvaro"
+        assert {row["entity_id"] for row in result["clarification"]["choices"]} == {
+            "wd:player", "wd:other",
+        }
+        invalid = {**request, "entity_selections": [{"mention": "alvaro", "entity_id": "unknown"}]}
+        assert client.post("/api/chat", json=invalid).json()["clarification"]
+        assert calls == []
+
+        selected = {**request, "entity_selections": [{"mention": "alvaro", "entity_id": "wd:player"}]}
+        response = client.post("/api/chat", json=selected).json()
+
+    assert response["clarification"] is None
+    assert response["grounded"] is True
+    assert calls == [["wd:player"]]
 
 
 def test_chat_retrieval_prioritizes_edge_between_mentioned_entities(
     tmp_path: Path,
 ) -> None:
     _write_graph(tmp_path)
-    repo = GraphRepository(tmp_path)
+    repo = StubChatRepository()
+    settings = load_chat_settings().retrieval.model_copy(update={"max_edges": 1})
 
     context = retrieve_graph_context(
         "Mối quan hệ giữa Alvaro Player và Northbridge FC là gì?",
         repo,
-        max_edges=1,
+        settings,
     )
 
     assert "Accepted" not in context.text
@@ -294,7 +418,7 @@ def test_chat_service_supports_google_interactions(tmp_path: Path) -> None:
         provider="google",
     )
     response = service.answer(
-        ChatRequest(message="Álvaro chơi cho CLB nào?"), GraphRepository(tmp_path)
+        ChatRequest(message="Álvaro chơi cho CLB nào?"), StubChatRepository()
     )
 
     assert response.provider == "google"
@@ -329,13 +453,13 @@ def test_chat_service_supports_9router_chat_completions(tmp_path: Path) -> None:
         provider="9router",
     )
     response = service.answer(
-        ChatRequest(message="Álvaro chơi cho CLB nào?"), GraphRepository(tmp_path)
+        ChatRequest(message="Álvaro chơi cho CLB nào?"), StubChatRepository()
     )
 
     assert response.provider == "9router"
     assert response.model == "combo-football"
     assert response.grounded is True
     assert captured["model"] == "combo-football"
-    assert captured["max_tokens"] == 1200
+    assert captured["max_tokens"] == load_chat_settings().generation.max_tokens
     assert captured["messages"][0]["role"] == "system"
     assert "PLAYED_FOR" in str(captured["messages"][1]["content"])

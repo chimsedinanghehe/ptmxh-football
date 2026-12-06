@@ -68,6 +68,7 @@ from football_kg.storage.export_graph import export_graph
 from football_kg.storage.neo4j_client import initialize_schema, neo4j_driver
 from football_kg.snapshot import accepted_graph, build_snapshot, validate_snapshot
 from football_kg.storage.neo4j_importer import (
+    ANALYTICS_CONTRACT_VERSION,
     import_graph,
     integrity_counts,
     sync_snapshot,
@@ -525,7 +526,25 @@ def neo4j_sync(
     replace: bool = typer.Option(True, "--replace/--merge"),
 ) -> None:
     """Synchronize one validated snapshot and its analytics into Neo4j."""
+    snapshot = validate_snapshot(snapshot_path)
     with neo4j_driver() as driver:
+        current = integrity_counts(driver)
+        if (
+            current.get("active_snapshot_id") == snapshot.manifest.snapshot_id
+            and current.get("analytics_contract_version")
+            == ANALYTICS_CONTRACT_VERSION
+        ):
+            typer.echo(
+                json.dumps(
+                    {
+                        "snapshot_id": snapshot.manifest.snapshot_id,
+                        "status": "already_synced",
+                        "integrity": current,
+                    },
+                    indent=2,
+                )
+            )
+            return
         initialize_schema(driver)
         summary = sync_snapshot(
             driver,

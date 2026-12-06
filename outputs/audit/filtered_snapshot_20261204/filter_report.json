@@ -1,0 +1,24 @@
+{
+  "source_snapshot_id": "2fa6c9e36b8c5147",
+  "new_snapshot_id": "44f8ed7df757859b",
+  "source_edges": 27992,
+  "removed_incorrect": 1451,
+  "remaining_edges": 26541,
+  "remaining_uncertain": 7568,
+  "audit_sha256": "929134ea54b49b83849d1ae9830fe5a5a803e1876c63fe23ab904dfeb4142a6d",
+  "removed_by_relation": {
+    "ASSISTANT_TO": 3,
+    "COACHED_PLAYER": 19,
+    "CONFLICTED_WITH": 3,
+    "LEFT_CLUB_DUE_TO_CONFLICT": 1,
+    "LOANED_TO": 209,
+    "MANAGED_CLUB": 70,
+    "PLAYED_FOR": 392,
+    "REPRESENTED_BY": 1,
+    "TACTICALLY_INFLUENCED_BY": 1,
+    "TEAMMATE_OF": 521,
+    "TRANSFERRED_TO": 231
+  },
+  "generated_at_utc": "2026-12-04T10:48:19.385884+00:00",
+  "analytics_status": "ready"
+}

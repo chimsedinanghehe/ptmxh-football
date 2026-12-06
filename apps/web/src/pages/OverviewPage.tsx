@@ -1,5 +1,5 @@
 import {
-  CheckCircle,
+  ArrowClockwise,
   Database,
   Graph,
   LinkSimple,
@@ -8,6 +8,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { ErrorBlock, LoadingBlock } from "../components/States";
+import { entityTypeLabel, relationLabel, roleLabel } from "../displayLabels";
 import type { OverviewResponse } from "../types";
 
 const formatNumber = (value: number) => new Intl.NumberFormat("vi-VN").format(value);
@@ -15,6 +16,8 @@ const formatNumber = (value: number) => new Intl.NumberFormat("vi-VN").format(va
 export function OverviewPage() {
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState("");
+  const [runningAnalytics, setRunningAnalytics] = useState(false);
+  const [runMessage, setRunMessage] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -28,6 +31,22 @@ export function OverviewPage() {
     return () => controller.abort();
   }, []);
 
+  const handleRunAnalytics = async () => {
+    setRunningAnalytics(true);
+    setRunMessage("");
+    setError("");
+    try {
+      await api.runAnalytics();
+      const refreshed = await api.overview();
+      setData(refreshed);
+      setRunMessage("Đã cập nhật chỉ số.");
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Không thể tính lại chỉ số");
+    } finally {
+      setRunningAnalytics(false);
+    }
+  };
+
   const relations = useMemo(
     () =>
       Object.entries(data?.relation_types ?? {}).sort((left, right) => right[1] - left[1]),
@@ -35,41 +54,36 @@ export function OverviewPage() {
   );
   const maxRelation = relations[0]?.[1] ?? 1;
 
-  if (error) return <ErrorBlock message={error} />;
-  if (!data) return <LoadingBlock label="Đang đọc snapshot accepted graph" />;
+  if (error && !data) return <ErrorBlock message={error} />;
+  if (!data) return <LoadingBlock label="Đang tải tổng quan..." />;
 
   return (
     <div className="page-stack">
       <header className="page-header">
         <div>
-          <span className="eyebrow">Tổng quan dữ liệu</span>
-          <h1>Mạng quan hệ bóng đá đã kiểm định</h1>
-          <p>Số liệu dưới đây được đọc trực tiếp từ snapshot Parquet đang phục vụ API.</p>
-        </div>
-        <div className="snapshot-chip">
-          <CheckCircle size={17} weight="fill" /> Snapshot {data.data_status.snapshot_id}
+          <h1>Tổng quan mạng quan hệ</h1>
         </div>
       </header>
 
-      <section className="metric-grid" aria-label="Chỉ số snapshot">
+      <section className="metric-grid" aria-label="Chỉ số mạng quan hệ">
         <article className="metric-card">
           <Database size={20} />
-          <span>Accepted nodes</span>
+          <span>Thực thể</span>
           <strong>{formatNumber(data.nodes)}</strong>
         </article>
         <article className="metric-card">
           <LinkSimple size={20} />
-          <span>Accepted edges</span>
+          <span>Quan hệ</span>
           <strong>{formatNumber(data.edges)}</strong>
         </article>
         <article className="metric-card">
           <ShieldCheck size={20} />
-          <span>Evidence được dùng</span>
+          <span>Dẫn chứng</span>
           <strong>{formatNumber(data.evidence)}</strong>
         </article>
         <article className="metric-card">
           <Graph size={20} />
-          <span>Node tham gia graph</span>
+          <span>Thực thể có quan hệ</span>
           <strong>{formatNumber(data.participating_nodes)}</strong>
         </article>
       </section>
@@ -78,7 +92,6 @@ export function OverviewPage() {
         <article className="panel relation-panel">
           <div className="panel-heading">
             <div>
-              <span className="section-kicker">Relation coverage</span>
               <h2>Phân bố quan hệ</h2>
             </div>
             <span>{relations.length} loại</span>
@@ -87,7 +100,7 @@ export function OverviewPage() {
             {relations.map(([name, count]) => (
               <div className="relation-row" key={name}>
                 <div>
-                  <span>{name.replaceAll("_", " ")}</span>
+                  <span>{relationLabel(name)}</span>
                   <strong>{formatNumber(count)}</strong>
                 </div>
                 <div className="bar-track" aria-hidden="true">
@@ -102,20 +115,19 @@ export function OverviewPage() {
           <article className="panel">
             <div className="panel-heading">
               <div>
-                <span className="section-kicker">Entity mix</span>
                 <h2>Thực thể và vai trò</h2>
               </div>
             </div>
             <dl className="compact-stats">
               {Object.entries(data.entity_types).map(([name, count]) => (
                 <div key={name}>
-                  <dt>{name}</dt>
+                  <dt>{entityTypeLabel(name)}</dt>
                   <dd>{formatNumber(count)}</dd>
                 </div>
               ))}
               {Object.entries(data.roles).map(([name, count]) => (
                 <div key={name}>
-                  <dt>Role: {name}</dt>
+                  <dt>Vai trò: {roleLabel(name)}</dt>
                   <dd>{formatNumber(count)}</dd>
                 </div>
               ))}
@@ -129,48 +141,61 @@ export function OverviewPage() {
                 : "panel placeholder-panel"
             }
           >
-            <span className="section-kicker">Analytics cache</span>
-            <h2>
-              {data.data_status.analytics.status === "ready"
-                ? "Batch analytics sẵn sàng"
-                : "Chưa có batch analytics"}
-            </h2>
-            <p>{data.data_status.analytics.message}</p>
+            <div className="panel-heading">
+              <div>
+                <h2>
+                  {data.data_status.analytics.status === "ready"
+                    ? "Phân tích mạng"
+                    : "Phân tích mạng · Chưa tính"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="primary-button analytics-button"
+                onClick={handleRunAnalytics}
+                disabled={runningAnalytics}
+              >
+                <ArrowClockwise size={16} weight="bold" />
+                {runningAnalytics ? "Đang tính..." : "Tính lại chỉ số"}
+              </button>
+            </div>
+            {error && <p role="alert" className="analytics-run-error">{error}</p>}
+            {runMessage && <p className="analytics-run-message">{runMessage}</p>}
             {data.data_status.analytics.status === "ready" ? (
               <dl className="compact-stats">
                 <div>
-                  <dt>Communities</dt>
+                  <dt>Cộng đồng</dt>
                   <dd>{data.data_status.analytics.community_count}</dd>
                 </div>
                 <div>
-                  <dt>Modularity</dt>
+                  <dt>Độ phân cụm</dt>
                   <dd>{data.data_status.analytics.modularity.toFixed(4)}</dd>
                 </div>
                 <div>
-                  <dt>Avg. shortest path</dt>
+                  <dt>Đường đi trung bình</dt>
                   <dd>{Number(data.data_status.analytics.small_world.average_shortest_path ?? 0).toFixed(3)}</dd>
                 </div>
                 <div>
-                  <dt>Diameter</dt>
+                  <dt>Đường kính</dt>
                   <dd>{Number(data.data_status.analytics.small_world.diameter ?? 0)}</dd>
                 </div>
                 <div>
-                  <dt>Clustering</dt>
+                  <dt>Hệ số kết cụm</dt>
                   <dd>{Number(data.data_status.analytics.small_world.clustering_coefficient ?? 0).toFixed(4)}</dd>
                 </div>
                 <div>
-                  <dt>Small-world σ</dt>
+                  <dt>Chỉ số small-world σ</dt>
                   <dd>{Number(data.data_status.analytics.small_world.small_world_sigma ?? 0).toFixed(2)}</dd>
                 </div>
                 <div>
                   <dt>Kết luận</dt>
-                  <dd>{data.data_status.analytics.small_world.is_small_world ? "Small-world" : "Chưa đủ bằng chứng"}</dd>
+                  <dd>{data.data_status.analytics.small_world.is_small_world ? "Có đặc tính small-world" : "Chưa đủ bằng chứng"}</dd>
                 </div>
               </dl>
             ) : (
               <div className="planned-list">
                 {data.data_status.analytics.planned_metrics.map((metric) => (
-                  <span key={metric}>{metric.replaceAll("_", " ")}</span>
+                  <span key={metric}>{metric === "degree_centrality" ? "Mức độ kết nối" : metric === "pagerank" ? "PageRank" : metric === "core_number" ? "Bậc lõi" : "Cộng đồng"}</span>
                 ))}
               </div>
             )}

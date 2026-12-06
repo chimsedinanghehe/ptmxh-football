@@ -40,6 +40,16 @@ Projection `accepted_entity_graph` dùng toàn bộ accepted nodes/edges và kh�
 Kết quả node nằm trong `node_metrics.parquet`; modularity, tham số thuật toán và thống kê
 projection nằm trong `analytics_manifest.json`.
 
+Các projection chuyên biệt giữ đúng hướng và loại quan hệ:
+
+- `social_people`: `TEAMMATE_OF`, `COACHED_PLAYER`, `ASSISTANT_TO`; dùng cho degree,
+  betweenness, Louvain và shortest path.
+- `coach_influence`: `ASSISTANT_TO`, `TACTICALLY_INFLUENCED_BY`; giữ hướng cạnh.
+- `club_movement`: giữ riêng các cạnh Player/Coach → Club.
+
+NetworkX là fallback bắt buộc. Link prediction chỉ tạo candidate, không tạo production fact.
+Đánh giá theo thời gian phải dựng train graph trước cutoff để tránh data leakage.
+
 ## Neo4j
 
 `neo4j sync` nhập accepted entities, domain relationships, evidence, node metrics và một node
