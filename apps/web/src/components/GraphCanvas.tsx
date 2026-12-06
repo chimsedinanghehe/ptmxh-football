@@ -1,10 +1,10 @@
 import { ArrowsOutSimple, Graph } from "@phosphor-icons/react";
 import cytoscape, { type Core } from "cytoscape";
 import { useEffect, useRef } from "react";
-import type { GraphResponse } from "../types";
+import type { CommunityGraphResponse, GraphResponse } from "../types";
 
 type GraphCanvasProps = {
-  graph: GraphResponse;
+  graph: GraphResponse | CommunityGraphResponse;
   onNodeSelect?: (entityId: string) => void;
   onEdgeSelect?: (edgeId: string) => void;
 };
@@ -24,6 +24,8 @@ export function GraphCanvas({ graph, onNodeSelect, onEdgeSelect }: GraphCanvasPr
             label: node.data.name,
             kind: node.data.entity_type,
             center: node.is_center ? "yes" : "no",
+            nucleus: "is_nucleus" in node && node.is_nucleus ? "yes" : "no",
+            core: "community_core_number" in node ? node.community_core_number : 0,
           },
         })),
         ...graph.edges.map((edge) => ({
@@ -61,6 +63,16 @@ export function GraphCanvas({ graph, onNodeSelect, onEdgeSelect }: GraphCanvasPr
         {
           selector: 'node[center = "yes"]',
           style: { width: 42, height: 42, "border-width": 4, "border-color": "#eef5f7" },
+        },
+        {
+          selector: 'node[nucleus = "yes"]',
+          style: {
+            width: 42,
+            height: 42,
+            "background-color": "#f1b85b",
+            "border-color": "#ffe3a8",
+            "border-width": 3,
+          },
         },
         {
           selector: "node:selected",

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -52,7 +52,7 @@ class NodeAnalytics(BaseModel):
     core_number: int
     community_id: str
     community_size: int
-    louvain_modularity: float
+    community_modularity: float
 
 
 AnalyticsStatus = AnalyticsPlaceholder | AnalyticsReady
@@ -117,6 +117,45 @@ class GraphResponse(BaseModel):
     center_id: str
     hops: int
     nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    truncated: bool = False
+
+
+class CommunitySummary(BaseModel):
+    community_id: str
+    node_count: int
+    edge_count: int
+    density: float
+    max_core_number: int
+    nucleus_size: int
+    top_nodes: list[EntitySummary] = Field(default_factory=list)
+
+
+class CommunitiesResponse(BaseModel):
+    snapshot_id: str
+    modularity: float
+    count: int
+    communities: list[CommunitySummary]
+
+
+class CommunityGraphNode(BaseModel):
+    data: EntitySummary
+    is_center: bool = False
+    community_core_number: int
+    global_core_number: int
+    pagerank: float
+    is_nucleus: bool = False
+
+
+class CommunityGraphResponse(BaseModel):
+    community_id: str
+    node_count: int
+    edge_count: int
+    density: float
+    max_core_number: int
+    nucleus_size: int
+    nucleus_only: bool = False
+    nodes: list[CommunityGraphNode]
     edges: list[GraphEdge]
     truncated: bool = False
 
@@ -201,3 +240,10 @@ class ChatStatusResponse(BaseModel):
 class AnalyticsStatusResponse(BaseModel):
     analytics: AnalyticsStatus
     source_snapshot_id: str
+
+
+class QualityEvaluationResponse(BaseModel):
+    snapshot_id: str
+    schema_quality: dict[str, Any]
+    manual_evaluation_status: Literal["ready", "missing"]
+    manual_metrics: dict[str, Any] | None = None

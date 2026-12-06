@@ -71,7 +71,7 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
     assert sum(item.pagerank for item in metrics.values()) == pytest.approx(1.0)
     assert all(item.community_id for item in metrics.values())
     assert all(
-        item.louvain_modularity == pytest.approx(manifest.modularity)
+        item.community_modularity == pytest.approx(manifest.modularity)
         for item in metrics.values()
     )
     assert manifest.small_world["giant_component_nodes"] == 3

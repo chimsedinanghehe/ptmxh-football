@@ -1,0 +1,6 @@
+INFO:     127.0.0.1:58033 - "GET /api/quality HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64051 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57451 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57452 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59209 - "GET /api/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56171 - "GET /api/quality HTTP/1.1" 200 OK

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,14 +16,18 @@ from football_kg.api.schemas import (
     ChatRequest,
     ChatResponse,
     ChatStatusResponse,
+    CommunitiesResponse,
+    CommunityGraphResponse,
     EdgeDetailResponse,
     GraphResponse,
     NodePortraitResponse,
     OverviewResponse,
     PathsResponse,
+    QualityEvaluationResponse,
     SearchResponse,
 )
 from football_kg.chat import ChatNotConfiguredError, ChatProviderError, ChatService
+from football_kg.evaluation.quality_metrics import schema_quality_metrics
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -156,6 +161,44 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return AnalyticsStatusResponse(
             analytics=repo.analytics_status(), source_snapshot_id=repo.snapshot_id
         )
+
+    @application.get("/api/quality", response_model=QualityEvaluationResponse)
+    def quality(repo: GraphRepository = Depends(repository)) -> QualityEvaluationResponse:
+        report_path = PROJECT_ROOT / "outputs" / "evaluation" / "quality_report.json"
+        manual_metrics = None
+        if report_path.is_file():
+            manual_metrics = json.loads(report_path.read_text(encoding="utf-8"))
+        return QualityEvaluationResponse(
+            snapshot_id=repo.snapshot_id,
+            schema_quality=schema_quality_metrics(
+                list(repo.entities.values()),
+                list(repo.edges.values()),
+                list(repo.evidence.values()),
+            ),
+            manual_evaluation_status="ready" if manual_metrics else "missing",
+            manual_metrics=manual_metrics,
+        )
+
+    @application.get("/api/communities", response_model=CommunitiesResponse)
+    def communities(repo: GraphRepository = Depends(repository)) -> CommunitiesResponse:
+        if not repo.analytics_manifest:
+            raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
+        return repo.communities()
+
+    @application.get(
+        "/api/communities/{community_id}/graph", response_model=CommunityGraphResponse
+    )
+    def community_graph(
+        community_id: str,
+        nucleus_only: bool = Query(False),
+        limit: int = Query(300, ge=10, le=500),
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityGraphResponse:
+        if not repo.analytics_manifest:
+            raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
+        if community_id not in repo.community_ids():
+            raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
+        return repo.community_graph(community_id, nucleus_only=nucleus_only, limit=limit)
 
     @application.get("/api/chat/status", response_model=ChatStatusResponse)
     def chat_status(

@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from football_kg.analysis.communities import louvain
+from football_kg.analysis.communities import leiden
 from football_kg.models.entity import Entity
 from football_kg.models.relation import Relation
 from football_kg.snapshot import resolve_snapshot_dir, validate_snapshot
@@ -44,7 +44,9 @@ class NodeMetrics(BaseModel):
     core_number: int = Field(ge=0)
     community_id: str
     community_size: int = Field(ge=1)
-    louvain_modularity: float
+    community_modularity: float = Field(
+        validation_alias=AliasChoices("community_modularity", "louvain_modularity")
+    )
 
 
 class AnalyticsManifest(BaseModel):
@@ -170,7 +172,7 @@ def calculate_node_metrics(
         tol=1.0e-8,
     )
     core_numbers = nx.core_number(undirected) if undirected.number_of_nodes() else {}
-    communities, modularity = louvain(
+    communities, modularity = leiden(
         undirected,
         seed=seed,
         resolution=resolution,
@@ -200,7 +202,7 @@ def calculate_node_metrics(
                 core_number=int(core_numbers.get(entity.entity_id, 0)),
                 community_id=community_id,
                 community_size=community_size,
-                louvain_modularity=float(modularity),
+                community_modularity=float(modularity),
             )
         )
     projection = {
@@ -256,11 +258,13 @@ def run_analytics_batch(
                 "tol": 1.0e-8,
             },
             "core_number": {"graph": "undirected", "weight": None},
-            "louvain": {
+            "leiden": {
                 "graph": "undirected",
                 "weight": None,
                 "seed": seed,
                 "resolution": resolution,
+                "partition": "RBConfigurationVertexPartition",
+                "iterations": -1,
             },
         },
         community_count=int(summary["community_count"]),

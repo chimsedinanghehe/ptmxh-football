@@ -30,10 +30,11 @@ checksum sai hoặc dữ liệu không còn khớp `snapshot_id`.
 Projection `accepted_entity_graph` dùng toàn bộ accepted nodes/edges và không có trọng số:
 
 - Directed simple graph: PageRank, `alpha=0.85`.
-- Undirected simple graph: degree, degree centrality, core number và Louvain.
+- Undirected simple graph: degree, degree centrality, core number và Leiden.
 - Parallel relations giữa cùng một cặp node được collapse trong projection; dữ liệu edge gốc
   không bị thay đổi.
-- Louvain dùng seed mặc định `42`, resolution `1.0`; community ID được đánh lại theo thứ tự
+- Leiden dùng `RBConfigurationVertexPartition`, seed mặc định `42`, resolution `1.0`;
+  community ID được đánh lại theo thứ tự
   entity ID để ổn định giữa các lần chạy cùng dữ liệu.
 
 Kết quả node nằm trong `node_metrics.parquet`; modularity, tham số thuật toán và thống kê

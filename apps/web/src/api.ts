@@ -2,11 +2,14 @@ import type {
   ChatResponse,
   ChatStatus,
   ChatTurn,
+  CommunitiesResponse,
+  CommunityGraphResponse,
   EdgeDetail,
   GraphResponse,
   NodePortrait,
   OverviewResponse,
   PathsResponse,
+  QualityEvaluationResponse,
   SearchResponse,
 } from "./types";
 
@@ -49,6 +52,13 @@ export const api = {
       signal,
     );
   },
+  communities: (signal?: AbortSignal) =>
+    request<CommunitiesResponse>("/api/communities", signal),
+  communityGraph: (communityId: string, nucleusOnly: boolean, signal?: AbortSignal) =>
+    request<CommunityGraphResponse>(
+      `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=300`,
+      signal,
+    ),
   edge: (edgeId: string, signal?: AbortSignal) =>
     request<EdgeDetail>(`/api/edges/${encodeURIComponent(edgeId)}`, signal),
   paths: (
@@ -67,6 +77,8 @@ export const api = {
       "/api/health",
       signal,
     ),
+  quality: (signal?: AbortSignal) =>
+    request<QualityEvaluationResponse>("/api/quality", signal),
   chatStatus: (signal?: AbortSignal) =>
     request<ChatStatus>("/api/chat/status", signal),
   chat: (message: string, history: ChatTurn[], signal?: AbortSignal) =>
