@@ -101,6 +101,10 @@ class ChatGenerationSection(BaseModel):
     prompt_path: Path
     insufficient_evidence_message: str
     semantic_classifier_enabled: bool = True
+    classifier_prompt_path: Path = Path("config/chat_classifier_prompt.txt")
+    # always: luôn gọi LLM classifier trước.
+    # when_ambiguous: bỏ qua classifier khi bộ rule đã cho kế hoạch tất định.
+    classifier_mode: Literal["always", "when_ambiguous"] = "when_ambiguous"
 
 
 class ChatProviderSection(BaseModel):
@@ -113,6 +117,9 @@ class ChatProviderSection(BaseModel):
     timeout_seconds: float = Field(gt=0)
     max_retries: int = Field(ge=0)
     min_completion_tokens_by_model: dict[str, int] = Field(default_factory=dict)
+    reasoning_effort_by_model: dict[str, Literal["none", "low", "medium", "high"]] = Field(
+        default_factory=dict,
+    )
 
 
 class ChatRuntimeSection(BaseModel):

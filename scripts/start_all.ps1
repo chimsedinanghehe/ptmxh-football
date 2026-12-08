@@ -94,6 +94,35 @@ function Test-BackendDependencies([string]$PythonExecutable) {
 
 Set-Location $projectRoot
 
+$python = Get-PythonExecutable
+$env:PYTHONPATH = Join-Path $projectRoot "src"
+
+Write-Step "Checking backend dependencies"
+if (-not (Test-BackendDependencies $python)) {
+    Write-Host "Installing or updating backend dependencies (first run after an update)..."
+    & $python -m pip install -e $projectRoot
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not install backend dependencies."
+    }
+
+    if (-not (Test-BackendDependencies $python)) {
+        throw "Backend dependencies are still unavailable after installation."
+    }
+}
+
+try {
+    Start-Process `
+        -FilePath $python `
+        -ArgumentList @("-u", "scripts/warm_ollama.py") `
+        -WorkingDirectory $projectRoot `
+        -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $runtimeRoot "ollama-warmup.log") `
+        -RedirectStandardError (Join-Path $runtimeRoot "ollama-warmup-error.log")
+}
+catch {
+    Write-Warning "Could not start background model warmup: $($_.Exception.Message)"
+}
+
 if (-not $SkipNeo4j) {
     Write-Step "Starting Neo4j"
     if ($null -eq (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -131,22 +160,6 @@ if (-not $SkipNeo4j) {
 }
 else {
     Write-Host "Neo4j startup skipped."
-}
-
-$python = Get-PythonExecutable
-$env:PYTHONPATH = Join-Path $projectRoot "src"
-
-Write-Step "Checking backend dependencies"
-if (-not (Test-BackendDependencies $python)) {
-    Write-Host "Installing or updating backend dependencies (first run after an update)..."
-    & $python -m pip install -e $projectRoot
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not install backend dependencies."
-    }
-
-    if (-not (Test-BackendDependencies $python)) {
-        throw "Backend dependencies are still unavailable after installation."
-    }
 }
 
 if (-not $SkipNeo4j) {

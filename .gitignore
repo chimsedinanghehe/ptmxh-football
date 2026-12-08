@@ -25,6 +25,7 @@ outputs/logs/*
 outputs/demo/
 outputs/live/
 outputs/runtime/
+/outputs/chat_tests/
 /outputs/semantic_dev_staging_20261204_v1/
 .cache/
 neo4j-data/

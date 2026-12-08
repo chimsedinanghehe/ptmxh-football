@@ -137,6 +137,7 @@ retrieval:
         - choi cung
         - da chung
         - thi dau cung
+        - da cung
         - thi dau chung
         - cung thi dau
       relation_types:
@@ -258,9 +259,12 @@ retrieval:
 generation:
   history_limit: 6
   semantic_classifier_enabled: true
+  # always | when_ambiguous: when_ambiguous bỏ qua LLM classifier khi rule đã tất định.
+  classifier_mode: when_ambiguous
   max_tokens: 400
   response_language: Vietnamese
   prompt_path: config/chat_prompt.txt
+  classifier_prompt_path: config/chat_classifier_prompt.txt
   insufficient_evidence_message: Snapshot hiện tại không có đủ dữ liệu đã kiểm chứng để trả lời câu hỏi này.
 
 providers:
@@ -304,5 +308,7 @@ providers:
     default_model: qwen2.5:7b
     base_url_env: OLLAMA_BASE_URL
     default_base_url: http://127.0.0.1:11434/v1
-    timeout_seconds: 60
+    reasoning_effort_by_model:
+      qwen3.5:4b: none
+    timeout_seconds: 90
     max_retries: 1

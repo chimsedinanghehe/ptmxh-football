@@ -3,12 +3,25 @@ from types import SimpleNamespace
 
 import pytest
 
-from football_kg.api.schemas import ChatRequest, EntitySummary, EvidenceItem, GraphEdge, PathResult
+from football_kg.api.schemas import (
+    ChatEntitySelection,
+    ChatRequest,
+    ChatTurn,
+    EntitySummary,
+    EvidenceItem,
+    GraphEdge,
+    PathResult,
+)
 from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.neo4j_repository import EvidenceBackedEdge, RetrievedEntity
 from football_kg.chat.retrieval import retrieve_graph_context
 from football_kg.chat.service import ChatService
-from football_kg.chat.understanding import understand_question
+from football_kg.chat.understanding import (
+    SemanticClassification,
+    deterministic_plan,
+    plan_from_semantic,
+    understand_question,
+)
 from football_kg.config import load_chat_settings
 
 
@@ -308,6 +321,60 @@ def _chat_entity(entity_id: str, name: str, entity_type: str = "Person", **kwarg
     )
 
 
+@pytest.mark.parametrize("question", [
+    "messi và ronaldo có quan hệ gì",
+    "messi và ronaldo có mối quan hệ là gì",
+    "Mối quan hệ giữa Messi và Ronaldo là gì?",
+])
+@pytest.mark.parametrize(("mode", "expected_calls"), [("when_ambiguous", 0), ("always", 2)])
+def test_explicit_relationship_paraphrases_prompt_for_the_same_entity(
+    question: str, mode: str, expected_calls: int,
+) -> None:
+    messi = _chat_entity("messi", "Lionel Messi")
+    cristiano = _chat_entity("cr7", "Cristiano Ronaldo")
+    ronaldo_brazil = _chat_entity("r9", "Ronaldo (Brazilian footballer)")
+    ronaldinho = _chat_entity("ronaldinho", "Ronaldinho", aliases=["Ronaldo de Assis Moreira"])
+    di_maria = _chat_entity("di-maria", "Ángel Di María")
+    path_rows = [
+        _edge(messi.summary, di_maria.summary, "TEAMMATE_OF", "messi-di-maria"),
+        _edge(cristiano.summary, di_maria.summary, "TEAMMATE_OF", "cr7-di-maria"),
+    ]
+    repo = IntentRepository(messi.summary, path_rows)
+    repo.entity_name_index = EntityNameIndex([messi, cristiano, ronaldo_brazil, ronaldinho, di_maria])
+    repo.paths = lambda *_args, **_kwargs: [PathResult(
+        hops=2,
+        nodes=[messi.summary, di_maria.summary, cristiano.summary],
+        edges=[row.edge for row in path_rows],
+    )]
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs["input"])
+        return SimpleNamespace(output_text='{"intent":"unknown","entities":[]}')
+
+    settings = load_chat_settings()
+    settings.generation.classifier_mode = mode
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+        model="test-model", provider="openai", settings=settings,
+    )
+
+    first = service.answer(ChatRequest(message=question), repo)
+    assert first.clarification is not None
+    assert first.clarification.mention == "ronaldo"
+    assert [item.entity_id for item in first.clarification.choices] == ["cr7", "r9"]
+
+    selected = service.answer(ChatRequest(
+        message=question,
+        entity_selections=[ChatEntitySelection(mention="ronaldo", entity_id="cr7")],
+    ), repo)
+    assert selected.clarification is None
+    assert selected.grounded
+    assert selected.reasoning_type == "multi_hop"
+    assert [item.entity_id for item in selected.entities] == ["messi", "cr7"]
+    assert len(calls) == expected_calls
+
+
 def test_short_names_and_aliases_preserve_both_subjects() -> None:
     index = EntityNameIndex([
         _chat_entity("wd:Q615", "Lionel Messi"),
@@ -404,6 +471,126 @@ def test_indirect_path_does_not_accept_a_made_up_claim_with_valid_citation_numbe
     assert "thi đấu cùng nhau" not in result.answer
 
 
+def test_explicit_teammate_lookup_confirms_short_names_and_preserves_the_club() -> None:
+    cristiano = _chat_entity("cr7", "Cristiano Ronaldo")
+    ronaldo_brazil = _chat_entity("r9", "Ronaldo (Brazilian footballer)")
+    ronaldinho = _chat_entity("ronaldinho", "Ronaldinho", aliases=["Ronaldo de Assis Moreira"])
+    madrid = _chat_entity("madrid", "Real Madrid CF", "Club", aliases=["Real Madrid"])
+    sociedad = _chat_entity("sociedad", "Real Sociedad", "Club")
+    betis = _chat_entity("betis", "Real Betis", "Club")
+    benzema = _chat_entity("benzema", "Karim Benzema")
+    row = _edge(cristiano.summary, benzema.summary, "TEAMMATE_OF", "madrid-teammate")
+    repo = IntentRepository(cristiano.summary, [])
+    repo.entity_name_index = EntityNameIndex([
+        cristiano, ronaldo_brazil, ronaldinho, sociedad, betis,
+        replace(madrid, metrics={"pagerank": 0.01}),
+    ])
+    calls = []
+
+    def club_teammates(player_id, club_id, **_kwargs):
+        calls.append((player_id, club_id))
+        return [row]
+
+    repo.club_teammates = club_teammates
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(
+            create=lambda **_: pytest.fail("Explicit club questions should skip the classifier"),
+        )),
+        model="test-model", provider="openai",
+    )
+    request = ChatRequest(message="Ronaldo thi đấu cùng với ai ở Real?")
+
+    player_question = service.answer(request, repo)
+    assert player_question.clarification is not None
+    assert player_question.clarification.mention == "ronaldo"
+    assert [choice.entity_id for choice in player_question.clarification.choices] == ["cr7", "r9"]
+
+    request.entity_selections.append(ChatEntitySelection(mention="ronaldo", entity_id="cr7"))
+    club_question = service.answer(request, repo)
+    assert club_question.clarification is not None
+    assert club_question.clarification.mention == "real"
+    assert [choice.entity_id for choice in club_question.clarification.choices] == [
+        "madrid", "betis", "sociedad",
+    ]
+    assert not calls
+
+    request.entity_selections.append(ChatEntitySelection(mention="real", entity_id="madrid"))
+    response = service.answer(request, repo)
+    assert response.clarification is None
+    assert response.grounded and response.citations
+    assert "Karim Benzema" in response.answer
+    assert calls == [("cr7", "madrid")]
+
+    plan = service.plan(ChatRequest(
+        message="Cristiano Ronaldo thi đấu cùng với ai ở Real Sociedad?",
+    ), repo, [])
+    assert [item.summary.entity_id for item in plan.entities] == ["cr7", "sociedad"]
+
+
+@pytest.mark.parametrize("question", [
+    "Cristiano Ronaldo thi đấu cùng với ai ở Real Madrid mùa 2010/11?",
+    "Viết một bài thơ có câu Cristiano Ronaldo thi đấu cùng với ai ở Real Madrid",
+])
+def test_teammate_fast_path_leaves_extra_scope_to_the_existing_planner(question: str) -> None:
+    index = EntityNameIndex([
+        _chat_entity("cr7", "Cristiano Ronaldo"),
+        _chat_entity("madrid", "Real Madrid CF", "Club", aliases=["Real Madrid"]),
+    ])
+    assert deterministic_plan(ChatRequest(message=question), index, load_chat_settings().retrieval, []) is None
+
+
+def test_semantic_teammate_followup_recovers_the_person_from_history() -> None:
+    index = EntityNameIndex([
+        _chat_entity("messi", "Lionel Messi"),
+        _chat_entity("psg", "Paris Saint-Germain FC", "Club", aliases=["PSG"]),
+        _chat_entity("madrid", "Real Madrid CF", "Club", aliases=["Real Madrid"]),
+    ])
+    history = [
+        ChatTurn(role="user", content="Messi từng đá cho những đội nào?"),
+        ChatTurn(role="assistant", content="Lionel Messi từng chơi cho PSG."),
+        ChatTurn(role="user", content="Anh ấy có từng chơi cho Real Madrid không?"),
+        ChatTurn(role="assistant", content="Snapshot chưa ghi nhận quan hệ này."),
+        ChatTurn(role="user", content="Thế còn Inter Miami?"),
+        ChatTurn(role="assistant", content="Chưa tìm thấy tên khớp với Inter Miami."),
+    ]
+    semantic = SemanticClassification(intent="teammates", entities=["PSG"], seasons=["2022/23"])
+    request = ChatRequest(message="Ở PSG anh ấy chơi cùng những ai mùa 2022/23?")
+    settings = load_chat_settings().retrieval
+
+    plan = plan_from_semantic(semantic, request, index, settings, history)
+
+    assert [item.summary.entity_id for item in plan.entities] == ["messi", "psg"]
+    assert plan.seasons == ("2022/23",)
+    assert plan.response_note is None
+
+
+@pytest.mark.parametrize("names", [["Ronaldo", "Rivaldo"], ["Ronaldo"], ["Rivaldo"]])
+def test_semantic_group_followup_accepts_the_previously_selected_ronaldo(names: list[str]) -> None:
+    index = EntityNameIndex([
+        _chat_entity("cr7", "Cristiano Ronaldo"),
+        _chat_entity("r9", "Ronaldo (Brazilian footballer)"),
+        _chat_entity("rivaldo", "Rivaldo"),
+    ])
+    history = [
+        ChatTurn(role="user", content="Ronaldo từng chơi cho CLB nào?"),
+        ChatTurn(role="assistant", content="Cristiano Ronaldo từng chơi cho Real Madrid."),
+        ChatTurn(role="user", content="Thế còn Rivaldo?"),
+    ]
+    request = ChatRequest(
+        message="Họ cùng thi đấu ở CLB nào tại Tây Ban Nha?",
+        entity_selections=[ChatEntitySelection(mention="ronaldo", entity_id="cr7")],
+    )
+    semantic = SemanticClassification(
+        intent="shared_club", entities=names, country="tay ban nha",
+    )
+
+    plan = plan_from_semantic(semantic, request, index, load_chat_settings().retrieval, history)
+
+    assert plan.clarification is None
+    assert [item.summary.entity_id for item in plan.entities] == ["cr7", "rivaldo"]
+    assert plan.scope is not None and plan.scope.country
+
+
 def test_teammate_lookup_uses_club_and_season_as_filters() -> None:
     haaland = _chat_entity("haaland", "Erling Haaland")
     city = _chat_entity("city", "Manchester City F.C.", "Club", aliases=["Manchester City"])
@@ -467,6 +654,126 @@ def test_dated_club_overlap_is_partial_and_excludes_a_shared_boundary_year() -> 
     assert "Later Arrival" not in result.answer
     assert "chưa xác nhận họ cùng đội hình hoặc cùng ra sân" in result.answer
     assert len(result.citations) == 2
+
+
+@pytest.mark.parametrize("question", [
+    "messi từng thi đấu cùng với ai",
+    "messi từng đá cùng với ai",
+])
+def test_teammate_list_uses_dated_memberships_when_direct_edges_are_missing(question) -> None:
+    messi = _chat_entity("messi", "Lionel Messi")
+    neymar = _chat_entity("neymar", "Neymar")
+    successor = _chat_entity("successor", "Later Arrival")
+    psg = _chat_entity("psg", "Paris Saint-Germain FC", "Club")
+    barca = _chat_entity("barca", "FC Barcelona", "Club")
+    repo = IntentRepository(messi.summary, [])
+    repo.entity_name_index = EntityNameIndex([messi, neymar, successor, psg, barca])
+
+    def membership(person, club, start, end):
+        identifier = f"{person.summary.entity_id}-{club.summary.entity_id}"
+        row = _edge(person.summary, club.summary, "PLAYED_FOR", identifier)
+        return replace(
+            row, edge=row.edge.model_copy(update={"start_year": start, "end_year": end}),
+            evidence=[_evidence(identifier, f"Career table for {person.summary.name}")],
+        )
+
+    def dated_memberships(player_id, club_id, *, other_id):
+        assert (player_id, club_id, other_id) == ("messi", None, None)
+        return [
+            membership(messi, psg, 2021, 2023),
+            membership(neymar, psg, 2017, 2023),
+            membership(neymar, barca, 2013, 2017),
+            membership(successor, psg, 2023, 2026),
+        ]
+
+    repo.dated_club_memberships = dated_memberships
+    def create(**kwargs):
+        assert "allowed_intents" in kwargs["input"]
+        return SimpleNamespace(output_text='{"intent":"teammates","entities":["messi"]}')
+
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+        model="test-model", provider="openai",
+    )
+    result = service.answer(ChatRequest(message=question), repo)
+
+    assert repo.requested_relation_types == {"TEAMMATE_OF"}
+    assert result.grounding_status == "partially_grounded"
+    assert result.answer.count("Neymar") == 1
+    assert "2021–2023 tại Paris Saint-Germain FC" in result.answer
+    assert "Later Arrival" not in result.answer
+    assert len(result.citations) == 2
+
+
+@pytest.mark.parametrize(("neymar_score", "expected"), [
+    (0.01, "Lionel Messi và Neymar có cùng PageRank"),
+    (0.02, "Neymar có PageRank cao hơn"),
+    (None, "chưa có PageRank của Neymar"),
+])
+def test_follow_up_compares_only_the_metric_of_the_previous_question_entities(
+    neymar_score, expected,
+) -> None:
+    messi = replace(_chat_entity("messi", "Lionel Messi"), metrics={"pagerank": 0.01})
+    neymar = replace(_chat_entity("neymar", "Neymar"), metrics={"pagerank": neymar_score})
+    chelsea = replace(_chat_entity("chelsea", "Chelsea F.C.", "Club"), metrics={"pagerank": 0.9})
+    repo = IntentRepository(messi.summary, [])
+    repo.entity_name_index = EntityNameIndex([messi, neymar, chelsea])
+
+    def create(**kwargs):
+        assert "allowed_intents" in kwargs["input"]
+        return SimpleNamespace(output_text=(
+            '{"intent":"metric_ranking","entities":["Chelsea F.C."],'
+            '"ranking":{"metric":"pagerank","limit":1}}'
+        ))
+
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+        model="test-model", provider="openai",
+    )
+    result = service.answer(ChatRequest(
+        message="ai có pagerank lớn hơn",
+        history=[
+            {"role": "user", "content": "cần bao nhiêu đường thì nối được messi với neymar"},
+            {"role": "assistant", "content": "Có một đường qua Chelsea F.C."},
+        ],
+    ), repo)
+
+    assert expected in result.answer
+    assert "Chelsea" not in result.answer
+    assert [entity.entity_id for entity in result.entities] == ["messi", "neymar"]
+    assert result.grounded == (neymar_score is not None)
+    assert result.paths == []
+
+
+def test_explicit_path_request_keeps_both_endpoints_when_model_returns_unknown() -> None:
+    messi = _chat_entity("messi", "Lionel Messi")
+    neymar = _chat_entity("neymar", "Neymar")
+    barca = _chat_entity("barca", "FC Barcelona", "Club")
+    rows = [
+        _edge(messi.summary, barca.summary, "PLAYED_FOR", "messi-barca"),
+        _edge(neymar.summary, barca.summary, "PLAYED_FOR", "neymar-barca"),
+    ]
+    repo = IntentRepository(messi.summary, rows)
+    repo.entity_name_index = EntityNameIndex([messi, neymar, barca])
+    repo.paths = lambda *_args, **_kwargs: [PathResult(
+        hops=2, nodes=[messi.summary, barca.summary, neymar.summary],
+        edges=[row.edge for row in rows],
+    )]
+
+    def create(**kwargs):
+        assert "allowed_intents" in kwargs["input"]
+        return SimpleNamespace(output_text='{"intent":"unknown","entities":[]}')
+
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+        model="test-model", provider="openai",
+    )
+    result = service.answer(
+        ChatRequest(message="cần bao nhiêu đường thì nối được messi với neymar"), repo,
+    )
+
+    assert result.hops == 2 and result.grounded
+    assert [entity.entity_id for entity in result.entities] == ["messi", "neymar"]
 
 
 @pytest.mark.parametrize(

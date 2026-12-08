@@ -176,28 +176,76 @@ def answer_club_teammates(
     )
     if seasons:
         return ClubAnswer(f"{missing} trong mùa giải được hỏi.")
-    memberships = repo.dated_club_memberships(player.entity_id, club.entity_id, other_id=other_id)
-    overlaps = _overlapping_memberships(memberships, player.entity_id)
+    return answer_dated_teammates(
+        repo, player, club=club, other=other, max_citations=max_citations,
+    )
+
+
+def answer_dated_teammates(
+    repo: Neo4jChatRepository,
+    player: EntitySummary,
+    *,
+    club: EntitySummary | None = None,
+    other: EntitySummary | None = None,
+    max_citations: int,
+    result_limit: int | None = None,
+    excluded_ids: set[str] | None = None,
+) -> ClubAnswer:
+    memberships = repo.dated_club_memberships(
+        player.entity_id, club.entity_id if club else None,
+        other_id=other.entity_id if other else None,
+    )
+    by_club: dict[str, list[EvidenceBackedEdge]] = {}
+    for row in memberships:
+        if not is_season_title(row.target.name):
+            by_club.setdefault(row.target.entity_id, []).append(row)
+    overlaps = [
+        overlap for rows in by_club.values()
+        for overlap in _overlapping_memberships(rows, player.entity_id).values()
+    ]
+    if club is None:
+        overlaps.sort(key=lambda overlap: (
+            -(overlap[1] - overlap[0]), -overlap[1], overlap[3].source.name.casefold(),
+            overlap[3].source.entity_id, overlap[3].target.entity_id,
+        ))
+
+    subject = f"{player.name} và {other.name}" if other else player.name
+    location = f" tại {club.name.rstrip('.')}" if club else ""
+    missing = f"Snapshot chưa có quan hệ đồng đội đã kiểm chứng cho {subject}{location}."
     citations = _Citations(max_citations)
     listings = []
     facts = []
-    for start, end, own, peer in overlaps.values():
+    listed_ids: set[str] = set()
+    for start, end, own, peer in overlaps:
+        identifier = peer.source.entity_id
+        if identifier in listed_ids or identifier in (excluded_ids or ()):
+            continue
+        if result_limit is not None and len(listings) >= result_limit:
+            break
+        evidence_slots = {
+            row.evidence[0].evidence_id for row in (own, peer)
+            if not any(item.evidence_id in citations.indexes for item in row.evidence)
+        }
+        if len(citations.items) + len(evidence_slots) > max_citations:
+            continue
         left, right = citations.add(own), citations.add(peer)
         if left is None or right is None:
             continue
+        listed_ids.add(identifier)
         refs = ", ".join(str(number) for number in sorted({left, right}))
+        overlap_club = f" tại {peer.target.name.rstrip('.')}" if club is None else ""
         listings.append(
-            f"- {peer.source.name}: các mốc năm giao nhau trong khoảng {start}–{end} [{refs}]"
+            f"- {peer.source.name}: các mốc năm giao nhau trong khoảng {start}–{end}{overlap_club} [{refs}]"
         )
         for row, number in ((own, left), (peer, right)):
-            fact = f"- {row.source.name} --PLAYED_FOR--> {club.name} [{number}]"
+            fact = f"- {row.source.name} --PLAYED_FOR--> {row.target.name} [{number}]"
             if fact not in facts:
                 facts.append(fact)
     if not listings:
-        return ClubAnswer(f"{missing}.")
+        return ClubAnswer(missing)
     answer = "\n".join(
         [
-            f"{missing}. Hồ sơ CLB có các khoảng năm giao nhau bên dưới.",
+            f"{missing} Hồ sơ CLB ghi nhận một số giai đoạn trùng nhau:",
             "Các mốc này chưa xác nhận họ cùng đội hình hoặc cùng ra sân.",
             *listings,
         ]

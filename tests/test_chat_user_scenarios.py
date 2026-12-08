@@ -28,7 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from football_kg.api.main import create_app
 from football_kg.api.schemas import ChatResponse
-from football_kg.chat import service
+from football_kg.chat import handlers, service
 from football_kg.chat.retrieval import GroundedContext
 from football_kg.chat.understanding import QuestionPlan
 
@@ -167,7 +167,7 @@ class Trace:
 
     def capture(self, client: TestClient, payload: dict) -> ChatResponse:
         original_understand = service.understand_question
-        original_retrieve = service.retrieve_graph_context
+        original_retrieve = handlers.retrieve_graph_context
 
         def understand(*args, **kwargs):
             plan = original_understand(*args, **kwargs)
@@ -182,7 +182,7 @@ class Trace:
         with (
             patch.object(service, "understand_question", understand),
             patch.object(
-                service,
+                handlers,
                 "retrieve_graph_context",
                 retrieve,
             ),

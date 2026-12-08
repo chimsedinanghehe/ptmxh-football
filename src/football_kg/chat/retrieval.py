@@ -5,7 +5,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from football_kg.api.schemas import ChatCitation, EntitySummary, PathResult
-from football_kg.chat.club_teammates import answer_club_teammates, answer_shared_club, asks_for_shared_club
+from football_kg.chat.club_teammates import (
+    answer_club_teammates,
+    answer_dated_teammates,
+    answer_shared_club,
+    asks_for_shared_club,
+)
 from football_kg.chat.entity_resolution import contains_phrase as _contains_phrase
 from football_kg.chat.entity_resolution import is_season_title
 from football_kg.chat.entity_resolution import normalize as _normalize
@@ -447,6 +452,26 @@ def retrieve_graph_context(
             relation = RELATION_LABELS.get(edge.relation_type)
             if relation and markers:
                 pair_facts.append(f"{row.source.name} {relation} {row.target.name}{period} {markers[0]}.")
+
+    if (
+        not fact_lines and relation_types == {"TEAMMATE_OF"}
+        and len(entities) in {1, 2}
+        and all(entity.entity_type == "Person" for entity in entities)
+        and not (scope and (scope.shared or scope.years or scope.country or scope.time_question))
+        and not (plan and plan.seasons)
+    ):
+        overlap = answer_dated_teammates(
+            repo, entities[0], other=entities[1] if len(entities) == 2 else None,
+            max_citations=settings.max_citations, result_limit=scope.result_limit if scope else None,
+            excluded_ids=excluded_ids,
+        )
+        return GroundedContext(
+            text="\n".join(overlap.facts), entities=entities, citations=overlap.citations,
+            fact_count=len(overlap.facts), reasoning_type="direct" if overlap.facts else "none",
+            verified_answer=overlap.answer if overlap.facts else None,
+            insufficient_answer=overlap.answer if not overlap.facts else None,
+            partial_answer=overlap.partial,
+        )
 
     paths = [
         path

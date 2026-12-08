@@ -31,6 +31,20 @@ function evidenceStatus(value?: string, grounded?: boolean) {
     : "Chưa đủ dẫn chứng";
 }
 
+function retainEntitySelections(question: string, selections: ChatEntitySelection[]) {
+  const normalizedWords = (value: string) => value
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .match(/[a-z0-9]+/g)?.join(" ") ?? "";
+  const text = ` ${normalizedWords(question)} `;
+  return selections.filter(({ mention }) => {
+    const name = normalizedWords(mention);
+    return name !== "" && !text.includes(` ${name} `);
+  });
+}
+
 function renderInlineMarkdown(text: string): ReactNode[] {
   return text
     .split(/(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g)
@@ -92,10 +106,13 @@ export function InsightsPage() {
     event?.preventDefault();
     const message = question.trim();
     if (!message || busy) return;
-    const history = messages.slice(-6).map(({ role, content }) => ({ role, content }));
+    const recentMessages = messages.slice(-6);
+    const history = recentMessages.map(({ role, content }) => ({ role, content }));
+    const priorRequest = recentMessages.reverse().find((turn) => turn.request)?.request;
+    const selections = retainEntitySelections(message, priorRequest?.selections ?? []);
     setMessages((current) => [...current, { role: "user", content: message }]);
     setQuestion("");
-    await send({ message, history, selections: [] });
+    await send({ message, history, selections });
   }
 
   async function send(request: QuestionRequest, selectedName?: string) {

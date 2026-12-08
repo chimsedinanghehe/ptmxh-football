@@ -41,6 +41,14 @@ def _metric(text: str) -> Metric | None:
     return None
 
 
+def relative_metric(question: str) -> Metric | None:
+    """Recognize an explicit relative comparison to keep it out of global rankings."""
+    text = normalize(question)
+    if re.search(r"\b(?:lon|nho|cao|thap|nhieu|it) hon\b(?!\s+\d)", text):
+        return _metric(text)
+    return None
+
+
 def _named_ids(text: str, index: EntityNameIndex) -> tuple[str, ...]:
     matches = index.exact_spans(normalize(text).split(), min_length=3, ignored=set())
     if any(len(match.candidates) != 1 for match in matches):

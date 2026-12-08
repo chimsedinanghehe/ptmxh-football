@@ -111,6 +111,16 @@ class EntityNameIndex:
             return self._sorted(fragment)
         return ()
 
+    def display_name_fragments(
+        self, mention: str, *, allow_short: bool = False,
+    ) -> tuple[RetrievedEntity, ...]:
+        if allow_short and len(mention) == 4:
+            return self._sorted({
+                identifier: item for identifier, item in self.tokens.get(mention, {}).items()
+                if contains_phrase(normalize(item.summary.name), mention)
+            })
+        return self._sorted(self.fragments.get(mention, {}))
+
     @staticmethod
     def _sorted(entities: dict[str, RetrievedEntity]) -> tuple[RetrievedEntity, ...]:
         return tuple(

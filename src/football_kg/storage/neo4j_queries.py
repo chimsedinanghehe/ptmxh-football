@@ -393,14 +393,16 @@ class Neo4jQueryService:
         )
 
     def dated_club_memberships(
-        self, player_id: str, club_id: str, *, other_id: str | None = None,
+        self, player_id: str, club_id: str | None, *, other_id: str | None = None,
     ) -> list[dict[str, Any]]:
         return self._run(
             """
             MATCH (snapshot:GraphSnapshot {active:true})
-            MATCH (player:Entity {entity_id:$player_id})-[tenure:PLAYED_FOR]->(club:Entity {entity_id:$club_id})
+            MATCH (player:Entity {entity_id:$player_id})-[tenure:PLAYED_FOR]->(club:Entity)
             MATCH (source:Entity)-[rel:PLAYED_FOR]->(club)
             WHERE all(node IN [player, club, source] WHERE node.snapshot_id = snapshot.snapshot_id)
+              AND club.entity_type = 'Club'
+              AND ($club_id IS NULL OR club.entity_id = $club_id)
               AND tenure.snapshot_id = snapshot.snapshot_id
               AND rel.snapshot_id = snapshot.snapshot_id
               AND source.entity_type = 'Person'
