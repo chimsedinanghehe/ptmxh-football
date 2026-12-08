@@ -33,7 +33,7 @@ class MetricQuery:
     displayed_ids: tuple[str, ...] = ()
 
 
-def _metric(text: str) -> Metric | None:
+def named_metric(text: str) -> Metric | None:
     if re.search(r"\b(?:pagerank|page rank)\b", text):
         return "pagerank"
     if re.search(r"\b(?:degree|bac|(?:so|nhieu|it|bao nhieu) ket noi|ket noi nhat)\b", text):
@@ -45,7 +45,7 @@ def relative_metric(question: str) -> Metric | None:
     """Recognize an explicit relative comparison to keep it out of global rankings."""
     text = normalize(question)
     if re.search(r"\b(?:lon|nho|cao|thap|nhieu|it) hon\b(?!\s+\d)", text):
-        return _metric(text)
+        return named_metric(text)
     return None
 
 
@@ -89,8 +89,8 @@ def understand_metric_query(
     text = normalize(question)
     previous_user = next((turn.content for turn in reversed(history) if turn.role == "user"), "")
     prior_text = normalize(previous_user)
-    metric = _metric(text)
-    prior_metric = _metric(prior_text)
+    metric = named_metric(text)
+    prior_metric = named_metric(prior_text)
 
     if REVERSE_LIST.search(text) and prior_metric:
         previous_answer = next(

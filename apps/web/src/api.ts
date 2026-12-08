@@ -57,9 +57,9 @@ export const api = {
   },
   communities: (signal?: AbortSignal) =>
     request<CommunitiesResponse>("/api/communities", signal),
-  communityGraph: (communityId: string, nucleusOnly: boolean, signal?: AbortSignal) =>
+    communityGraph: (communityId: string, nucleusOnly: boolean, signal?: AbortSignal, limit = 300) =>
     request<CommunityGraphResponse>(
-      `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=300`,
+        `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=${limit}`,
       signal,
     ),
   edge: (edgeId: string, signal?: AbortSignal) =>

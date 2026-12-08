@@ -21,6 +21,7 @@ from football_kg.chat.metric_queries import (
     Metric,
     MetricClarification,
     MetricQuery,
+    named_metric,
     relative_metric,
     understand_metric_query,
 )
@@ -39,9 +40,17 @@ ANALYTICS_DETAIL_CATEGORY = {
     "small_world": "network_shape",
 }
 # Câu hỏi muốn liệt kê đầy đủ ("đội nào", "liệt kê"...), dùng cho nhánh rule-based.
-LIST_REQUEST = re.compile(r"\b(?:(?:doi(?: bong)?|clb|cau lac bo|cau thu) nao|liet ke|chi ke)\b")
+LIST_REQUEST = re.compile(
+    r"\b(?:(?:doi(?: bong)?|clb|cau lac bo|cau thu) nao|liet ke|chi ke"
+    r"|nhung (?:moi )?quan he|quan he gi|la ai)\b"
+)
 PERSON_REFERENCE = re.compile(r"\b(?:anh ay|ong ay|cau ay|nguoi do)\b")
+ELLIPSIS = re.compile(r"\b(?:the con|vay con|con\b.*\bthi sao)\b")
 PAIR_REFERENCE = re.compile(r"\b(?:hai nguoi do|ca hai|ho (?:cung|co))\b")
+RANKING_CUE = re.compile(
+    r"\b(?:pagerank|page rank|degree|bac|ket noi|cao nhat|thap nhat|nhieu nhat|it nhat"
+    r"|lon nhat|nho nhat|top|xep hang|dung dau|nguoc|tang dan|giam dan)\b"
+)
 RELATIONSHIP_QUESTIONS = (
     re.compile(r"(.+?) (?:va|voi) (.+?) co (?:moi )?quan he (?:la )?gi"),
     re.compile(r"(?:moi )?quan he giua (.+?) (?:va|voi) (.+?) la gi"),
@@ -77,7 +86,7 @@ class QuestionPlan:
     metric_comparison: Metric | None = None
 
     def requests_analytics_detail(self, detail: AnalyticsDetail, legacy_match: bool) -> bool:
-        if self.semantic_intent is None:
+        if self.analytics_detail is None:
             return legacy_match
         return self.analytics_detail == detail
 
@@ -99,10 +108,12 @@ class SemanticClassification(BaseModel):
 
     intent: Annotated[str, StringConstraints(max_length=80)]
     entities: list[Annotated[str, StringConstraints(min_length=1, max_length=160)]] = Field(
-        max_length=3,
-    )
-    excluded_entities: list[Annotated[str, StringConstraints(min_length=1, max_length=160)]] = Field(
         default_factory=list, max_length=3,
+    )
+    # Model nhỏ hay chép cả danh sách tên từ câu trả lời trước vào đây; planner chỉ giữ
+    # tên người dùng tự loại ("bỏ X"), nên giới hạn rộng để không bỏ cả lượt phân loại.
+    excluded_entities: list[Annotated[str, StringConstraints(min_length=1, max_length=160)]] = Field(
+        default_factory=list, max_length=30,
     )
     start_year: int | None = Field(default=None, ge=1800, le=2100)
     end_year: int | None = Field(default=None, ge=1800, le=2100)
@@ -163,10 +174,6 @@ def plan_from_semantic(
     if plan := deterministic_plan(payload, index, settings, history):
         return plan
     intent = semantic.intent
-    if intent == "compare_metric":
-        if semantic.comparison_metric:
-            return metric_comparison_plan(semantic.comparison_metric, payload, index, settings, history)
-        return QuestionPlan(metric_clarification="metric")
     analytics_key = intent.removeprefix("analytics:")
     if intent not in SPECIAL_INTENTS and intent not in settings.relation_intents and not (
         intent.startswith("analytics:") and analytics_key in settings.analytics_intents
@@ -183,9 +190,47 @@ def plan_from_semantic(
     ):
         raise ValueError("Analytics intent and details must agree")
 
+    # Quan hệ người dùng viết trong câu thắng quan hệ model giữ lại từ lượt trước.
+    question = normalize(payload.message)
+    written = _written_relations(question, settings)
+    metric = named_metric(question)
+    unasked_ranking = semantic.ranking is not None and not RANKING_CUE.search(question)
+    unasked_comparison = intent == "compare_metric" and metric is None
+    if len(written) == 1 and (intent in settings.relation_intents or unasked_ranking or unasked_comparison):
+        intent = written.pop()
+        if intent == "teammates" and re.search(r"\bbao nhieu\b", question) and "chung" not in question:
+            intent = "teammate_count"
+    elif not written and intent in settings.relation_intents and any(
+        contains_phrase(question, normalize(term)) for term in settings.general_relation_terms
+    ):
+        # "Anh ấy có những mối quan hệ gì?" hỏi mọi quan hệ, không riêng một loại.
+        intent = "relationship"
+    elif not written and intent in settings.relation_intents and ELLIPSIS.search(question):
+        # "Còn Mourinho thì sao?" hỏi lại quan hệ người dùng viết ở câu gần nhất có quan hệ.
+        for turn in reversed(history):
+            if turn.role == "user" and (earlier := _written_relations(normalize(turn.content), settings)):
+                intent = earlier.pop() if len(earlier) == 1 else intent
+                break
+    elif intent == "unknown" and (who := re.fullmatch(r"(\w+(?: \w+){0,3}) la ai", question)):
+        # "Rivlado là ai?": hỏi về một người, model nhỏ không xếp được vào intent nào.
+        intent = "relationship"
+        if not semantic.entities:
+            semantic = semantic.model_copy(update={"entities": [who[1]]})
+    elif unasked_comparison and not re.search(r"\bso sanh\b", question):
+        raise ValueError("Comparison requested without a metric or comparison word")
+    elif not written and len(asked := _written_analytics(question, settings)) == 1 and (
+        intent.startswith("analytics:") or unasked_ranking
+    ):
+        # "Thế còn số đỉnh?" hỏi tổng quan đồ thị dù model giữ chỉ số của câu trước.
+        intent = asked.pop()
+    elif unasked_ranking:
+        raise ValueError("Ranking requested without a ranking word")
+    if intent == "compare_metric":
+        if metric := metric or semantic.comparison_metric:
+            return metric_comparison_plan(metric, payload, index, settings, history)
+        return QuestionPlan(metric_clarification="metric")
     plan = QuestionPlan(semantic_intent=intent, classified=intent != "unknown")
     if intent == "unknown":
-        question = normalize(payload.message)
         if (
             re.search(r"\b(?:bao nhieu|may|ngan nhat)\b", question)
             and re.search(r"\b(?:duong|buoc)\b", question)
@@ -201,15 +246,38 @@ def plan_from_semantic(
     if intent in settings.relation_intents:
         plan.relation_types = set(settings.relation_intents[intent].relation_types)
     elif intent.startswith("analytics:"):
-        plan.analytics_categories.add(analytics_key)
+        plan.analytics_categories.add(intent.removeprefix("analytics:"))
 
+    # Bộ lọc (năm, mùa, loại trừ, quốc gia, số lượng) chỉ hợp lệ khi người dùng tự viết ra;
+    # model nhỏ hay chép chúng từ câu trả lời trước của trợ lý.
     user_text = normalize(" ".join([
         payload.message, *(turn.content for turn in history if turn.role == "user"),
     ]))
+    excluded = [
+        raw for raw in semantic.excluded_entities
+        if re.search(rf"\b(?:bo|khong di qua) {re.escape(normalize(raw))}\b", user_text)
+    ]
+    user_years = {int(year) for year in re.findall(r"\b(?:18|19|20)\d{2}\b", user_text)}
+    start_year, end_year = (
+        year if year is not None and user_years & {year - 1, year, year + 1} else None
+        for year in (semantic.start_year, semantic.end_year)
+    )
+    seasons = tuple(
+        season for season in semantic.seasons
+        if user_years & {int(season[:4]), int(season[:4]) + 1}
+    )
     text = normalize(" ".join([payload.message, *(turn.content for turn in history)]))
+    history_text = normalize(" ".join(turn.content for turn in history if turn.role == "user"))
     selected = {normalize(item.mention): item.entity_id for item in payload.entity_selections}
+    # Người dùng đã gõ tên mà không nhắc lại ai ("anh ấy", "còn ... thì sao"): chỉ tra
+    # những tên trong câu, không kéo thêm người từ lượt trước.
+    mentions = [raw for raw in semantic.entities if contains_phrase(question, normalize(raw))]
+    if not mentions or PERSON_REFERENCE.search(question) or PAIR_REFERENCE.search(question) or (
+        ELLIPSIS.search(question)
+    ):
+        mentions = semantic.entities
     resolved: dict[str, RetrievedEntity] = {}
-    for raw in dict.fromkeys([*semantic.entities, *semantic.excluded_entities]):
+    for raw in dict.fromkeys([*mentions, *excluded]):
         mention = normalize(raw)
         if not mention or not contains_phrase(text, mention):
             raise ValueError("Semantic mention is absent from the conversation")
@@ -226,15 +294,18 @@ def plan_from_semantic(
             None,
         )
         if len(candidates) > 1 and chosen is None:
+            # "Quay lại Ronaldo": hội thoại đã gọi đúng một ứng viên bằng tên đầy đủ.
+            earlier = [item for item in candidates if contains_phrase(history_text, normalize(item.summary.name))]
+            chosen = earlier[0] if len(earlier) == 1 else None
+        if len(candidates) > 1 and chosen is None:
             plan.clarification = ChatClarification(
                 mention=mention, choices=[item.summary for item in shown],
             )
             return plan
         resolved[raw] = chosen or shown[0]
-    plan.excluded_ids = {resolved[raw].summary.entity_id for raw in semantic.excluded_entities}
-    entities = {resolved[raw].summary.entity_id: resolved[raw] for raw in semantic.entities}
+    plan.excluded_ids = {resolved[raw].summary.entity_id for raw in excluded}
+    entities = {resolved[raw].summary.entity_id: resolved[raw] for raw in mentions}
     plan.entities = list(entities.values())[:settings.entity_limit]
-    question = normalize(payload.message)
     if intent in {"teammates", "shared_club"} and PAIR_REFERENCE.search(question):
         people = [item for item in plan.entities if item.summary.entity_type == "Person"]
         if len(people) == 1:
@@ -248,18 +319,33 @@ def plan_from_semantic(
             else:
                 plan.response_note = messages.ASK_WHICH_PERSON
                 return plan
-    if (
-        intent == "teammates" and settings.entity_limit >= 2
-        and len(plan.entities) == 1 and plan.entities[0].summary.entity_type == "Club"
-        and PERSON_REFERENCE.search(question)
-    ):
+    written_people = [
+        raw for raw in mentions
+        if contains_phrase(question, normalize(raw)) and resolved[raw].summary.entity_type == "Person"
+    ]
+    if PERSON_REFERENCE.search(question) and not (written_people or PAIR_REFERENCE.search(question)):
+        # "Ông ấy" trỏ tới người đang được hỏi, không phải một cái tên trong danh sách
+        # trợ lý vừa liệt kê; luật tìm người đó trong hội thoại.
+        others = [item for item in plan.entities if item.summary.entity_type != "Person"]
         fallback = understand_question(payload, index, settings, history)
         people = [item for item in fallback.entities if item.summary.entity_type == "Person"]
-        if fallback.clarification or fallback.response_note or len(people) != 1:
+        found = not (fallback.clarification or fallback.response_note) and len(people) == 1
+        if found and len(others) < settings.entity_limit:
+            plan.entities = [people[0], *others]
+        elif not any(item.summary.entity_type == "Person" for item in plan.entities):
             plan.clarification = fallback.clarification
             plan.response_note = fallback.response_note or messages.ASK_WHICH_PERSON
             return plan
-        plan.entities.insert(0, people[0])
+    if (
+        intent in {"teammates", "played_for_club", "managed_club", "transfers", "loans"}
+        and settings.entity_limit >= 2
+        and len(plan.entities) == 1 and plan.entities[0].summary.entity_type == "Person"
+    ):
+        # Model nhỏ hay bỏ CLB người dùng nêu trong câu ("Ở PSG anh ấy chơi cùng ai?").
+        named = understand_question(payload, index, settings, []).entities
+        clubs = [item for item in named if item.summary.entity_type == "Club"]
+        if len(clubs) == 1:
+            plan.entities.append(clubs[0])
     country = ()
     if semantic.country:
         country_cues = COUNTRY_CUES[semantic.country]
@@ -274,17 +360,16 @@ def plan_from_semantic(
         if not any(contains_phrase(user_text, label) for label in limit_labels):
             result_limit = None
     plan.scope = RelationScope(
-        years=(semantic.start_year, semantic.end_year)
-        if semantic.start_year or semantic.end_year else None,
+        years=(start_year, end_year) if start_year or end_year else None,
         country=country,
         result_limit=result_limit,
         shared=len(plan.entities) == 2 and (semantic.shared or intent == "shared_club"),
         needs_neighbors=bool(country or semantic.compare_tenures or intent in {"loans", "transfers"}),
         time_question=semantic.time_question or semantic.compare_tenures is not None,
     )
-    plan.wants_list = semantic.wants_list
-    plan.seasons = tuple(semantic.seasons)
-    plan.analytics_detail = semantic.analytics_detail
+    plan.wants_list = semantic.wants_list or bool(LIST_REQUEST.search(question))
+    plan.seasons = seasons
+    plan.analytics_detail = semantic.analytics_detail if intent == semantic.intent else None
     plan.compare_tenures = semantic.compare_tenures
     if plan.compare_tenures:
         plan.relation_types = {"PLAYED_FOR"}
@@ -297,7 +382,7 @@ def plan_from_semantic(
     }.get(intent)
     if intent == "metric_unspecified":
         plan.metric_clarification = "metric"
-    if semantic.source_number is not None:
+    if semantic.source_number is not None and re.search(r"\bnguon\b", question):
         clubs = [item.summary.name for item in plan.entities if item.summary.entity_type == "Club"]
         prior_answer = next((turn.content for turn in reversed(history) if turn.role == "assistant"), "")
         previous_end = 0
@@ -310,7 +395,7 @@ def plan_from_semantic(
                 break
         if plan.history_source is None:
             plan.response_note = messages.ASK_WHICH_SOURCE
-    if ranking := semantic.ranking:
+    if intent in {"metric_ranking", "reverse_ranking"} and (ranking := semantic.ranking):
         teammates_of = None
         if ranking.teammate_scope:
             if len(plan.entities) != 1 or plan.entities[0].summary.entity_type != "Person":
@@ -333,11 +418,17 @@ def plan_from_semantic(
                 plan.metric_clarification = "list"
                 return plan
             displayed_ids = tuple(reversed(shown))
+        # Model nhỏ hay bỏ bộ lọc mà người dùng đã viết rõ ("top 5 cầu thủ").
+        players_only, entity_type = ranking.players_only, ranking.entity_type
+        if re.search(r"\bcau thu\b", question):
+            players_only, entity_type = True, "Person"
+        elif re.search(r"\b(?:clb|cau lac bo|doi bong)\b", question):
+            players_only, entity_type = False, "Club"
         plan.metric_query = MetricQuery(
             ranking.metric, descending=ranking.descending,
             limit=len(displayed_ids) or (100 if ranking.exact_degree is not None else ranking.limit),
-            exact_degree=ranking.exact_degree, entity_type=ranking.entity_type,
-            players_only=ranking.players_only, teammates_of=teammates_of,
+            exact_degree=ranking.exact_degree, entity_type=entity_type,
+            players_only=players_only, teammates_of=teammates_of,
             displayed_ids=displayed_ids,
         )
     return plan
@@ -401,6 +492,20 @@ def _rule_name_matches(
                 matches.append(NameMatch(start, end, mention, candidates))
         start = end
     return sorted(matches, key=lambda match: match.start)
+
+
+def _written_relations(question: str, settings: ChatRetrievalSection) -> set[str]:
+    return {
+        key for key, value in settings.relation_intents.items()
+        if any(contains_phrase(question, term) for term in value.terms)
+    }
+
+
+def _written_analytics(question: str, settings: ChatRetrievalSection) -> set[str]:
+    return {
+        f"analytics:{key}" for key, terms in settings.analytics_intents.items()
+        if any(contains_phrase(question, term) for term in terms)
+    }
 
 
 def metric_comparison_plan(
@@ -530,6 +635,13 @@ def _conversation_matches(
             ]
             if referenced_people:
                 break
+        if not referenced_people:
+            # "Ai có PageRank cao nhất?" → "Julio Enciso" → "anh ấy": người duy nhất trong câu trả lời.
+            answered = [
+                match for match in _rule_name_matches(prior_answer, index, settings, fuzzy=False)
+                if all(item.summary.entity_type == "Person" for item in match.candidates)
+            ]
+            referenced_people = answered if len(answered) == 1 else []
         if len(referenced_people) > 1:
             plan.response_note = messages.ASK_WHICH_PERSON
             return matches
@@ -630,7 +742,7 @@ def _explicit_relationship_plan(
     index: EntityNameIndex,
     settings: ChatRetrievalSection,
 ) -> QuestionPlan | None:
-    question = normalize(payload.message)
+    question = re.sub(r"^(?:(?:vay|the|con)\s+)+", "", normalize(payload.message))
     for pattern in RELATIONSHIP_QUESTIONS:
         match = pattern.fullmatch(question)
         if match is not None:
@@ -689,8 +801,16 @@ def deterministic_plan(
     history: list[ChatTurn],
 ) -> QuestionPlan | None:
     """Lập kế hoạch cho câu hỏi có đủ thông tin nhận diện bằng luật."""
+    if re.search(r"\b(?:ty so|ghi bao nhieu ban|bao nhieu ban thang)\b", normalize(payload.message)):
+        return QuestionPlan(response_note=messages.NO_MATCH_STATISTICS)
     if metric := relative_metric(payload.message):
         return metric_comparison_plan(metric, payload, index, settings, history)
+    # Câu xếp hạng tự đủ nghĩa ("Top 5 cầu thủ có PageRank cao nhất?") không cần model;
+    # history rỗng để câu nối tiếp thiếu tên chỉ số vẫn đi qua classifier.
+    named = len(_rule_name_matches(payload.message, index, settings, fuzzy=False))
+    ranking, _ = understand_metric_query(payload.message, [], index, named_count=named)
+    if ranking is not None:
+        return QuestionPlan(metric_query=ranking, analytics_categories={ranking.metric}, classified=True)
     return _explicit_relationship_plan(payload, index, settings) or _explicit_club_teammate_plan(
         payload, index, settings,
     )
@@ -710,8 +830,6 @@ def understand_question(
         metric, _ = understand_metric_query(question, history, index, named_count=0)
         if metric:
             return QuestionPlan(metric_query=metric, analytics_categories={"degree"})
-    if re.search(r"\b(?:ty so|ghi bao nhieu ban|bao nhieu ban thang)\b", normalized):
-        return QuestionPlan(response_note=messages.NO_MATCH_STATISTICS)
     if contains_phrase(normalized, "anh huong nhat") and not _analytics_categories(question, settings):
         return QuestionPlan(metric_clarification="metric")
     plan = QuestionPlan(

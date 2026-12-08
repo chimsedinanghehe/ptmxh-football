@@ -1,15 +1,17 @@
 import { ArrowsOutSimple, Graph, Minus, Plus } from "@phosphor-icons/react";
 import cytoscape, { type Core } from "cytoscape";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { CommunityGraphResponse, GraphResponse } from "../types";
 import { entityTypeLabel, relationLabel, roleLabel } from "../displayLabels";
 
 type GraphCanvasProps = {
   graph: GraphResponse | CommunityGraphResponse;
   onNodeSelect?: (entityId: string) => void;
+  selectedNodeId?: string | null;
   onEdgeSelect?: (edgeId: string) => void;
   activePathNodeIds?: string[];
   activePathEdgeIds?: string[];
+  footerAction?: ReactNode;
 };
 
 function displayRole(kind: string, roles: string[]): string {
@@ -75,6 +77,16 @@ function radialPositions(graph: GraphResponse): Map<string, { x: number; y: numb
   return positions;
 }
 
+function communityPositions(graph: CommunityGraphResponse) {
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  // The API orders nodes by core number, then PageRank. Put higher ranks nearer the center.
+  return new Map(graph.nodes.map((node, index) => {
+    const angle = index * goldenAngle;
+    const radius = index === 0 ? 0 : 22 * Math.sqrt(index + 1);
+    return [node.data.entity_id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle) }] as const;
+  }));
+}
+
 const legendItems = [
   { role: "player", label: "Cầu thủ" },
   { role: "coach", label: "HLV" },
@@ -83,8 +95,12 @@ const legendItems = [
   { role: "person", label: "Nhân vật" },
 ];
 
-function fitGraph(instance: Core, nodeCount: number) {
-  instance.fit(undefined, nodeCount <= 12 ? 72 : 48);
+function fitGraph(instance: Core, nodeCount: number, isCommunityGraph: boolean) {
+  if (isCommunityGraph) instance.stop(true);
+  const padding = isCommunityGraph
+    ? Math.min(48, Math.min(instance.width(), instance.height()) * 0.08)
+    : nodeCount <= 12 ? 72 : 48;
+  instance.fit(undefined, padding);
   const fitZoomLimit = nodeCount <= 4 ? 1.2 : nodeCount <= 12 ? 1.45 : 2;
   if (instance.zoom() > fitZoomLimit) {
     instance.zoom(fitZoomLimit);
@@ -93,21 +109,28 @@ function fitGraph(instance: Core, nodeCount: number) {
 }
 
 export function GraphCanvas({
-  graph, onNodeSelect, onEdgeSelect, activePathNodeIds, activePathEdgeIds,
+  graph, onNodeSelect, selectedNodeId, onEdgeSelect, activePathNodeIds, activePathEdgeIds, footerAction,
 }: GraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<Core | null>(null);
   const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const controlledSelection = selectedNodeId !== undefined;
+  const isCommunityGraph = "community_id" in graph;
+  const hasNucleus = graph.nodes.some((node) => "is_nucleus" in node && node.is_nucleus);
 
   useEffect(() => {
     if (!containerRef.current) return;
     const nodeCount = graph.nodes.length;
     const dense = nodeCount > 45 || graph.edges.length > 160;
+    const denseCommunity = isCommunityGraph && dense;
     const isNeighborhoodGraph = "center_id" in graph;
-    const positions = !activePathNodeIds && nodeCount > 1 && isNeighborhoodGraph
-      ? radialPositions(graph)
-      : null;
+    const positions = denseCommunity
+      ? communityPositions(graph)
+      : !activePathNodeIds && nodeCount > 1 && isNeighborhoodGraph
+        ? radialPositions(graph)
+        : null;
+    const edgeOpacity = dense ? 0.2 : positions ? 0.5 : 0.72;
     const degrees = new Map<string, number>();
     for (const edge of graph.edges) {
       degrees.set(edge.source_id, (degrees.get(edge.source_id) ?? 0) + 1);
@@ -118,8 +141,13 @@ export function GraphCanvas({
       container: containerRef.current,
       minZoom: 0.22,
       maxZoom: 3,
-      wheelSensitivity: 0.18,
+      ...(!isCommunityGraph && { wheelSensitivity: 0.18 }),
+      ...(denseCommunity && {
+        hideEdgesOnViewport: true,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      }),
       boxSelectionEnabled: false,
+      autounselectify: controlledSelection,
       elements: [
         ...graph.nodes.map((node) => ({
           data: {
@@ -131,7 +159,7 @@ export function GraphCanvas({
             nucleus: "is_nucleus" in node && node.is_nucleus ? "yes" : "no",
             core: "community_core_number" in node ? node.community_core_number : 0,
             degree: degrees.get(node.data.entity_id) ?? 0,
-            showLabel: node.is_center || nodeCount <= 12 ? "yes" : "no",
+              showLabel: node.is_center || nodeCount <= 12 ? "yes" : "no",
           },
         })),
         ...graph.edges.map((edge) => ({
@@ -152,20 +180,20 @@ export function GraphCanvas({
             label: "",
             color: "#c9d4df",
             "font-family": "Segoe UI Variable, Aptos, sans-serif",
-            "font-size": nodeCount <= 12 ? 10 : 9,
+            "font-size": nodeCount <= 12 ? (isCommunityGraph ? 12 : 10) : 9,
             "font-weight": 600,
             "text-margin-y": nodeCount <= 12 ? 9 : 7,
             "text-valign": "bottom",
             "background-color": "#25384a",
             "border-color": "#46627a",
             "border-width": 1,
-            "text-max-width": "95px",
+            "text-max-width": isCommunityGraph && nodeCount <= 12 ? "128px" : "95px",
             "text-wrap": "ellipsis",
             "text-background-color": "#101a24",
             "text-background-opacity": 0.92,
             "text-background-padding": "3px",
             "transition-property": "width, height, border-width, underlay-opacity, opacity",
-            "transition-duration": reducedMotion() ? 0 : 180,
+            "transition-duration": denseCommunity || reducedMotion() ? 0 : 180,
           },
         },
         {
@@ -202,20 +230,24 @@ export function GraphCanvas({
         {
           selector: 'node[nucleus = "yes"]',
           style: {
-            width: 42,
-            height: 42,
-            "background-color": "#f1b85b",
-            "border-color": "#ffe3a8",
-            "border-width": 3,
+            shape: "diamond",
+            width: nodeSize + 8,
+            height: nodeSize + 8,
+            "border-color": "#f1c77d",
+            "border-width": 4,
           },
         },
         {
-          selector: "node:selected",
+          selector: "node:selected, node.is-active-node",
           style: {
             width: 38, height: 38, label: "data(label)", "border-width": 3, "border-color": "#eaf8f7",
             "underlay-color": "#66dfd8", "underlay-padding": 10,
             "underlay-opacity": 0.18, "underlay-shape": "ellipse",
           },
+        },
+        {
+          selector: "node.is-active-node",
+          style: { opacity: 1, "z-index": 10 },
         },
         {
           selector: 'node[center = "yes"]:selected',
@@ -231,9 +263,9 @@ export function GraphCanvas({
             "arrow-scale": 0.75,
             "curve-style": dense ? "haystack" : "bezier",
             "haystack-radius": 0.8,
-            opacity: dense ? 0.2 : positions ? 0.5 : 0.72,
+            opacity: denseCommunity && graph.edges.length <= 1000 ? 0.4 : edgeOpacity,
             "transition-property": "width, line-color, opacity",
-            "transition-duration": reducedMotion() ? 0 : 180,
+            "transition-duration": denseCommunity || reducedMotion() ? 0 : 180,
           },
         },
         { selector: ".is-dimmed", style: { opacity: 0.16 } },
@@ -295,6 +327,11 @@ export function GraphCanvas({
         name: "preset",
         positions: Object.fromEntries(positions),
         fit: false,
+      } : isCommunityGraph && nodeCount > 1 && nodeCount <= 12 ? {
+        name: "circle",
+        radius: Math.max(105, nodeCount * 14),
+        animate: false,
+        fit: false,
       } : {
         name: activePathNodeIds ? "breadthfirst" : "cose",
         animate: false,
@@ -307,7 +344,7 @@ export function GraphCanvas({
           edge.source().data("center") === "yes" || edge.target().data("center") === "yes" ? 135 : 82,
       },
     });
-    fitGraph(instance, nodeCount);
+    fitGraph(instance, nodeCount, isCommunityGraph);
     let tooltipWidth = 0;
     let tooltipHeight = 0;
     const moveTooltip = (event: cytoscape.EventObject) => {
@@ -334,25 +371,33 @@ export function GraphCanvas({
     };
     instance.on("mouseover", "node, edge", (event) => {
       const element = event.target;
-      element.addClass("is-hovered");
-      if (element.isNode()) {
-        const neighborhood = element.closedNeighborhood();
-        instance.elements().difference(neighborhood).addClass("is-context-dimmed");
-        neighborhood.nodes().addClass("is-neighbor");
-        element.connectedEdges().addClass("is-related");
-      }
+      instance.batch(() => {
+        element.addClass("is-hovered");
+        if (element.isNode()) {
+          const neighborhood = element.closedNeighborhood();
+          if (!denseCommunity) instance.elements().difference(neighborhood).addClass("is-context-dimmed");
+          neighborhood.nodes().addClass("is-neighbor");
+          element.connectedEdges().addClass("is-related");
+        }
+      });
       showTooltip(event);
     });
     instance.on("mousemove", "node, edge", moveTooltip);
     instance.on("mouseout", "node, edge", (event) => {
-      event.target.removeClass("is-hovered");
-      if (event.target.isNode()) {
-        instance.elements().removeClass("is-context-dimmed is-neighbor is-related");
-      }
+      const element = event.target;
+      instance.batch(() => {
+        element.removeClass("is-hovered");
+        if (element.isNode()) {
+          if (!denseCommunity) instance.elements().removeClass("is-context-dimmed");
+          const neighborhood = element.closedNeighborhood();
+          neighborhood.nodes().removeClass("is-neighbor");
+          neighborhood.edges().removeClass("is-related");
+        }
+      });
       if (tooltipRef.current) tooltipRef.current.hidden = true;
     });
     instance.on("tap", "node", (event) => {
-      if (!reducedMotion()) instance.animate({ center: { eles: event.target }, duration: 220 });
+      if (!controlledSelection && !reducedMotion()) instance.animate({ center: { eles: event.target }, duration: 220 });
       onNodeSelect?.(event.target.id());
     });
     instance.on("tap", "edge", (event) => onEdgeSelect?.(event.target.id()));
@@ -369,7 +414,7 @@ export function GraphCanvas({
       window.cancelAnimationFrame(resizeFrame);
       resizeFrame = window.requestAnimationFrame(() => {
         instance.resize();
-        fitGraph(instance, nodeCount);
+        fitGraph(instance, nodeCount, isCommunityGraph);
       });
     });
     resizeObserver.observe(containerRef.current);
@@ -381,7 +426,19 @@ export function GraphCanvas({
       if (tooltipRef.current) tooltipRef.current.hidden = true;
       instance.destroy();
     };
-  }, [graph, onEdgeSelect, onNodeSelect]);
+  }, [graph, onEdgeSelect, onNodeSelect, controlledSelection, isCommunityGraph]);
+
+  useEffect(() => {
+    const instance = graphRef.current;
+    if (!instance || !controlledSelection) return;
+    instance.nodes(".is-active-node").removeClass("is-active-node");
+    if (!selectedNodeId) return;
+    const selected = instance.getElementById(selectedNodeId);
+    selected.addClass("is-active-node");
+    instance.stop();
+    if (reducedMotion()) instance.center(selected);
+    else instance.animate({ center: { eles: selected }, duration: 220 });
+  }, [graph, selectedNodeId, controlledSelection]);
 
   useEffect(() => {
     const instance = graphRef.current;
@@ -412,6 +469,7 @@ export function GraphCanvas({
   const zoomBy = (factor: number) => {
     const instance = graphRef.current;
     if (!instance || !containerRef.current) return;
+    if (isCommunityGraph) instance.stop(true);
     const rect = containerRef.current.getBoundingClientRect();
     instance.zoom({
       level: Math.max(instance.minZoom(), Math.min(instance.maxZoom(), instance.zoom() * factor)),
@@ -434,28 +492,38 @@ export function GraphCanvas({
           <button type="button" title="Phóng to" aria-label="Phóng to" onClick={() => zoomBy(1.25)}>
             <Plus size={15} />
           </button>
-          <button type="button" className="graph-fit-button" onClick={() => {
+          <button type="button" className="graph-fit-button" aria-label="Vừa khung" onClick={() => {
             const instance = graphRef.current;
-            if (instance) fitGraph(instance, graph.nodes.length);
+            if (instance) fitGraph(instance, graph.nodes.length, isCommunityGraph);
           }}>
             <ArrowsOutSimple size={16} /> Vừa khung
           </button>
         </div>
       </div>
-      <div className="graph-legend" aria-label="Chú giải màu thực thể">
+      <div className="graph-legend" aria-label="Chú giải thực thể">
         <div>
           {visibleLegendItems.map((item) => (
             <span className={`graph-legend-item role-${item.role}`} key={item.role}>
               <i aria-hidden="true" /> {item.label}
             </span>
           ))}
+          {hasNucleus && <span className="graph-legend-item role-nucleus"><i aria-hidden="true" /> Hạt nhân</span>}
         </div>
         <span className="graph-hint">Rê chuột để tập trung, kéo để di chuyển</span>
       </div>
       <div ref={containerRef} className="graph-canvas" aria-label="Đồ thị quan hệ tương tác" />
       <div ref={tooltipRef} className="graph-tooltip" hidden />
-      {graph.truncated && (
-        <div className="graph-notice">Đồ thị đã được giới hạn để giữ hiệu năng.</div>
+      {(graph.truncated || footerAction) && (
+        <div className="graph-notice">
+          {graph.truncated && (
+            <span>
+              {isCommunityGraph
+                ? `Đang hiển thị ${graph.nodes.length} trong ${(graph.nucleus_only ? graph.nucleus_size : graph.node_count).toLocaleString("vi-VN")} thực thể.`
+                : "Đồ thị đã được giới hạn để giữ hiệu năng."}
+            </span>
+          )}
+          {footerAction}
+        </div>
       )}
     </div>
   );

@@ -68,7 +68,12 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
     assert metrics["node:a"].core_number == 2
     assert metrics["node:d"].degree == 0
     assert metrics["node:d"].core_number == 0
+    assert metrics["node:a"].pagerank == pytest.approx(metrics["node:b"].pagerank)
+    assert metrics["node:a"].pagerank == pytest.approx(metrics["node:c"].pagerank)
+    assert metrics["node:a"].pagerank > metrics["node:d"].pagerank
     assert sum(item.pagerank for item in metrics.values()) == pytest.approx(1.0)
+    assert loaded_manifest.algorithms["pagerank"]["graph"] == "undirected"
+    assert loaded_manifest.algorithms["pagerank"]["alpha"] == 0.85
     assert all(item.community_id for item in metrics.values())
     assert all(
         item.community_modularity == pytest.approx(manifest.modularity)

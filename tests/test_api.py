@@ -291,7 +291,9 @@ def test_chat_status_and_missing_key_are_explicit(tmp_path: Path, monkeypatch) -
 
     with TestClient(create_app(tmp_path, chat_repository=StubChatRepository())) as client:
         status = client.get("/api/chat/status")
-        response = client.post("/api/chat", json={"message": "Álvaro chơi cho CLB nào?"})
+        response = client.post(
+            "/api/chat", json={"message": "Álvaro có chơi cho Northbridge FC không?"},
+        )
 
     assert status.status_code == 200
     assert status.json()["configured"] is False
@@ -312,7 +314,7 @@ def test_chat_service_sends_grounded_context_and_returns_citations(tmp_path: Pat
     service = ChatService(client=fake_client, model="test-model", provider="openai")
     repo = StubChatRepository()
 
-    response = service.answer(ChatRequest(message="Álvaro chơi cho CLB nào?"), repo)
+    response = service.answer(ChatRequest(message="Álvaro có chơi cho Northbridge FC không?"), repo)
 
     assert response.grounded is True
     assert response.provider == "openai"
@@ -453,7 +455,7 @@ def test_chat_service_supports_9router_chat_completions(tmp_path: Path) -> None:
         provider="9router",
     )
     response = service.answer(
-        ChatRequest(message="Álvaro chơi cho CLB nào?"), StubChatRepository()
+        ChatRequest(message="Álvaro có chơi cho Northbridge FC không?"), StubChatRepository()
     )
 
     assert response.provider == "9router"
@@ -461,5 +463,6 @@ def test_chat_service_supports_9router_chat_completions(tmp_path: Path) -> None:
     assert response.grounded is True
     assert captured["model"] == "combo-football"
     assert captured["max_tokens"] == load_chat_settings().generation.max_tokens
+    assert captured["temperature"] == 0
     assert captured["messages"][0]["role"] == "system"
     assert "PLAYED_FOR" in str(captured["messages"][1]["content"])

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -134,7 +135,8 @@ class ChatService:
                 answer = str(response.output_text or "").strip()
             elif config.api_style == "chat_completions":
                 minimum_tokens = config.min_completion_tokens_by_model.get(self.model, 0)
-                options: dict[str, Any] = {}
+                # Tất định: cùng câu hỏi phải cho cùng kế hoạch và câu trả lời.
+                options: dict[str, Any] = {"temperature": 0}
                 if effort := config.reasoning_effort_by_model.get(self.model):
                     options["reasoning_effort"] = effort
                 response = client.chat.completions.create(
@@ -186,7 +188,13 @@ class ChatService:
                     256,
                 )
                 json_text = re.sub(r"\A```(?:json)?\s*|\s*```\Z", "", raw, flags=re.IGNORECASE)
-                semantic = SemanticClassification.model_validate_json(json_text)
+                # Model nhỏ hay ghi "seasons": null cho trường không dùng; null nghĩa là bỏ trống.
+                fields = json.loads(json_text)
+                if not isinstance(fields, dict):
+                    raise ValueError("Classifier output is not a JSON object")
+                semantic = SemanticClassification.model_validate(
+                    {key: value for key, value in fields.items() if value is not None},
+                )
                 return plan_from_semantic(semantic, payload, index, settings, history)
             except (ChatNotConfiguredError, ChatProviderError, ValueError) as exc:
                 LOGGER.warning("Chat semantic classifier unavailable (%s)", type(exc).__name__)

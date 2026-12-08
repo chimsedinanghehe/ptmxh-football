@@ -84,7 +84,7 @@ function Test-BackendDependencies([string]$PythonExecutable) {
     $previousErrorAction = $ErrorActionPreference
     try {
         $ErrorActionPreference = "Continue"
-        & $PythonExecutable -c "import fastapi, google.genai, neo4j, openai, pyarrow, uvicorn" 2>$null
+        & $PythonExecutable -c "import fastapi, google.genai, igraph, leidenalg, neo4j, openai, pyarrow, uvicorn" 2>$null
         return $LASTEXITCODE -eq 0
     }
     finally {

@@ -16,6 +16,7 @@ from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.neo4j_repository import EvidenceBackedEdge, RetrievedEntity
 from football_kg.chat.retrieval import retrieve_graph_context
 from football_kg.chat.service import ChatService
+from football_kg.chat import messages
 from football_kg.chat.understanding import (
     SemanticClassification,
     deterministic_plan,
@@ -62,6 +63,7 @@ class IntentRepository:
     entity: EntitySummary
     rows: list[EvidenceBackedEdge]
     snapshot_id: str = "snapshot:intent-tests"
+    metric_rows: tuple[dict, ...] = ()
 
     def __post_init__(self) -> None:
         self.entity_name_index = EntityNameIndex([RetrievedEntity(self.entity, {})])
@@ -81,6 +83,27 @@ class IntentRepository:
 
     def graph_analytics(self, **_kwargs):
         raise AssertionError("A relationship question must not request graph analytics")
+
+    def metric_results(self, query):
+        rows = sorted(self.metric_rows, key=lambda row: row["value"], reverse=query.descending)
+        return [row for row in rows if row["metric"] == query.metric][:query.limit]
+
+
+def _scripted_service(classification: str, answer: str = "") -> tuple[ChatService, list[str]]:
+    """ChatService whose classifier returns ``classification`` and writer returns ``answer``."""
+    calls: list[str] = []
+
+    def create(**kwargs):
+        calls.append(kwargs["input"])
+        return SimpleNamespace(
+            output_text=classification if "allowed_intents" in kwargs["input"] else answer,
+        )
+
+    service = ChatService(
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
+        model="test-model", provider="openai",
+    )
+    return service, calls
 
 
 @pytest.mark.parametrize(
@@ -225,7 +248,9 @@ def test_relation_list_uses_grounded_fallback_when_small_model_omits_citations()
     assert response.grounding_status == "fully_grounded"
     assert response.grounded is True
     assert response.answer == (
-        "Daniel James: Manchester United F.C. [1], Fulham F.C. [2]."
+        "Daniel James:\n"
+        "- Từng thi đấu cho: Manchester United F.C. [1].\n"
+        "- Từng được cho mượn đến: Fulham F.C. [2]."
     )
 
 
@@ -268,9 +293,8 @@ def test_chat_understands_typo_follow_up_and_semantic_intent(question, history, 
     assert [entity.entity_id for entity in result.entities] == ["rivaldo"]
     assert result.grounded
     assert repo.requested_relation_types == {"PLAYED_FOR", "LOANED_TO"}
-    assert len(calls) == 2
     assert "allowed_intents" in calls[0]
-    assert "GRAPH CONTEXT" in calls[1]
+    assert "Example FC" in result.answer
 
 
 def test_chat_uses_valid_unknown_plan_even_when_question_contains_relation_terms() -> None:
@@ -841,3 +865,437 @@ def test_shared_club_question_preserves_the_country_filter(country, status) -> N
 
     assert response.grounding_status == status
     assert ("FC Barcelona" in response.answer) == (country == "Tây Ban Nha")
+
+
+PSG_HISTORY = [
+    ChatTurn(role="user", content="Messi từng đá cho những đội nào?"),
+    ChatTurn(role="assistant", content="Lionel Messi: Paris Saint-Germain *(FC) (2021–2023)* [1]."),
+]
+
+
+@pytest.mark.parametrize(
+    ("message", "classification", "entities", "seasons", "years", "excluded"),
+    [
+        # Season and years copied from the assistant's answer, not asked for by the user.
+        (
+            "Ở PSG anh ấy chơi cùng những ai?",
+            '{"intent":"teammates","entities":["PSG"],"seasons":["2021/22"],'
+            '"start_year":2021,"end_year":2023}',
+            {"messi", "psg"}, (), None, set(),
+        ),
+        # An exclusion the user never wrote must not drop PSG from the plan.
+        (
+            "Ở PSG anh ấy chơi cùng những ai?",
+            '{"intent":"teammates","entities":["PSG"],"excluded_entities":["Paris Saint-Germain"]}',
+            {"messi", "psg"}, (), None, set(),
+        ),
+        # The club the user named in this question must not be dropped.
+        (
+            "Ở PSG anh ấy chơi cùng những ai?",
+            '{"intent":"teammates","entities":["Messi"]}',
+            {"messi", "psg"}, (), None, set(),
+        ),
+        (
+            "Anh ấy có từng chơi cho PSG không?",
+            '{"intent":"played_for_club","entities":["Messi"]}',
+            {"messi", "psg"}, (), None, set(),
+        ),
+        # Filters the user did write are kept.
+        (
+            "Ở PSG anh ấy chơi cùng những ai mùa 2022/23?",
+            '{"intent":"teammates","entities":["PSG"],"seasons":["2022/23"],"start_year":2022}',
+            {"messi", "psg"}, ("2022/23",), (2022, None), set(),
+        ),
+        (
+            "Messi nối với Neymar thế nào nếu không đi qua PSG?",
+            '{"intent":"path","entities":["Messi","Neymar"],"excluded_entities":["PSG"]}',
+            {"messi", "neymar"}, (), None, {"psg"},
+        ),
+    ],
+)
+def test_classifier_filters_must_come_from_the_users_words(
+    message, classification, entities, seasons, years, excluded,
+) -> None:
+    repo = IntentRepository(_chat_entity("messi", "Lionel Messi").summary, [])
+    repo.entity_name_index = EntityNameIndex([
+        _chat_entity("messi", "Lionel Messi"),
+        _chat_entity("neymar", "Neymar"),
+        _chat_entity("psg", "Paris Saint-Germain FC", "Club", aliases=["PSG"]),
+    ])
+    service, _calls = _scripted_service(classification)
+
+    plan = service.plan(ChatRequest(message=message, history=PSG_HISTORY), repo, PSG_HISTORY)
+
+    assert {item.summary.entity_id for item in plan.entities} == entities
+    assert plan.excluded_ids == excluded
+    assert plan.seasons == seasons
+    assert (plan.scope.years if plan.scope else None) == years
+
+
+PEP_MESSI_HISTORY = [
+    ChatTurn(role="user", content="Pep Guardiola từng huấn luyện những cầu thủ nào?"),
+    ChatTurn(role="assistant", content="Pep Guardiola: Lionel Messi [1]."),
+    ChatTurn(role="user", content="Messi có từng chơi cho Real Madrid không?"),
+    ChatTurn(role="assistant", content="Không thấy dẫn chứng."),
+]
+
+
+@pytest.mark.parametrize(("message", "classification", "observed"), [
+    # A source lookup the user never asked for.
+    (
+        "Cộng đồng lớn nhất trong đồ thị là gì?",
+        '{"intent":"analytics:community","entities":[],"source_number":1}',
+        lambda plan: plan.response_note is None and plan.analytics_categories == {"community"},
+    ),
+    # The relation the user wrote wins over the one kept from the previous turn.
+    (
+        "Ông ấy từng chơi cho CLB nào?",
+        '{"intent":"coached_players","entities":["Pep Guardiola"]}',
+        lambda plan: plan.relation_types == {"PLAYED_FOR", "LOANED_TO"},
+    ),
+    # A ranking needs a ranking word in the question.
+    (
+        "Đổi chủ đề: đồ thị có bao nhiêu cạnh?",
+        '{"intent":"metric_ranking","entities":[],"ranking":{"metric":"pagerank","limit":1}}',
+        lambda plan: plan.metric_query is None and plan.analytics_categories == {"overview"},
+    ),
+    # The analytics topic the user wrote wins over the one kept from the previous turn.
+    (
+        "Thế còn số đỉnh?",
+        '{"intent":"analytics:degree","entities":[],"wants_list":true,"result_limit":10}',
+        lambda plan: plan.analytics_categories == {"overview"},
+    ),
+    # An unrequested exclusion is dropped; the unknown club is still reported as unknown.
+    (
+        "Thế còn Inter Miami?",
+        '{"intent":"played_for_club","entities":["Inter Miami"],"excluded_entities":["Messi"]}',
+        lambda plan: plan.missing_mention == "Inter Miami" and not plan.excluded_ids,
+    ),
+    # A leading "Vậy" does not hide an explicit relationship question.
+    (
+        "Vậy Pep Guardiola với Messi có quan hệ gì?",
+        '{"intent":"teammates","entities":["Messi"]}',
+        lambda plan: plan.semantic_intent == "relationship"
+        and {item.summary.entity_id for item in plan.entities} == {"pep", "messi"},
+    ),
+    # A classification with the entity list left out is still a valid classification.
+    (
+        "Dữ liệu được cập nhật vào ngày nào?",
+        '{"intent":"snapshot_date"}',
+        lambda plan: plan.snapshot_date_requested,
+    ),
+    # The metric the user wrote wins over the metric of the previous comparison.
+    (
+        "Còn degree thì sao?",
+        '{"intent":"compare_metric","comparison_metric":"pagerank","entities":["Pep Guardiola","Messi"]}',
+        lambda plan: plan.metric_comparison == "degree",
+    ),
+    # A teammate count is not a metric comparison.
+    (
+        "Messi có bao nhiêu đồng đội?",
+        '{"intent":"compare_metric","comparison_metric":"degree","entities":["Messi","Pep Guardiola"]}',
+        lambda plan: plan.teammate_counts and plan.metric_comparison is None
+        and [item.summary.entity_id for item in plan.entities] == ["messi"],
+    ),
+    # Goal tallies are out of the graph's scope even when the model calls them unknown.
+    (
+        "Messi ghi bao nhiêu bàn ở World Cup 2022?",
+        '{"intent":"unknown"}',
+        lambda plan: plan.response_note == messages.NO_MATCH_STATISTICS,
+    ),
+    # "X là ai?" with a misspelt name looks the person up instead of refusing.
+    (
+        "Lionel Mesi là ai?",
+        '{"intent":"unknown","entities":["Lionel Mesi"]}',
+        lambda plan: plan.semantic_intent == "relationship"
+        and [item.summary.entity_id for item in plan.entities] == ["messi"],
+    ),
+    (
+        "Lionel Mesi là ai?",
+        '{"intent":"unknown"}',
+        lambda plan: [item.summary.entity_id for item in plan.entities] == ["messi"],
+    ),
+    # A long list of exclusions copied from the previous answer does not void the classification.
+    (
+        "Họ cùng thi đấu ở CLB nào?",
+        '{"intent":"shared_club","entities":["Pep Guardiola","Messi"],"excluded_entities":'
+        '["A","B","C","D","E","F","G"]}',
+        lambda plan: plan.semantic_intent == "shared_club" and not plan.excluded_ids,
+    ),
+    # A source question is not a metric comparison, whatever the model kept from before.
+    (
+        "Nguồn số 1 nói gì?",
+        '{"intent":"compare_metric","comparison_metric":"pagerank","entities":["Pep Guardiola","Messi"]}',
+        lambda plan: plan.metric_comparison is None,
+    ),
+    # "Thế còn X?" asks the relation the user last wrote, not one the model kept.
+    (
+        "Thế còn Pep Guardiola thì sao?",
+        '{"intent":"coached_players","entities":["Pep Guardiola"]}',
+        lambda plan: plan.relation_types == {"PLAYED_FOR", "LOANED_TO"},
+    ),
+])
+def test_the_users_words_override_the_classifier(message, classification, observed) -> None:
+    repo = IntentRepository(_chat_entity("pep", "Pep Guardiola").summary, [])
+    repo.entity_name_index = EntityNameIndex([
+        _chat_entity("pep", "Pep Guardiola"),
+        _chat_entity("messi", "Lionel Messi"),
+        _chat_entity("real", "Real Madrid CF", "Club"),
+    ])
+    service, _calls = _scripted_service(classification)
+
+    plan = service.plan(
+        ChatRequest(message=message, history=PEP_MESSI_HISTORY), repo, PEP_MESSI_HISTORY,
+    )
+
+    assert observed(plan)
+
+
+ENCISO_HISTORY = [
+    ChatTurn(role="user", content="ai là người có pagerank cao nhất"),
+    ChatTurn(role="assistant", content="1. Julio Enciso có PageRank 0.001232733495."),
+]
+
+
+@pytest.mark.parametrize(("message", "classification", "observed"), [
+    # The relation the user wrote beats a ranking the user never asked for.
+    (
+        "anh ấy là đồng đội của ai",
+        '{"intent":"reverse_ranking","entities":["Julio Enciso"],'
+        '"ranking":{"metric":"pagerank","descending":false,"limit":1}}',
+        lambda plan: plan.relation_types == {"TEAMMATE_OF"} and plan.metric_query is None
+        and [item.summary.entity_id for item in plan.entities] == ["enciso"],
+    ),
+    # A null optional field means "not set"; it must not discard the classification.
+    (
+        "Julio Enciso",
+        '{"intent":"teammates","entities":["Julio Enciso"],"seasons":null,"country":null}',
+        lambda plan: plan.semantic_intent == "teammates",
+    ),
+    # A general question asks for every relation, not the one the model guessed.
+    (
+        "anh ấy có những mối quan hệ gì",
+        '{"intent":"teammates","entities":["Julio Enciso"],"wants_list":true}',
+        lambda plan: plan.semantic_intent == "relationship" and not plan.relation_types,
+    ),
+    # "anh ấy" still points at the ranked player when the model leaves the entity out.
+    (
+        "anh ấy là đồng đội của  ai",
+        '{"intent":"metric_ranking","entities":[],"ranking":{"metric":"pagerank","descending":true,"limit":1}}',
+        lambda plan: plan.relation_types == {"TEAMMATE_OF"}
+        and [item.summary.entity_id for item in plan.entities] == ["enciso"],
+    ),
+])
+def test_follow_ups_about_a_ranked_player(message, classification, observed) -> None:
+    enciso = _chat_entity("enciso", "Julio Enciso")
+    repo = IntentRepository(enciso.summary, [])
+    repo.entity_name_index = EntityNameIndex([enciso])
+    service, _calls = _scripted_service(classification)
+
+    plan = service.plan(ChatRequest(message=message, history=ENCISO_HISTORY), repo, ENCISO_HISTORY)
+
+    assert observed(plan)
+
+
+def test_graph_list_names_the_relation_from_the_asked_entitys_side() -> None:
+    pep = _chat_entity("pep", "Pep Guardiola").summary
+    haaland = _chat_entity("haaland", "Erling Haaland").summary
+    repo = IntentRepository(haaland, [_edge(pep, haaland, "COACHED_PLAYER", "coach")])
+    service, _calls = _scripted_service(
+        '{"intent":"coached_players","entities":["Haaland"],"wants_list":true}',
+    )
+
+    result = service.answer(ChatRequest(message="Ai từng huấn luyện Haaland?"), repo)
+
+    assert result.answer == "Erling Haaland từng được huấn luyện bởi: Pep Guardiola [1]."
+
+
+def test_self_contained_ranking_question_ignores_the_previous_analytics_topic() -> None:
+    repo = IntentRepository(_chat_entity("messi", "Lionel Messi").summary, [])
+    history = [
+        ChatTurn(role="user", content="Loại quan hệ nào phổ biến nhất?"),
+        ChatTurn(role="assistant", content="Quan hệ phổ biến nhất là PLAYED_FOR."),
+    ]
+    service, calls = _scripted_service(
+        '{"intent":"analytics:overview","entities":[],"source_number":3}',
+    )
+
+    ranking = service.plan(
+        ChatRequest(message="Top 5 cầu thủ có PageRank cao nhất?", history=history), repo, history,
+    )
+    follow_up = service.plan(
+        ChatRequest(message="Còn thấp nhất thì sao?", history=history), repo, history,
+    )
+
+    assert ranking.metric_query is not None
+    assert (ranking.metric_query.metric, ranking.metric_query.limit) == ("pagerank", 5)
+    assert ranking.metric_query.players_only
+    assert len(calls) == 1  # only the follow-up, which names no metric, reached the model
+    assert follow_up.metric_query is None
+
+
+@pytest.mark.parametrize(("message", "players_only", "entity_type"), [
+    ("Top 5 cầu thủ có PageRank cao nhất?", True, "Person"),
+    ("Top 5 CLB có PageRank cao nhất?", False, "Club"),
+])
+def test_ranking_keeps_the_entity_filter_the_user_wrote(message, players_only, entity_type) -> None:
+    repo = IntentRepository(_chat_entity("messi", "Lionel Messi").summary, [])
+    service, _calls = _scripted_service(
+        '{"intent":"metric_ranking","entities":[],"ranking":{"metric":"pagerank","limit":5}}',
+    )
+
+    plan = service.plan(ChatRequest(message=message), repo, [])
+
+    assert plan.metric_query is not None
+    assert (plan.metric_query.players_only, plan.metric_query.entity_type) == (
+        players_only, entity_type,
+    )
+
+
+@pytest.mark.parametrize("classification", [
+    '{"intent":"conflicts","entities":["Pep Guardiola"]}',
+    "classifier unavailable",
+])
+def test_conflict_question_retrieves_conflicted_with_edges(classification: str) -> None:
+    pep = _chat_entity("pep", "Pep Guardiola", roles=["coach"]).summary
+    zlatan = _chat_entity("zlatan", "Zlatan Ibrahimović").summary
+    repo = IntentRepository(pep, [_edge(pep, zlatan, "CONFLICTED_WITH", "conflict")])
+    service, _calls = _scripted_service(
+        classification, "Pep Guardiola từng có mâu thuẫn với Zlatan Ibrahimović [1].",
+    )
+
+    result = service.answer(ChatRequest(message="Pep Guardiola có xung đột với ai không?"), repo)
+
+    assert repo.requested_relation_types == {"CONFLICTED_WITH"}
+    assert [entity.entity_id for entity in result.entities] == ["pep"]
+    assert result.grounding_status == "fully_grounded"
+    assert "Zlatan Ibrahimović" in result.answer
+
+
+@pytest.mark.parametrize(("snapshot_floor", "expected"), [
+    (0.0001704123399, "không phân biệt"),
+    (0.0000500000000, "có cùng PageRank (0.0001704123399)"),
+])
+def test_pagerank_tie_at_the_snapshot_floor_is_not_reported_as_meaningful(
+    snapshot_floor, expected,
+) -> None:
+    value = 0.0001704123399
+    messi = replace(_chat_entity("messi", "Lionel Messi"), metrics={"pagerank": value})
+    ronaldo = replace(_chat_entity("cr7", "Cristiano Ronaldo"), metrics={"pagerank": value})
+    repo = IntentRepository(
+        messi.summary, [],
+        metric_rows=(
+            {"metric": "pagerank", "entity_id": "floor", "name": "Floor", "value": snapshot_floor},
+            {"metric": "pagerank", "entity_id": "messi", "name": "Lionel Messi", "value": value},
+        ),
+    )
+    repo.entity_name_index = EntityNameIndex([messi, ronaldo])
+    service, _calls = _scripted_service(
+        '{"intent":"compare_metric","entities":["Messi","Cristiano Ronaldo"],'
+        '"comparison_metric":"pagerank"}',
+    )
+
+    request = ChatRequest(message="So sánh PageRank của Messi và Cristiano Ronaldo")
+    result = service.answer(request, repo)
+
+    assert expected in result.answer
+    assert ("bậc kết nối" in result.answer) == (expected == "không phân biệt")
+
+
+@pytest.mark.parametrize(("message", "classification", "expected"), [
+    (
+        "Messi từng đá cho những đội nào?",
+        '{"intent":"played_for_club","entities":["Messi"],"wants_list":true}',
+        "Lionel Messi từng thi đấu cho: FC Barcelona [1], Paris Saint-Germain FC [2].",
+    ),
+    # The wording asks for a list even when the classifier omits wants_list.
+    (
+        "Messi từng đá cho những đội nào?",
+        '{"intent":"played_for_club","entities":["Messi"]}',
+        "Lionel Messi từng thi đấu cho: FC Barcelona [1], Paris Saint-Germain FC [2].",
+    ),
+    (
+        "Kể 1 đội Messi từng đá",
+        '{"intent":"played_for_club","entities":["Messi"],"result_limit":1}',
+        "Lionel Messi từng thi đấu cho: FC Barcelona [1].",
+    ),
+])
+def test_list_question_answers_with_the_graph_list_instead_of_model_prose(
+    message, classification, expected,
+) -> None:
+    messi = _chat_entity("messi", "Lionel Messi").summary
+    barca = _chat_entity("barca", "FC Barcelona", "Club").summary
+    psg = _chat_entity("psg", "Paris Saint-Germain FC", "Club").summary
+    repo = IntentRepository(messi, [
+        _edge(messi, barca, "PLAYED_FOR", "barca"),
+        _edge(messi, psg, "PLAYED_FOR", "psg"),
+    ])
+    service, calls = _scripted_service(
+        classification,
+        "Lionel Messi chơi cho FC Barcelona từ 2004 đến 2019 [1] và Paris Saint-Germain FC [2].",
+    )
+
+    result = service.answer(ChatRequest(message=message), repo)
+
+    assert result.answer == expected
+    assert result.grounding_status == "fully_grounded"
+    assert len(calls) == 1  # only the classifier ran; no model prose to invent dates
+
+
+def test_a_pronoun_points_at_the_person_being_asked_about() -> None:
+    pep, de_bruyne = _chat_entity("pep", "Pep Guardiola"), _chat_entity("kdb", "Kevin De Bruyne")
+    repo = IntentRepository(pep.summary, [])
+    repo.entity_name_index = EntityNameIndex([pep, de_bruyne])
+    history = [
+        ChatTurn(role="user", content="Pep Guardiola từng huấn luyện những cầu thủ nào?"),
+        ChatTurn(role="assistant", content="Pep Guardiola từng huấn luyện: Kevin De Bruyne [1]."),
+    ]
+    service, _calls = _scripted_service('{"intent":"conflicts","entities":["Kevin De Bruyne"]}')
+
+    plan = service.plan(ChatRequest(message="Ông ấy có xung đột với ai không?", history=history), repo, history)
+
+    assert [item.summary.entity_id for item in plan.entities] == ["pep"]
+
+
+def test_a_pair_reference_keeps_both_people() -> None:
+    pep, messi = _chat_entity("pep", "Pep Guardiola"), _chat_entity("messi", "Lionel Messi")
+    repo = IntentRepository(pep.summary, [])
+    repo.entity_name_index = EntityNameIndex([pep, messi])
+    history = [
+        ChatTurn(role="user", content="Pep Guardiola và Lionel Messi từng ở CLB nào?"),
+        ChatTurn(role="assistant", content="Cả hai: FC Barcelona [1]."),
+        ChatTurn(role="user", content="Thế còn Lionel Messi?"),
+        ChatTurn(role="assistant", content="Lionel Messi từng thi đấu cho: FC Barcelona [1]."),
+    ]
+    service, _calls = _scripted_service('{"intent":"teammates","entities":["Pep Guardiola","Lionel Messi"]}')
+
+    plan = service.plan(
+        ChatRequest(message="Hai người đó có từng là đồng đội không?", history=history), repo, history,
+    )
+
+    assert {item.summary.entity_id for item in plan.entities} == {"pep", "messi"}
+
+
+def test_a_short_name_resolves_to_the_person_the_user_already_named() -> None:
+    cristiano = _chat_entity("cr7", "Cristiano Ronaldo")
+    repo = IntentRepository(cristiano.summary, [])
+    repo.entity_name_index = EntityNameIndex([
+        cristiano,
+        _chat_entity("r9", "Ronaldo (Brazilian footballer)"),
+        _chat_entity("juve", "Juventus FC", "Club"),
+    ])
+    history = [
+        ChatTurn(role="user", content="Cristiano Ronaldo từng là đồng đội của ai?"),
+        ChatTurn(role="assistant", content="Cristiano Ronaldo từng là đồng đội của: Karim Benzema [1]."),
+        ChatTurn(role="user", content="Đổi chủ đề: đồ thị có bao nhiêu cạnh?"),
+        ChatTurn(role="assistant", content="Đồ thị có 26.541 cạnh."),
+    ]
+    service, _calls = _scripted_service('{"intent":"played_for_club","entities":["Ronaldo","Juventus"]}')
+
+    plan = service.plan(
+        ChatRequest(message="Quay lại Ronaldo, anh ấy từng chơi ở Juventus không?", history=history),
+        repo, history,
+    )
+
+    assert plan.clarification is None
+    assert [item.summary.entity_id for item in plan.entities] == ["cr7", "juve"]

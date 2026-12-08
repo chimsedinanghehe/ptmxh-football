@@ -166,7 +166,7 @@ def calculate_node_metrics(
     directed, undirected = build_projections(entities, relations)
     degree_centrality = nx.degree_centrality(undirected)
     pagerank = pagerank_unweighted(
-        directed,
+        undirected.to_directed(),
         alpha=0.85,
         max_iter=200,
         tol=1.0e-8,
@@ -250,7 +250,7 @@ def run_analytics_batch(
         algorithms={
             "degree_centrality": {"graph": "undirected", "weight": None},
             "pagerank": {
-                "graph": "directed",
+                "graph": "undirected",
                 "weight": None,
                 "implementation": "python_power_iteration",
                 "alpha": 0.85,

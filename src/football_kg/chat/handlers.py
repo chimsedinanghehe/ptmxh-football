@@ -21,6 +21,7 @@ from football_kg.api.schemas import ChatRequest, ChatResponse, ChatTurn
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
 from football_kg.chat.grounding import finalize_grounding
+from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
 from football_kg.chat.understanding import QuestionPlan
@@ -82,7 +83,11 @@ class MetricComparisonHandler:
             leaders = [item.summary.name for item, value in zip(entities, values) if value == highest]
             names = " và ".join(leaders)
             if len(leaders) == len(entities):
-                answer = messages.metric_tie(names, label, highest)
+                answer = (
+                    messages.pagerank_floor_tie(names, highest)
+                    if metric == "pagerank" and _is_pagerank_floor(ctx, highest)
+                    else messages.metric_tie(names, label, highest)
+                )
             else:
                 verb = "cao hơn" if len(entities) == 2 else "cao nhất trong nhóm"
                 rows = "\n".join(
@@ -96,6 +101,12 @@ class MetricComparisonHandler:
             reasoning_type="none" if missing else "network_analysis",
             entities=[item.summary for item in entities],
         )
+
+
+def _is_pagerank_floor(ctx: ChatContext, value: float) -> bool:
+    """True khi ``value`` là PageRank thấp nhất snapshot, mức mà rất nhiều nút cùng có."""
+    lowest = ctx.repo.metric_results(MetricQuery(metric="pagerank", descending=False, limit=1))
+    return bool(lowest) and lowest[0]["value"] == value
 
 
 class MetricRankingHandler:
@@ -235,6 +246,11 @@ class GraphRagHandler:
                     entities=grounded.entities,
                 )
             answer = generation.insufficient_evidence_message
+        elif grounded.fallback_answer and grounded.listed_targets and (
+            plan.wants_list or (plan.scope and (plan.scope.result_limit or plan.scope.country))
+        ):
+            # Danh sách lấy thẳng từ đồ thị: model nhỏ hay thêm năm không có trong dữ liệu.
+            answer = grounded.fallback_answer
         else:
             try:
                 answer = ctx.generate(
@@ -246,11 +262,7 @@ class GraphRagHandler:
                 answer = grounded.fallback_answer
 
         result = finalize_grounding(
-            answer,
-            grounded,
-            wants_list=plan.wants_list or bool(plan.scope and plan.scope.result_limit),
-            scope=plan.scope,
-            insufficient_message=generation.insufficient_evidence_message,
+            answer, grounded, insufficient_message=generation.insufficient_evidence_message,
         )
         return ctx.respond(
             result.answer,
@@ -259,7 +271,8 @@ class GraphRagHandler:
             reasoning_type=grounded.reasoning_type,
             hops=min((path.hops for path in grounded.paths), default=0),
             entities=grounded.entities,
-            citations=grounded.citations,
+            # Câu "không đủ dữ liệu" không dựa vào nguồn nào, nên không kèm nguồn.
+            citations=grounded.citations if result.status != "insufficient_evidence" else [],
             paths=grounded.paths,
             network_insights=grounded.network_insights,
         )

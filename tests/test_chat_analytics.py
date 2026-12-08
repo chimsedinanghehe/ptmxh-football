@@ -16,6 +16,7 @@ from football_kg.chat.neo4j_repository import (
     RetrievedEntity,
 )
 from football_kg.chat.retrieval import retrieve_graph_context
+from football_kg.chat.understanding import QuestionPlan
 from football_kg.chat.service import ChatService
 from football_kg.config import load_chat_settings
 
@@ -196,6 +197,35 @@ def test_real_graph_questions_receive_snapshot_wide_analytics(
     assert expected in context.text
     assert excluded not in context.text
     assert repo.analytics_calls == 1
+
+
+def test_largest_community_question_is_answered_when_the_classifier_omits_the_detail() -> None:
+    plan = QuestionPlan(semantic_intent="analytics:community", analytics_categories={"community"})
+
+    context = retrieve_graph_context(
+        "Cộng đồng lớn nhất trong đồ thị là gì?",
+        RealisticAnalyticsRepository(),
+        load_chat_settings().retrieval,
+        plan=plan,
+    )
+
+    assert context.analytics_answer is not None
+    assert "lớn nhất" in context.analytics_answer
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("Đồ thị có bao nhiêu cạnh?", "Đồ thị có 27.992 cạnh."),
+    ("Thế còn số đỉnh?", "Đồ thị có 3.540 đỉnh."),
+    ("Đồ thị có bao nhiêu đỉnh và cạnh?", "Đồ thị có 3.540 đỉnh và 27.992 cạnh."),
+])
+def test_graph_size_question_is_answered_from_the_snapshot(question: str, expected: str) -> None:
+    plan = QuestionPlan(semantic_intent="analytics:overview", analytics_categories={"overview"})
+
+    context = retrieve_graph_context(
+        question, RealisticAnalyticsRepository(), load_chat_settings().retrieval, plan=plan,
+    )
+
+    assert context.analytics_answer == expected
 
 
 def test_entity_comparison_combines_metrics_path_and_evidence() -> None:

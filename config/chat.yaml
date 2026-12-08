@@ -164,6 +164,14 @@ retrieval:
         - huan luyen chua
       relation_types:
         - COACHED_PLAYER
+    conflicts:
+      terms:
+        - xung dot
+        - mau thuan
+        - bat hoa
+        - cai nhau
+      relation_types:
+        - CONFLICTED_WITH
   general_relation_terms:
     - moi quan he
     - lien he

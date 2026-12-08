@@ -36,6 +36,21 @@ RELATION_LABELS = {
     "CONFLICTED_WITH": "từng có mâu thuẫn với",
     "LEFT_CLUB_DUE_TO_CONFLICT": "từng rời CLB",
 }
+# Nhãn khi thực thể được hỏi nằm ở đầu cuối của cạnh (Haaland ← COACHED_PLAYER ← Pep).
+INCOMING_RELATION_LABELS = {
+    "PLAYED_FOR": "có cầu thủ",
+    "LOANED_TO": "từng nhận cho mượn",
+    "MANAGED_CLUB": "từng được dẫn dắt bởi",
+    "TEAMMATE_OF": "từng là đồng đội của",
+    "COACHED_PLAYER": "từng được huấn luyện bởi",
+    "TRANSFERRED_TO": "từng chiêu mộ",
+    "ASSISTANT_TO": "từng có trợ lý",
+    "TACTICALLY_INFLUENCED_BY": "từng ảnh hưởng chiến thuật đến",
+    "REPRESENTED_BY": "từng là người đại diện của",
+    "BROKERED_TRANSFER": "từng được môi giới chuyển nhượng bởi",
+    "CONFLICTED_WITH": "từng có mâu thuẫn với",
+    "LEFT_CLUB_DUE_TO_CONFLICT": "từng có người rời CLB vì mâu thuẫn",
+}
 
 
 def _expanded_question(question: str, settings: ChatRetrievalSection) -> str:
@@ -367,6 +382,7 @@ def retrieve_graph_context(
     accepted_edge_ids: set[str] = set()
     edge_citations: dict[str, str] = {}
     direct_targets: dict[str, tuple[EntitySummary, set[int]]] = {}
+    direct_relations: dict[str, list[str]] = {}  # nhãn quan hệ → id thực thể đích
     pair_facts: list[str] = []
     timed_rows: list[tuple[EvidenceBackedEdge, str]] = []
     has_temporal_evidence = False
@@ -434,8 +450,11 @@ def retrieve_graph_context(
             edge_citations[edge.edge_id] = markers[0]
         if markers and scope and scope.time_question:
             timed_rows.append((row, markers[0]))
-        if relation_types and (len(entities) == 1 or scoped_neighbors or (scope and scope.shared)):
-            target = row.target if row.source.entity_id in named_ids else row.source
+        if (relation_types or len(entities) == 1) and (
+            len(entities) == 1 or scoped_neighbors or (scope and scope.shared)
+        ):
+            outgoing = row.source.entity_id in named_ids
+            target = row.target if outgoing else row.source
             if len(entities) > 1 and (not scoped_neighbors or target.entity_type != "Club"):
                 if not (scope and scope.shared):
                     continue
@@ -448,6 +467,12 @@ def retrieve_graph_context(
                     for item in row.evidence
                     if item.evidence_id in citation_numbers
                 )
+                labels = RELATION_LABELS if outgoing else INCOMING_RELATION_LABELS
+                listed = direct_relations.setdefault(
+                    labels.get(edge.relation_type, "có liên kết với"), [],
+                )
+                if target.entity_id not in listed:
+                    listed.append(target.entity_id)
         elif len(entities) >= 2 and {edge.source_id, edge.target_id} <= named_ids:
             relation = RELATION_LABELS.get(edge.relation_type)
             if relation and markers:
@@ -527,6 +552,17 @@ def retrieve_graph_context(
                     people = sum(item.entity_type == "Person" for item in nodes)
                     clubs = sum(item.entity_type == "Club" and not is_season_title(item.name) for item in nodes)
                     analytics_answer = f"Dữ liệu ghi nhận {people} người và {clubs} CLB."
+                elif analytics_categories == {"overview"}:
+                    counts = [
+                        f"{int(snapshot[key]):,} {label}".replace(",", ".")
+                        for key, label, asked in (
+                            ("node_count", "đỉnh", r"\b(?:so|bao nhieu)(?: \w+){0,2} (?:dinh|nut)\b"),
+                            ("edge_count", "cạnh", r"\b(?:so|bao nhieu)(?: \w+){0,2} canh\b"),
+                        )
+                        if snapshot.get(key) is not None and re.search(asked, normalized_question)
+                    ]
+                    if counts:
+                        analytics_answer = f"Đồ thị có {' và '.join(counts)}."
 
             projection_fields = (
                 ("directed_edges", "projection_directed_edges"),
@@ -695,14 +731,25 @@ def retrieve_graph_context(
     listed_targets = []
     short_scope = scope is None or not scope.time_question
     if direct_targets and short_scope:
-        values = []
-        selected = list(direct_targets.values())[: scope.result_limit if scope else None]
-        for target, indexes in selected:
-            citations_text = ", ".join(str(index) for index in sorted(indexes))
-            values.append(f"{target.name} [{citations_text}]")
-            listed_targets.append(target)
-        title = "Kết quả chung" if scope and scope.shared else entities[0].name
-        fallback_answer = f"{title}: {', '.join(values)}."
+        selected = list(direct_targets)[: scope.result_limit if scope else None]
+        listed_targets = [direct_targets[identifier][0] for identifier in selected]
+        groups = []
+        for label, identifiers in direct_relations.items():
+            values = []
+            for identifier in identifiers:
+                if identifier in selected:
+                    target, indexes = direct_targets[identifier]
+                    values.append(f"{target.name} [{', '.join(map(str, sorted(indexes)))}]")
+            if values:
+                groups.append((label, ", ".join(values)))
+        subject = "Cả hai" if scope and scope.shared else entities[0].name
+        if len(groups) == 1:
+            fallback_answer = f"{subject} {groups[0][0]}: {groups[0][1]}."
+        else:
+            fallback_answer = "\n".join([
+                f"{subject}:",
+                *(f"- {label[0].upper()}{label[1:]}: {values}." for label, values in groups),
+            ])
     elif pair_facts and (short_scope or has_temporal_evidence):
         fallback_answer = "\n".join(dict.fromkeys(pair_facts))
 

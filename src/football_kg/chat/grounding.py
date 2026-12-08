@@ -1,4 +1,4 @@
-"""Kiểm tra hậu kỳ câu trả lời: citation hợp lệ, đủ danh sách, mức độ dẫn chứng.
+"""Kiểm tra hậu kỳ câu trả lời: citation hợp lệ và mức độ dẫn chứng.
 
 Tách khỏi ChatService để test độc lập với LLM và Neo4j.
 """
@@ -9,8 +9,6 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from football_kg.chat.entity_resolution import contains_phrase, normalize
-from football_kg.chat.relation_scope import RelationScope
 from football_kg.chat.retrieval import GroundedContext
 
 
@@ -38,40 +36,19 @@ def citation_indexes(text: str) -> set[int]:
     }
 
 
-def misses_listed_targets(answer: str, grounded: GroundedContext) -> bool:
-    """True nếu câu trả lời bỏ sót một mục trong danh sách cần liệt kê."""
-    normalized_answer = normalize(answer)
-    return any(
-        not any(
-            contains_phrase(normalized_answer, name)
-            for label in (target.name, *target.aliases)
-            if (name := normalize(label))
-        )
-        for target in grounded.listed_targets
-    )
-
-
 def finalize_grounding(
     answer: str,
     grounded: GroundedContext,
     *,
-    wants_list: bool,
-    scope: RelationScope | None,
     insufficient_message: str,
 ) -> GroundingResult:
     """Chọn câu trả lời cuối cùng và xếp loại mức độ dẫn chứng.
 
-    1. Câu hỏi dạng danh sách mà LLM bỏ sót mục (hoặc có lọc số lượng/quốc gia)
-       thì dùng câu trả lời tất định ``fallback_answer``.
-    2. LLM không trích nguồn, hoặc trích số không tồn tại, thì cũng dùng fallback.
-    3. Xếp loại fully / partially / insufficient theo citation còn hợp lệ.
+    1. LLM không trích nguồn, hoặc trích số không tồn tại, thì dùng câu trả lời tất định
+       ``fallback_answer``.
+    2. Xếp loại fully / partially / insufficient theo citation còn hợp lệ.
     """
     fallback = grounded.fallback_answer
-    if fallback and grounded.listed_targets and wants_list and (
-        misses_listed_targets(answer, grounded)
-        or (scope and (scope.result_limit or scope.country))
-    ):
-        answer = fallback
 
     available = {citation.index for citation in grounded.citations}
     cited = citation_indexes(answer)

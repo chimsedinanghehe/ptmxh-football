@@ -1,0 +1,54 @@
+{
+  "algorithms": {
+    "core_number": {
+      "graph": "undirected",
+      "weight": null
+    },
+    "degree_centrality": {
+      "graph": "undirected",
+      "weight": null
+    },
+    "louvain": {
+      "graph": "undirected",
+      "resolution": 1.0,
+      "seed": 42,
+      "weight": null
+    },
+    "pagerank": {
+      "alpha": 0.85,
+      "graph": "directed",
+      "implementation": "python_power_iteration",
+      "max_iter": 200,
+      "tol": 1e-08,
+      "weight": null
+    }
+  },
+  "analytics_version": "1.0.0",
+  "community_count": 159,
+  "generated_at": "2026-12-04T10:48:19+00:00",
+  "modularity": 0.5792056434865975,
+  "node_metrics_sha256": "54223f4de493d51859a13aa1477282ea88d48005ca453719407f88ec08306685",
+  "projection": {
+    "directed_edges": 19897,
+    "name": "accepted_entity_graph",
+    "nodes": 3540,
+    "parallel_relations_collapsed": 6644,
+    "self_loops": 0,
+    "source_relations": 26541,
+    "undirected_edges": 19884
+  },
+  "small_world": {
+    "average_shortest_path": 3.7973123338476484,
+    "clustering_coefficient": 0.09458976541809845,
+    "diameter": 9,
+    "giant_component_edges": 19876,
+    "giant_component_nodes": 3389,
+    "is_small_world": true,
+    "random_average_shortest_path": 3.5781086318922632,
+    "random_clustering_coefficient": 0.003421083755220465,
+    "small_world_sigma": 26.05299424014527
+  },
+  "snapshot_id": "44f8ed7df757859b",
+  "status": "ready",
+  "weighted": false
+}

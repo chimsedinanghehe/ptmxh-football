@@ -12,7 +12,6 @@ from football_kg.chat import handlers, messages
 from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.grounding import citation_indexes, finalize_grounding
 from football_kg.chat.neo4j_repository import RetrievedEntity
-from football_kg.chat.relation_scope import RelationScope
 from football_kg.chat.retrieval import GroundedContext
 from football_kg.chat.service import ChatService
 from football_kg.chat.understanding import QuestionPlan, understand_question
@@ -36,13 +35,8 @@ def _context(**fields) -> GroundedContext:
     return GroundedContext(**{**defaults, **fields})
 
 
-def _finalize(answer: str, grounded: GroundedContext, **kwargs):
-    return finalize_grounding(
-        answer, grounded,
-        wants_list=kwargs.get("wants_list", False),
-        scope=kwargs.get("scope"),
-        insufficient_message=INSUFFICIENT,
-    )
+def _finalize(answer: str, grounded: GroundedContext):
+    return finalize_grounding(answer, grounded, insufficient_message=INSUFFICIENT)
 
 
 # --- grounding ---------------------------------------------------------------
@@ -65,31 +59,6 @@ def test_missing_or_invented_citation_uses_fallback(answer: str) -> None:
     assert result.status == "fully_grounded"
 
 
-def test_list_answer_missing_a_target_uses_fallback() -> None:
-    grounded = _context(listed_targets=[BARCA, MILAN])
-    result = _finalize("Chỉ có Barça [1].", grounded, wants_list=True)
-    assert result.answer == grounded.fallback_answer
-
-
-def test_list_answer_accepts_alias_of_each_target() -> None:
-    grounded = _context(listed_targets=[BARCA, MILAN])
-    result = _finalize("Barça [1] và AC Milan [2].", grounded, wants_list=True)
-    assert result.answer == "Barça [1] và AC Milan [2]."
-
-
-def test_result_limit_scope_always_uses_deterministic_list() -> None:
-    grounded = _context(listed_targets=[BARCA, MILAN])
-    result = _finalize(
-        "Barça [1] và AC Milan [2].", grounded,
-        wants_list=True,
-        scope=RelationScope(
-            years=None, country=(), result_limit=1, shared=False,
-            needs_neighbors=False, time_question=False,
-        ),
-    )
-    assert result.answer == grounded.fallback_answer
-
-
 def test_partial_answer_downgrades_status() -> None:
     result = _finalize("FC Barcelona [1].", _context(partial_answer=True))
     assert result.status == "partially_grounded"
@@ -105,6 +74,7 @@ def test_no_valid_citation_without_fallback_is_insufficient() -> None:
 def test_analytics_only_answer_is_grounded_without_citations() -> None:
     grounded = _context(citations=[], fact_count=0, analytics_fact_count=3, fallback_answer=None)
     assert _finalize("Có 12 cộng đồng.", grounded).status == "fully_grounded"
+
 
 
 # --- registry handler --------------------------------------------------------
@@ -182,6 +152,8 @@ def test_rule_plan_sets_wants_list_itself() -> None:
     rivaldo = RetrievedEntity(EntitySummary(entity_id="rivaldo", entity_type="Person", name="Rivaldo"), {})
     index = EntityNameIndex([rivaldo])
     listing = understand_question(ChatRequest(message="Rivaldo từng chơi cho CLB nào?"), index, settings, [])
-    single = understand_question(ChatRequest(message="Rivaldo là ai?"), index, settings, [])
+    single = understand_question(
+        ChatRequest(message="Rivaldo có từng chơi cho Barcelona không?"), index, settings, [],
+    )
     assert listing.wants_list is True
     assert single.wants_list is False

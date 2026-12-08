@@ -69,6 +69,14 @@ def metric_tie(names: str, label: str, value: float) -> str:
     return f"{names} có cùng {label} ({value:.10g})."
 
 
+def pagerank_floor_tie(names: str, value: float) -> str:
+    return (
+        f"{names} cùng có PageRank {value:.10g}, mức thấp nhất trong snapshot mà nhiều thực thể "
+        "khác cũng có, nên PageRank không phân biệt được họ. "
+        "Bạn có thể so sánh bậc kết nối thay thế."
+    )
+
+
 def metric_leader(names: str, label: str, verb: str, rows: str) -> str:
     return f"{names} có {label} {verb}.\n{rows}"
 
