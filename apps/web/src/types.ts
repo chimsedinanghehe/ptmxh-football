@@ -37,7 +37,7 @@ export type NodeAnalytics = {
   core_number: number;
   community_id: string;
   community_size: number;
-  louvain_modularity: number;
+  community_modularity: number;
 };
 
 export type AnalyticsStatus = AnalyticsPlaceholder | AnalyticsReady;
@@ -99,6 +99,45 @@ export type GraphResponse = {
   center_id: string;
   hops: number;
   nodes: Array<{ data: EntitySummary; is_center: boolean }>;
+  edges: GraphEdge[];
+  truncated: boolean;
+};
+
+export type CommunitySummary = {
+  community_id: string;
+  node_count: number;
+  edge_count: number;
+  density: number;
+  max_core_number: number;
+  nucleus_size: number;
+  top_nodes: EntitySummary[];
+};
+
+export type CommunitiesResponse = {
+  snapshot_id: string;
+  modularity: number;
+  count: number;
+  communities: CommunitySummary[];
+};
+
+export type CommunityGraphNode = {
+  data: EntitySummary;
+  is_center: boolean;
+  community_core_number: number;
+  global_core_number: number;
+  pagerank: number;
+  is_nucleus: boolean;
+};
+
+export type CommunityGraphResponse = {
+  community_id: string;
+  node_count: number;
+  edge_count: number;
+  density: number;
+  max_core_number: number;
+  nucleus_size: number;
+  nucleus_only: boolean;
+  nodes: CommunityGraphNode[];
   edges: GraphEdge[];
   truncated: boolean;
 };
@@ -174,4 +213,44 @@ export type ChatStatus = {
   snapshot_id: string;
   parameter_count_b: number | null;
   meets_9b_requirement: boolean;
+};
+
+export type SchemaQuality = {
+  entities: number;
+  relations: number;
+  evidence: number;
+  valid: boolean;
+  class_assignment_rate: number | null;
+  schema_compliance_rate: number | null;
+  evidence_coverage_rate: number | null;
+  invalid_edges: number;
+  violations_by_reason: Record<string, number>;
+  unique_spo_triples: number;
+  repeated_spo_rows: number;
+  repeated_spo_note: string;
+  duplicate_wikidata_entities: number;
+};
+
+export type QualityEvaluationResponse = {
+  snapshot_id: string;
+  schema_quality: SchemaQuality;
+  manual_evaluation_status: "ready" | "missing";
+  manual_metrics: {
+    relation_extraction?: {
+      gold_triples: number;
+      predicted_triples: number;
+      tp: number;
+      fp: number;
+      fn: number;
+      micro_precision: number | null;
+      micro_recall: number | null;
+      micro_f1: number | null;
+      macro_precision: number | null;
+      macro_recall: number | null;
+      macro_f1: number | null;
+      per_type: Record<string, Record<string, number | number[] | null>>;
+    };
+    ner?: Record<string, number | string | null>;
+    entity_linking?: Record<string, number | null>;
+  } | null;
 };

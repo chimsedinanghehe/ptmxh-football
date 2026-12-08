@@ -13,6 +13,8 @@ dependencies = [
   "fastapi==0.162.5",
   "google-genai>=1.0.0,<3.0.0",
   "httpx==0.28.1",
+  "igraph>=0.11,<2.0",
+  "leidenalg>=0.10,<0.12",
   "matplotlib==3.10.9",
   "neo4j==6.4.1",
   "networkx==3.4.2",

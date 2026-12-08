@@ -1,11 +1,11 @@
 import { ArrowsOutSimple, Graph, Minus, Plus } from "@phosphor-icons/react";
 import cytoscape, { type Core } from "cytoscape";
 import { useEffect, useRef } from "react";
-import type { GraphResponse } from "../types";
+import type { CommunityGraphResponse, GraphResponse } from "../types";
 import { entityTypeLabel, relationLabel, roleLabel } from "../displayLabels";
 
 type GraphCanvasProps = {
-  graph: GraphResponse;
+  graph: GraphResponse | CommunityGraphResponse;
   onNodeSelect?: (entityId: string) => void;
   onEdgeSelect?: (edgeId: string) => void;
   activePathNodeIds?: string[];
@@ -104,7 +104,10 @@ export function GraphCanvas({
     if (!containerRef.current) return;
     const nodeCount = graph.nodes.length;
     const dense = nodeCount > 45 || graph.edges.length > 160;
-    const positions = !activePathNodeIds && nodeCount > 1 ? radialPositions(graph) : null;
+    const isNeighborhoodGraph = "center_id" in graph;
+    const positions = !activePathNodeIds && nodeCount > 1 && isNeighborhoodGraph
+      ? radialPositions(graph)
+      : null;
     const degrees = new Map<string, number>();
     for (const edge of graph.edges) {
       degrees.set(edge.source_id, (degrees.get(edge.source_id) ?? 0) + 1);
@@ -125,6 +128,8 @@ export function GraphCanvas({
             kind: node.data.entity_type,
             role: displayRole(node.data.entity_type, node.data.roles),
             center: node.is_center ? "yes" : "no",
+            nucleus: "is_nucleus" in node && node.is_nucleus ? "yes" : "no",
+            core: "community_core_number" in node ? node.community_core_number : 0,
             degree: degrees.get(node.data.entity_id) ?? 0,
             showLabel: node.is_center || nodeCount <= 12 ? "yes" : "no",
           },
@@ -192,6 +197,16 @@ export function GraphCanvas({
             "border-width": dense ? 3 : 4,
             "border-color": "#eef5f7",
             "z-index": 10,
+          },
+        },
+        {
+          selector: 'node[nucleus = "yes"]',
+          style: {
+            width: 42,
+            height: 42,
+            "background-color": "#f1b85b",
+            "border-color": "#ffe3a8",
+            "border-width": 3,
           },
         },
         {
@@ -285,7 +300,7 @@ export function GraphCanvas({
         animate: false,
         fit: false,
         directed: Boolean(activePathNodeIds),
-        roots: activePathNodeIds ? [graph.center_id] : undefined,
+        roots: activePathNodeIds && isNeighborhoodGraph ? [graph.center_id] : undefined,
         spacingFactor: activePathNodeIds ? 1.35 : undefined,
         nodeRepulsion: (node) => node.data("center") === "yes" ? 14000 : 7000,
         idealEdgeLength: (edge) =>

@@ -24,6 +24,14 @@ from football_kg.config import load_settings
 from football_kg.demo import run_fixture_demo
 from football_kg.evaluation.annotation_io import read_annotations
 from football_kg.evaluation.precision_report import score_annotations
+from football_kg.evaluation.quality_metrics import (
+    entity_linking_metrics,
+    ner_metrics,
+    per_type_frame,
+    read_csv,
+    relation_extraction_metrics,
+    schema_quality_metrics,
+)
 from football_kg.evaluation.sampling import annotation_rows, stratified_sample
 from football_kg.extraction.coach_player_inference import infer_coached_players
 from football_kg.extraction.deduplicator import deduplicate_relations
@@ -626,6 +634,45 @@ def evaluate_score(
     report = score_annotations(read_annotations(annotations), uncertain_as_error)
     _json_write(output, report)
     typer.echo(json.dumps(report, indent=2))
+
+
+@evaluate_app.command("metrics")
+def evaluate_metrics(
+    gold_relations: Path = typer.Option(..., exists=True),
+    predicted_relations: Path = typer.Option(..., exists=True),
+    gold_ner: Optional[Path] = typer.Option(None, exists=True),
+    predicted_ner: Optional[Path] = typer.Option(None, exists=True),
+    entity_links: Optional[Path] = typer.Option(None, exists=True),
+    snapshot_path: Path = typer.Option(Path("data/snapshots")),
+    output_dir: Path = typer.Option(Path("outputs/evaluation")),
+) -> None:
+    """Score exhaustive gold data and validate the accepted graph schema."""
+    if (gold_ner is None) != (predicted_ner is None):
+        raise typer.BadParameter("--gold-ner and --predicted-ner must be supplied together")
+    relation_report = relation_extraction_metrics(
+        read_csv(gold_relations), read_csv(predicted_relations)
+    )
+    snapshot = validate_snapshot(snapshot_path)
+    report: dict[str, object] = {
+        "evaluation_scope_note": (
+            "Gold and predictions must cover the same documents/pages. "
+            "Recall is invalid when scopes differ."
+        ),
+        "relation_extraction": relation_report,
+        "schema_quality": schema_quality_metrics(
+            snapshot.entities, snapshot.relations, snapshot.evidence
+        ),
+    }
+    if gold_ner and predicted_ner:
+        report["ner"] = ner_metrics(read_csv(gold_ner), read_csv(predicted_ner))
+    if entity_links:
+        report["entity_linking"] = entity_linking_metrics(read_csv(entity_links))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    _json_write(output_dir / "quality_report.json", report)
+    per_type_frame(relation_report).to_csv(
+        output_dir / "relation_metrics.csv", index=False, encoding="utf-8-sig"
+    )
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
 
 
 @demo_app.command("fixture")

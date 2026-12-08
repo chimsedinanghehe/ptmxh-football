@@ -6,10 +6,16 @@ from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+import networkx as nx
+
 from football_kg.analysis.batch import AnalyticsManifest, NodeMetrics, load_node_metrics
 from football_kg.api.schemas import (
     AnalyticsPlaceholder,
     AnalyticsReady,
+    CommunitiesResponse,
+    CommunityGraphNode,
+    CommunityGraphResponse,
+    CommunitySummary,
     DataStatus,
     EdgeDetailResponse,
     EntitySummary,
@@ -56,6 +62,7 @@ class GraphRepository:
         self.node_metrics: dict[str, NodeMetrics] = {}
         self.snapshot_id = ""
         self.source_modified_at = ""
+        self._community_cache: dict[str, tuple[nx.Graph, dict[str, int]]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -140,6 +147,107 @@ class GraphRepository:
         if not metrics:
             return AnalyticsPlaceholder()
         return NodeAnalytics(**metrics.model_dump(mode="json"))
+
+    def community_ids(self) -> set[str]:
+        return {metric.community_id for metric in self.node_metrics.values()}
+
+    def _community_analysis(self, community_id: str) -> tuple[nx.Graph, dict[str, int]]:
+        cached = self._community_cache.get(community_id)
+        if cached:
+            return cached
+        node_ids = {
+            entity_id
+            for entity_id, metric in self.node_metrics.items()
+            if metric.community_id == community_id
+        }
+        graph = nx.Graph()
+        graph.add_nodes_from(node_ids)
+        graph.add_edges_from(
+            (edge.source_id, edge.target_id)
+            for edge in self.edges.values()
+            if edge.source_id in node_ids
+            and edge.target_id in node_ids
+            and edge.source_id != edge.target_id
+        )
+        core_numbers = nx.core_number(graph) if graph.number_of_nodes() else {}
+        result = (graph, core_numbers)
+        self._community_cache[community_id] = result
+        return result
+
+    def communities(self) -> CommunitiesResponse:
+        rows: list[CommunitySummary] = []
+        for community_id in self.community_ids():
+            graph, core_numbers = self._community_analysis(community_id)
+            max_core = max(core_numbers.values(), default=0)
+            ranked = sorted(
+                graph.nodes,
+                key=lambda node_id: (
+                    -core_numbers.get(node_id, 0),
+                    -self.node_metrics[node_id].pagerank,
+                    self.entities[node_id].name.casefold(),
+                ),
+            )
+            rows.append(
+                CommunitySummary(
+                    community_id=community_id,
+                    node_count=graph.number_of_nodes(),
+                    edge_count=graph.number_of_edges(),
+                    density=float(nx.density(graph)),
+                    max_core_number=max_core,
+                    nucleus_size=sum(value == max_core for value in core_numbers.values()),
+                    top_nodes=[self.entity_summary(node_id) for node_id in ranked[:5]],
+                )
+            )
+        rows.sort(key=lambda row: (-row.node_count, row.community_id))
+        return CommunitiesResponse(
+            snapshot_id=self.snapshot_id,
+            modularity=self.analytics_manifest.modularity if self.analytics_manifest else 0.0,
+            count=len(rows),
+            communities=rows,
+        )
+
+    def community_graph(
+        self, community_id: str, *, nucleus_only: bool = False, limit: int = 300
+    ) -> CommunityGraphResponse:
+        graph, core_numbers = self._community_analysis(community_id)
+        max_core = max(core_numbers.values(), default=0)
+        nucleus = {node_id for node_id, value in core_numbers.items() if value == max_core}
+        candidates = nucleus if nucleus_only else set(graph.nodes)
+        ranked = sorted(
+            candidates,
+            key=lambda node_id: (
+                -core_numbers.get(node_id, 0),
+                -self.node_metrics[node_id].pagerank,
+                self.entities[node_id].name.casefold(),
+            ),
+        )
+        selected = set(ranked[:limit])
+        edge_ids = [
+            edge_id
+            for edge_id, edge in self.edges.items()
+            if edge.source_id in selected and edge.target_id in selected
+        ]
+        return CommunityGraphResponse(
+            community_id=community_id,
+            node_count=graph.number_of_nodes(),
+            edge_count=graph.number_of_edges(),
+            density=float(nx.density(graph)),
+            max_core_number=max_core,
+            nucleus_size=len(nucleus),
+            nucleus_only=nucleus_only,
+            nodes=[
+                CommunityGraphNode(
+                    data=self.entity_summary(node_id),
+                    community_core_number=core_numbers.get(node_id, 0),
+                    global_core_number=self.node_metrics[node_id].core_number,
+                    pagerank=self.node_metrics[node_id].pagerank,
+                    is_nucleus=node_id in nucleus,
+                )
+                for node_id in ranked[:limit]
+            ],
+            edges=[self.edge_summary(edge_id) for edge_id in sorted(edge_ids)],
+            truncated=len(candidates) > limit,
+        )
 
     def entity_summary(self, entity_id: str) -> EntitySummary:
         entity = self.entities[entity_id]

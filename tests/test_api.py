@@ -188,6 +188,24 @@ def test_api_exposes_only_accepted_graph_and_placeholder_analytics(tmp_path: Pat
     assert portrait["analytics"]["available_metrics"] == []
 
 
+def test_api_exposes_automatic_quality_without_claiming_manual_scores(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _write_graph(tmp_path)
+    monkeypatch.setenv("CHAT_CONFIG_PATH", str(Path("config/chat.yaml").resolve()))
+    monkeypatch.setattr("football_kg.api.main.PROJECT_ROOT", tmp_path)
+
+    with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
+        response = client.get("/api/quality")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["schema_quality"]["schema_compliance_rate"] == 1.0
+    assert payload["schema_quality"]["evidence_coverage_rate"] == 1.0
+    assert payload["manual_evaluation_status"] == "missing"
+    assert payload["manual_metrics"] is None
+
+
 def test_api_returns_graph_paths_and_edge_evidence(tmp_path: Path) -> None:
     played_for_id, _ = _write_graph(tmp_path)
     with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
@@ -238,6 +256,32 @@ def test_api_reads_precomputed_snapshot_analytics(tmp_path: Path) -> None:
     assert "analytics" not in portrait["data_gaps"]
     assert rerun.status_code == 200
     assert rerun.json()["small_world"]["average_shortest_path"] > 0
+
+
+def test_api_exposes_community_graph_and_local_nucleus(tmp_path: Path) -> None:
+    processed = tmp_path / "processed"
+    snapshots = tmp_path / "snapshots"
+    _write_graph(processed)
+    build_snapshot(processed, snapshots)
+    run_analytics_batch(snapshots)
+
+    with TestClient(create_app(snapshots, connect_chat_backend=False)) as client:
+        catalog = client.get("/api/communities")
+        community_id = catalog.json()["communities"][0]["community_id"]
+        graph = client.get(f"/api/communities/{community_id}/graph")
+        nucleus = client.get(
+            f"/api/communities/{community_id}/graph",
+            params={"nucleus_only": "true"},
+        )
+
+    assert catalog.status_code == 200
+    assert catalog.json()["count"] >= 1
+    assert graph.status_code == 200
+    assert graph.json()["max_core_number"] >= 1
+    assert all("community_core_number" in node for node in graph.json()["nodes"])
+    assert nucleus.status_code == 200
+    assert nucleus.json()["nucleus_only"] is True
+    assert all(node["is_nucleus"] for node in nucleus.json()["nodes"])
 
 
 def test_chat_status_and_missing_key_are_explicit(tmp_path: Path, monkeypatch) -> None:

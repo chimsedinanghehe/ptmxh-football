@@ -1,8 +1,10 @@
 import {
   Brain,
   ChartDonut,
+  CirclesThreePlus,
   MagnifyingGlass,
   Path,
+  ShieldCheck,
   SoccerBall,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
@@ -20,8 +22,14 @@ const PathExplorerPage = lazy(() =>
 const InsightsPage = lazy(() =>
   import("./pages/InsightsPage").then((module) => ({ default: module.InsightsPage })),
 );
+const CommunityExplorerPage = lazy(() =>
+  import("./pages/CommunityExplorerPage").then((module) => ({ default: module.CommunityExplorerPage })),
+);
+const QualityPage = lazy(() =>
+  import("./pages/QualityPage").then((module) => ({ default: module.QualityPage })),
+);
 
-type PageId = "overview" | "nodes" | "paths" | "insights";
+type PageId = "overview" | "nodes" | "communities" | "quality" | "paths" | "insights";
 
 const navigation: Array<{
   id: PageId;
@@ -30,6 +38,8 @@ const navigation: Array<{
 }> = [
   { id: "overview", label: "Tổng quan", icon: ChartDonut },
   { id: "nodes", label: "Khám phá thực thể", icon: MagnifyingGlass },
+  { id: "communities", label: "Cộng đồng", icon: CirclesThreePlus },
+  { id: "quality", label: "Chất lượng", icon: ShieldCheck },
   { id: "paths", label: "Đường đi", icon: Path },
   { id: "insights", label: "Hỏi đáp AI", icon: Brain },
 ];
@@ -87,6 +97,8 @@ export default function App() {
         <Suspense fallback={<div className="state-panel">Đang mở màn hình...</div>}>
           {page === "overview" && <OverviewPage />}
           {page === "nodes" && <NodeExplorerPage />}
+          {page === "communities" && <CommunityExplorerPage />}
+          {page === "quality" && <QualityPage />}
           {page === "paths" && <PathExplorerPage />}
           {page === "insights" && <InsightsPage />}
         </Suspense>
