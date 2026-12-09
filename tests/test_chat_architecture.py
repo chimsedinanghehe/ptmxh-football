@@ -36,7 +36,7 @@ def _context(**fields) -> GroundedContext:
 
 
 def _finalize(answer: str, grounded: GroundedContext):
-    return finalize_grounding(answer, grounded, insufficient_message=INSUFFICIENT)
+    return finalize_grounding(answer, grounded, question="", insufficient_message=INSUFFICIENT)
 
 
 # --- grounding ---------------------------------------------------------------
@@ -72,8 +72,12 @@ def test_no_valid_citation_without_fallback_is_insufficient() -> None:
 
 
 def test_analytics_only_answer_is_grounded_without_citations() -> None:
-    grounded = _context(citations=[], fact_count=0, analytics_fact_count=3, fallback_answer=None)
+    grounded = _context(
+        text="- Communities: community_count=12", citations=[], fact_count=0,
+        analytics_fact_count=3, fallback_answer=None,
+    )
     assert _finalize("Có 12 cộng đồng.", grounded).status == "fully_grounded"
+    assert _finalize("Có 13 cộng đồng.", grounded).status == "insufficient_evidence"
 
 
 

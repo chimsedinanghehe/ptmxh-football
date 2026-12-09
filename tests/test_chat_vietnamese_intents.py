@@ -145,6 +145,25 @@ def test_relation_list_uses_grounded_fallback_when_small_model_omits_citations()
     )
 
 
+def test_count_for_one_entity_keeps_the_cited_list() -> None:
+    """Planner nhầm câu liệt kê thành câu đếm vẫn không làm mất danh sách và nguồn."""
+    daniel = EntitySummary(entity_id="wd:daniel", entity_type="Person", name="Daniel James")
+    united = EntitySummary(entity_id="wd:united", entity_type="Club", name="Manchester United F.C.")
+    fulham = EntitySummary(entity_id="wd:fulham", entity_type="Club", name="Fulham F.C.")
+    repo = IntentRepository(
+        daniel,
+        [_edge(daniel, united, "PLAYED_FOR", "united"), _edge(daniel, fulham, "LOANED_TO", "fulham")],
+    )
+    service, _ = _scripted_service(relations("Daniel James", answer="count"), "Hai CLB.")
+
+    response = service.answer(ChatRequest(message="Daniel James từng chơi cho những CLB nào?"), repo)
+
+    assert response.grounding_status == "fully_grounded"
+    assert response.answer.startswith("Daniel James: 2 CLB")
+    assert "Manchester United F.C. [1]" in response.answer and "Fulham F.C. [2]" in response.answer
+    assert len(response.citations) == 2
+
+
 @pytest.mark.parametrize(
     ("question", "history", "mention"),
     [

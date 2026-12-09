@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
 import football_kg.api  # noqa: F401  (khởi tạo package api trước chat để tránh import vòng)
 from football_kg.api.schemas import ChatRequest, ChatState, ChatStateEntity, ChatTurn, EntitySummary
 from football_kg.chat import handlers, messages
@@ -70,16 +72,35 @@ def test_ranking_by_one_relation_counts_only_that_edge() -> None:
     assert [item.name for item in response.state.results] == ["Chelsea F.C.", "West Bromwich Albion F.C."]
 
 
-def test_how_many_for_named_club_is_a_count_not_a_ranking() -> None:
+def test_how_many_for_named_club_counts_its_cited_list_not_a_ranking() -> None:
     planned, _, _ = _plan(
         [{"turn": "new", "query": {"op": "relations", "entities": ["chelsea"], "relation": "transferred", "answer": "count"}}],
         "có bao nhiêu cầu thủ từng chuyển đến chelsea",
     )
-    assert planned.plan.aggregate.entity_ids == ("chelsea",)
-    repo = SimpleNamespace(snapshot_id="s", relation_totals=lambda query: [
-        {"entity_id": "chelsea", "name": "Chelsea F.C.", "entity_type": "Club", "total": 52},
-    ])
-    assert _answer(planned.plan, repo).answer.startswith("Chelsea F.C.: 52 cầu thủ chuyển đến")
+    assert planned.plan.aggregate is None
+    assert planned.plan.count_relation == "transferred"
+    assert planned.plan.relation_types == {"TRANSFERRED_TO", "LOANED_TO"}
+
+
+def test_count_with_two_named_entities_keeps_the_relation_between_them() -> None:
+    """"Messi có từng đá cho Real Madrid không?" hay bị model ghi answer=count: không được
+    biến thành hai tổng số rời rạc mà mất quan hệ giữa hai thực thể."""
+    planned, _, _ = _plan(
+        [{"turn": "new", "query": {"op": "relations", "entities": ["messi", "real madrid"], "relation": "played_for", "answer": "count"}}],
+        "messi có từng đá cho real madrid không",
+    )
+    assert planned.plan.aggregate is None
+    assert [item.summary.name for item in planned.plan.entities] == ["Lionel Messi", "Real Madrid CF"]
+    assert planned.plan.relation_types == {"PLAYED_FOR", "LOANED_TO"}
+
+
+@pytest.mark.parametrize(("node_type", "entity_type"), [("all", None), ("Club", "Club"), (None, None)])
+def test_metric_ranking_scope_covers_the_whole_graph_unless_narrowed(node_type, entity_type) -> None:
+    query = {"op": "metric", "metric": "pagerank", "mode": "rank"}
+    if node_type:
+        query["node_type"] = node_type
+    planned, _, _ = _plan([{"turn": "new", "query": query}], "top 5 theo pagerank")
+    assert planned.plan.metric_query.entity_type == entity_type
 
 
 def test_find_requires_every_condition() -> None:

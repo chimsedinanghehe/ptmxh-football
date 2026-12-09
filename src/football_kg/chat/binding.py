@@ -38,7 +38,6 @@ from football_kg.chat.query_spec import (
     query_names,
 )
 from football_kg.chat.question_plan import (
-    ANALYTICS_DETAIL_CATEGORY,
     AggregateQuery,
     FindQuery,
     QuestionPlan,
@@ -202,8 +201,6 @@ def _bind_without_entities(query: Query, plan: QuestionPlan) -> QuestionPlan:
             plan.snapshot_date_requested = True
         case GraphStats():
             plan.analytics_categories = {query.topic}
-            if query.detail and ANALYTICS_DETAIL_CATEGORY[query.detail] == query.topic:
-                plan.analytics_detail = query.detail
     return plan
 
 
@@ -213,23 +210,21 @@ def _primary_edges(relation: str) -> tuple[str, ...]:
 
 
 def _bind_relations(query: Relations, turn: Turn, plan: QuestionPlan) -> None:
-    if query.answer == "count":
-        if query.relation == "teammate":
-            plan.teammate_counts = True
-        else:
-            plan.aggregate = AggregateQuery(
-                relation=query.relation, edge_types=_primary_edges(query.relation),
-                node_type=None, descending=True, limit=len(plan.entities),
-                entity_ids=tuple(item.summary.entity_id for item in plan.entities),
-            )
+    if query.answer == "count" and query.relation == "teammate":
+        plan.teammate_counts = True
         return
+    if query.answer == "count":
+        # Đếm trên chính danh sách có dẫn chứng: câu trả lời giữ tên và nguồn, nên planner nhầm
+        # "những CLB nào", "có ... không", "năm nào" thành câu đếm cũng không làm mất thông tin
+        # hay quan hệ giữa hai thực thể được nêu tên.
+        plan.count_relation = query.relation
     if query.shared and len(plan.entities) == 2 and query.relation in {"played_for", "any"}:
         plan.semantic_intent = "shared_club"
     if query.compare_tenures:
         plan.compare_tenures = query.compare_tenures
         plan.relation_types = {"PLAYED_FOR"}
     years, plan.seasons = _confirmed_dates(query, turn.user_text)
-    plan.wants_list = query.answer == "list" and query.relation != "any"
+    plan.wants_list = query.answer in {"list", "count"} and query.relation != "any"
     plan.scope = RelationScope(
         years=years,
         country=(),
@@ -266,7 +261,7 @@ def _bind_metric(
         descending=query.descending,
         limit=len(displayed) or (100 if exact is not None else query.limit),
         exact_degree=exact,
-        entity_type=query.node_type,
+        entity_type=None if query.node_type == "all" else query.node_type,
         players_only=query.players_only,
         teammates_of=teammates_of,
         displayed_ids=tuple(reversed(displayed)),

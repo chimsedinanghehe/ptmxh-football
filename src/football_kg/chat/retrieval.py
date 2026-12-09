@@ -220,8 +220,8 @@ def retrieve_graph_context(
     ]
 
     network_insights, analytics_lines, analytics_answer = retrieve_analytics(
-        question, repo, settings, analytics_categories=analytics_categories, matched=plan.entities,
-        relation_types=relation_types, analytics_only=analytics_only, plan=plan,
+        repo, settings, analytics_categories=analytics_categories, matched=plan.entities,
+        analytics_only=analytics_only,
     )
 
     text = _render_context(

@@ -15,6 +15,12 @@ from football_kg.chat.retrieval import GroundedContext
 GroundingStatus = Literal["fully_grounded", "partially_grounded", "insufficient_evidence"]
 
 _CITATION_GROUP = re.compile(r"\[([0-9,\s]+)\]")
+# Khoảng trắng phân cách hàng nghìn ("19 876"): dấu cách, NBSP (U+00A0), narrow NBSP (U+202F).
+_GROUP_SPACE = "[ " + chr(0x00A0) + chr(0x202F) + "]"
+_NUMBER = re.compile(
+    rf"(?<![\w.,])(?:\d{{1,3}}(?:{_GROUP_SPACE}\d{{3}})+(?![\d.,])|\d+(?:[.,]\d+)*)(?!\w)"
+)
+_LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -36,10 +42,36 @@ def citation_indexes(text: str) -> set[int]:
     }
 
 
+def _readings(token: str) -> set[tuple[float, int]]:
+    """(giá trị, số chữ số thập phân) mà một số có thể mang: "3.540" là 3540 hoặc 3,54."""
+    token = re.sub(_GROUP_SPACE, "", token)
+    readings = {(float(re.sub(r"[.,]", "", token)), 0)}
+    head, separator, tail = max(token.rpartition("."), token.rpartition(","), key=lambda part: len(part[0]))
+    if separator:
+        readings.add((float(re.sub(r"[.,]", "", head) + "." + tail), len(tail)))
+    return readings
+
+
+def unsupported_numbers(answer: str, sources: str) -> list[str]:
+    """Các số trong câu trả lời không khớp (kể cả sau làm tròn) với số nào trong ``sources``."""
+    known = [value for token in _NUMBER.findall(sources) for value, _ in _readings(token)]
+    body = _LIST_MARKER.sub("", _CITATION_GROUP.sub("", answer))
+    return [
+        token
+        for token in _NUMBER.findall(body)
+        if not any(
+            abs(value - candidate) <= 0.5 * 10 ** -places
+            for value, places in _readings(token)
+            for candidate in known
+        )
+    ]
+
+
 def finalize_grounding(
     answer: str,
     grounded: GroundedContext,
     *,
+    question: str,
     insufficient_message: str,
 ) -> GroundingResult:
     """Chọn câu trả lời cuối cùng và xếp loại mức độ dẫn chứng.
@@ -49,6 +81,10 @@ def finalize_grounding(
     2. Xếp loại fully / partially / insufficient theo citation còn hợp lệ.
     """
     fallback = grounded.fallback_answer
+    if not grounded.citations and grounded.fact_count == 0 and grounded.analytics_fact_count > 0:
+        # Số liệu snapshot không có nguồn nào để trích: dấu [n] model tự thêm không trỏ tới đâu.
+        # Bỏ dấu đi; độ tin cậy của câu trả lời do bước đối chiếu con số bên dưới quyết định.
+        answer = re.sub(rf"\s*{_CITATION_GROUP.pattern}", "", answer)
 
     available = {citation.index for citation in grounded.citations}
     cited = citation_indexes(answer)
@@ -59,7 +95,11 @@ def finalize_grounding(
     has_invalid = bool(cited - available)
 
     relationship_ok = grounded.fact_count > 0 and bool(valid)
-    analytics_ok = grounded.analytics_fact_count > 0
+    # Câu trả lời chỉ dựa trên số liệu không có citation để kiểm: mọi con số phải lấy từ
+    # số liệu snapshot đã đưa cho người viết (hoặc từ chính câu hỏi).
+    analytics_ok = grounded.analytics_fact_count > 0 and (
+        grounded.fact_count > 0 or not unsupported_numbers(answer, f"{grounded.text}\n{question}")
+    )
     status: GroundingStatus
     if (
         (relationship_ok or analytics_ok)

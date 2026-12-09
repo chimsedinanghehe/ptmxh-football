@@ -11,8 +11,6 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from football_kg.chat.question_plan import AnalyticsDetail
-
 
 Relation = Literal[
     "played_for", "managed", "teammate", "transferred", "loaned", "coached",
@@ -111,7 +109,8 @@ class Metric(_Op):
     metric: Literal["degree", "pagerank", "unspecified"]
     mode: Literal["value", "rank", "compare", "exact", "reverse_previous"]
     entities: list[Name] = Field(default_factory=list, max_length=3)
-    node_type: NodeType | None = None
+    # "all" là lựa chọn tường minh: model nhỏ hay điền đại một loại nút khi trường để trống được.
+    node_type: Literal["all", "Person", "Club"] = "all"
     players_only: bool = False
     teammates_of: Name | None = None
     descending: bool = True
@@ -122,7 +121,6 @@ class Metric(_Op):
 class GraphStats(_Op):
     op: Literal["graph_stats"]
     topic: Literal["overview", "relation_counts", "community", "network_shape"]
-    detail: AnalyticsDetail | None = None
 
 
 class SnapshotInfo(_Op):

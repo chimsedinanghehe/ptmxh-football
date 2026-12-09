@@ -166,13 +166,13 @@ class Trace:
     contexts: list[GroundedContext] = field(default_factory=list)
 
     def capture(self, client: TestClient, payload: dict) -> ChatResponse:
-        original_understand = service.understand_question
+        original_plan = service.ChatService.plan
         original_retrieve = handlers.retrieve_graph_context
 
-        def understand(*args, **kwargs):
-            plan = original_understand(*args, **kwargs)
-            self.plans.append(plan)
-            return plan
+        def plan(chat_service, *args, **kwargs):
+            planned = original_plan(chat_service, *args, **kwargs)
+            self.plans.append(planned.plan)
+            return planned
 
         def retrieve(*args, **kwargs):
             context = original_retrieve(*args, **kwargs)
@@ -180,7 +180,7 @@ class Trace:
             return context
 
         with (
-            patch.object(service, "understand_question", understand),
+            patch.object(service.ChatService, "plan", plan),
             patch.object(
                 handlers,
                 "retrieve_graph_context",

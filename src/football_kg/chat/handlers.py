@@ -199,7 +199,7 @@ class TeammateCountHandler:
 
 
 class AggregateHandler:
-    """Đếm hoặc xếp hạng theo số thực thể nối qua một loại quan hệ."""
+    """Xếp hạng toàn đồ thị theo số thực thể nối qua một loại quan hệ."""
 
     name = "aggregate"
 
@@ -209,12 +209,7 @@ class AggregateHandler:
     def handle(self, ctx: ChatContext) -> ChatResponse:
         query = ctx.plan.aggregate
         rows = ctx.repo.relation_totals(query)
-        if query.entity_ids:
-            answer = "\n".join(
-                messages.entity_count(row["name"], query.relation, row["entity_type"], row["total"])
-                for row in rows
-            )
-        elif rows:
+        if rows:
             answer = "\n".join([
                 messages.aggregate_heading(query.relation, query.node_type, query.descending),
                 *(messages.aggregate_row(index, row["name"], row["total"]) for index, row in enumerate(rows, 1)),
@@ -323,6 +318,11 @@ class GraphRagHandler:
         ):
             # Danh sách lấy thẳng từ đồ thị: model nhỏ hay thêm năm không có trong dữ liệu.
             answer = grounded.fallback_answer
+            if plan.count_relation and len(plan.entities) == 1:
+                subject = plan.entities[0].summary
+                total = len(grounded.listed_targets)
+                count = messages.entity_count(subject.name, plan.count_relation, subject.entity_type, total)
+                answer = "\n".join([count, answer])
         else:
             try:
                 answer = ctx.generate(
@@ -334,7 +334,8 @@ class GraphRagHandler:
                 answer = grounded.fallback_answer
 
         result = finalize_grounding(
-            answer, grounded, insufficient_message=generation.insufficient_evidence_message,
+            answer, grounded, question=ctx.payload.message,
+            insufficient_message=generation.insufficient_evidence_message,
         )
         return ctx.respond(
             result.answer,

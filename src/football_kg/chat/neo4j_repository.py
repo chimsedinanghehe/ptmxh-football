@@ -196,7 +196,6 @@ class Neo4jChatRepository:
             self.snapshot_id,
             edge_types=list(query.edge_types),
             entity_type=query.node_type,
-            entity_ids=list(query.entity_ids),
             descending=query.descending,
             limit=query.limit,
         )

@@ -41,7 +41,6 @@ from football_kg.chat.entity_resolution import contains_phrase, normalize  # noq
 from football_kg.chat.handlers import HANDLERS  # noqa: E402
 from football_kg.chat.entity_resolution import EntityNameIndex  # noqa: E402
 from football_kg.chat.neo4j_repository import Neo4jChatRepository, RetrievedEntity, _entity_summary  # noqa: E402
-from football_kg.chat.query_spec import RELATION_EDGES  # noqa: E402
 from football_kg.chat.service import ChatProviderError, ChatService  # noqa: E402
 from football_kg.chat.question_plan import QuestionPlan  # noqa: E402
 from football_kg.storage.neo4j_client import driver_from_env  # noqa: E402
@@ -51,7 +50,7 @@ CASES = ROOT / "tests/eval/paraphrase_cases.yaml"
 OUT = ROOT / ".audit/eval_understanding"
 CASE_GOLD_KEYS = ("metric", "entity_type", "limit", "descending", "exact_degree")
 FIELDS = ("years", "country", "limit", "excluded", "seasons", "compare_tenures", "metric",
-          "entity_type", "descending", "exact_degree", "detail", "wants_list", "time_question",
+          "entity_type", "descending", "exact_degree", "wants_list", "time_question",
           "needs_clarification", "count", "turn", "relation", "node_type")
 # Heuristic retrieval dùng để chọn đường đi khi plan không mang semantic_intent (retrieval.py).
 PATH_TERMS = ("duong di", "duong lien ket", "lien he")
@@ -173,8 +172,6 @@ class Scorer:
         if plan.aggregate:
             if "TEAMMATE_OF" in plan.aggregate.edge_types:
                 return {"teammate_count"}
-            if plan.aggregate.entity_ids:  # "X có bao nhiêu ...": chấm như intent quan hệ + count
-                return self.relation_intents(set(RELATION_EDGES[plan.aggregate.relation]))
             return {"aggregate"}
         if plan.semantic_intent in {"path", "relationship", "shared_club"}:
             return {plan.semantic_intent}
@@ -203,7 +200,7 @@ class Scorer:
         return {
             "route": route,
             "turn": turn,
-            "count": bool(plan.teammate_counts or (aggregate and aggregate.entity_ids)),
+            "count": bool(plan.teammate_counts or plan.count_relation),
             "relation": aggregate.relation if aggregate else None,
             "node_type": aggregate.node_type if aggregate else None,
             "intents": sorted(self.plan_intents(plan, question)),
@@ -211,7 +208,7 @@ class Scorer:
             "years": list(scope.years) if scope and scope.years else None,
             "country": None,  # không hỗ trợ lọc theo quốc gia (dữ liệu CLB không có quốc gia)
             "limit": (scope.result_limit if scope else None) or (query.limit if query else None)
-                     or (aggregate.limit if aggregate and not aggregate.entity_ids else None),
+                     or (aggregate.limit if aggregate else None),
             "excluded": excluded,
             "seasons": list(plan.seasons),
             "compare_tenures": plan.compare_tenures,
@@ -219,7 +216,6 @@ class Scorer:
             "entity_type": query.entity_type if query else None,
             "descending": query.descending if query else (aggregate.descending if aggregate else None),
             "exact_degree": query.exact_degree if query else None,
-            "detail": plan.analytics_detail,
             "wants_list": plan.wants_list,
             "time_question": bool(scope and scope.time_question),
             "needs_clarification": route == "clarification",
@@ -276,7 +272,10 @@ def offline_repo(snapshot: str) -> Any:
 
 def with_states(service: ChatService, repo: Any, history: list[ChatTurn]) -> list[ChatTurn]:
     """Gắn state lên từng lượt assistant như frontend mới: chạy planner trên lượt user trước nó
-    và thực thi các truy vấn tất định (không gọi writer) để biết danh sách kết quả đã hiện."""
+    và thực thi các truy vấn tất định (không gọi writer) để biết danh sách kết quả đã hiện.
+
+    App thật chỉ ghi vào state.results những thực thể đã hiện trong câu trả lời; lịch sử trong
+    case là chữ viết tay, nên chỉ giữ các dòng kết quả có tên xuất hiện trong chữ đó."""
     out: list[ChatTurn] = []
     for turn in history:
         if turn.role == "assistant" and out and out[-1].role == "user":
@@ -285,11 +284,15 @@ def with_states(service: ChatService, repo: Any, history: list[ChatTurn]) -> lis
             plan, rows = planned.plan, []
             if plan.metric_query:
                 rows = repo.metric_results(plan.metric_query)[:plan.metric_query.limit]
-            elif plan.aggregate and not plan.aggregate.entity_ids:
+            elif plan.aggregate:
                 rows = repo.relation_totals(plan.aggregate)
             elif plan.find:
                 rows = repo.entities_matching_all(plan.find)
-            results = [ChatStateEntity(entity_id=str(row["entity_id"]), name=row["name"]) for row in rows[:20]]
+            shown = normalize(turn.content)
+            results = [
+                ChatStateEntity(entity_id=str(row["entity_id"]), name=row["name"])
+                for row in rows if contains_phrase(shown, normalize(row["name"]))
+            ][:20]
             turn = turn.model_copy(update={"state": next_state(planned, results)})
         out.append(turn)
     return out

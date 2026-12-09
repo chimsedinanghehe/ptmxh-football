@@ -182,7 +182,7 @@ class RealisticAnalyticsRepository:
             "Cộng đồng lớn nhất có bao nhiêu nút và modularity là bao nhiêu?",
             "community",
             "modularity=0.6812",
-            "Relationship edge counts",
+            "Top nodes by degree",
         ),
         (
             "Đồ thị có bao nhiêu đỉnh, bao nhiêu cạnh?",
@@ -207,33 +207,41 @@ def test_real_graph_questions_receive_snapshot_wide_analytics(
     assert repo.analytics_calls == 1
 
 
-def test_largest_community_question_is_answered_when_the_classifier_omits_the_detail() -> None:
-    plan = QuestionPlan(semantic_intent="analytics:community", analytics_categories={"community"})
-
-    context = retrieve_graph_context(
-        "Cộng đồng lớn nhất trong đồ thị là gì?",
-        RealisticAnalyticsRepository(),
-        load_chat_settings().retrieval,
-        plan=plan,
-    )
-
-    assert context.analytics_answer is not None
-    assert "lớn nhất" in context.analytics_answer
-
-
-@pytest.mark.parametrize(("question", "expected"), [
-    ("Đồ thị có bao nhiêu cạnh?", "Đồ thị có 27.992 cạnh."),
-    ("Thế còn số đỉnh?", "Đồ thị có 3.540 đỉnh."),
-    ("Đồ thị có bao nhiêu đỉnh và cạnh?", "Đồ thị có 3.540 đỉnh và 27.992 cạnh."),
+@pytest.mark.parametrize(("question", "topic", "answer", "needed"), [
+    ("Cộng đồng lớn nhất có bao nhiêu nút?", "overview",
+     "Cộng đồng lớn nhất có 412 nút.", "largest_community_size=412"),
+    ("Cho biết số đỉnh và số bản ghi dẫn chứng của đồ thị.", "overview",
+     "Đồ thị có 3.540 đỉnh và 10.776 bản ghi dẫn chứng.", "evidence=10776"),
+    ("Thống kê số cạnh cho loại quan hệ LOANED_TO.", "relation_counts",
+     "Loại LOANED_TO có 4.335 cạnh.", "LOANED_TO=4335"),
+    ("Phép chiếu có bao nhiêu cạnh tự nối?", "network_shape",
+     "Phép chiếu có 0 cạnh tự nối.", "self_loops=0"),
+    ("Thành phần liên thông lớn nhất có bao nhiêu đỉnh?", "network_shape",
+     "Thành phần liên thông lớn nhất có 3.406 đỉnh.", "largest_connected_component_nodes=3406"),
+    ("Đồ thị có bao nhiêu cạnh gốc, trước khi gộp cạnh?", "overview",
+     "Đồ thị có 27.992 cạnh gốc.", "source_edges_before_projection=27992"),
 ])
-def test_graph_size_question_is_answered_from_the_snapshot(question: str, expected: str) -> None:
-    plan = QuestionPlan(semantic_intent="analytics:overview", analytics_categories={"overview"})
+def test_graph_stats_answer_comes_from_every_snapshot_statistic(
+    question: str, topic: str, answer: str, needed: str
+) -> None:
+    """Chủ đề planner chọn có thể lệch câu hỏi; người viết vẫn phải thấy đúng con số được hỏi."""
+    writer_inputs: list[str] = []
 
-    context = retrieve_graph_context(
-        question, RealisticAnalyticsRepository(), load_chat_settings().retrieval, plan=plan,
+    class Responses:
+        def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=planned("graph_stats", topic=topic))
+            writer_inputs.append(str(kwargs["input"]))
+            return SimpleNamespace(output_text=answer)
+
+    service = ChatService(
+        client=SimpleNamespace(responses=Responses()), model="test-model", provider="openai",
     )
+    response = service.answer(ChatRequest(message=question), RealisticAnalyticsRepository())
 
-    assert context.analytics_answer == expected
+    assert response.answer == answer
+    assert response.grounding_status == "fully_grounded"
+    assert len(writer_inputs) == 1 and needed in writer_inputs[0]
 
 
 def test_entity_comparison_combines_metrics_path_and_evidence() -> None:
@@ -309,7 +317,6 @@ def test_missing_network_shape_metrics_cannot_be_marked_fully_grounded() -> None
     )
     response = service.answer(ChatRequest(message=question), repo)
 
-    assert context.analytics_fact_count == 0
     assert "Network shape" not in context.text
     assert response.grounding_status == "insufficient_evidence"
     assert response.grounded is False
@@ -317,14 +324,18 @@ def test_missing_network_shape_metrics_cannot_be_marked_fully_grounded() -> None
 
 
 @pytest.mark.parametrize(
-    ("answer", "expected_status"),
+    ("answer", "expected_status", "shown"),
     [
-        ("PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh.", "fully_grounded"),
-        ("PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh [99].", "insufficient_evidence"),
+        ("PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh.", "fully_grounded",
+         "PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh."),
+        # Số liệu snapshot không có nguồn để trích: dấu trích dẫn bị bỏ, con số vẫn phải khớp.
+        ("PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh [99].", "fully_grounded",
+         "PLAYED_FOR có nhiều cạnh nhất với 9.567 cạnh."),
+        ("PLAYED_FOR có nhiều cạnh nhất với 9.999 cạnh [1].", "insufficient_evidence", None),
     ],
 )
-def test_analytics_grounding_accepts_snapshot_metrics_but_rejects_fake_citations(
-    answer: str, expected_status: str
+def test_statistics_answer_drops_citation_markers_but_keeps_the_number_check(
+    answer: str, expected_status: str, shown: str | None
 ) -> None:
     class FakeResponses:
         def create(self, **kwargs):
@@ -346,3 +357,33 @@ def test_analytics_grounding_accepts_snapshot_metrics_but_rejects_fake_citations
     assert response.reasoning_type == "network_analysis"
     assert response.grounding_status == expected_status
     assert response.grounded is (expected_status == "fully_grounded")
+    if shown:
+        assert response.answer == shown
+
+
+@pytest.mark.parametrize(("answer", "expected_status"), [
+    ("Đồ thị có 3.540 đỉnh và 27.992 cạnh.", "fully_grounded"),
+    ("Thành phần liên thông lớn nhất có 17 210 cạnh.", "fully_grounded"),
+    ("Khoảng cách ngắn nhất trung bình khoảng 3,8 bước.", "fully_grounded"),
+    ("Hệ số phân cụm là 0.274, đường kính 11 bước.", "fully_grounded"),
+    ("Top 3 loại quan hệ: PLAYED_FOR có 9567 cạnh.", "fully_grounded"),
+    ("Đường kính của đồ thị là 12 bước.", "insufficient_evidence"),
+    ("Đồ thị có 3.541 đỉnh.", "insufficient_evidence"),
+])
+def test_statistics_answer_must_only_state_numbers_from_the_snapshot(
+    answer: str, expected_status: str
+) -> None:
+    class Responses:
+        def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=planned("graph_stats", topic="overview"))
+            return SimpleNamespace(output_text=answer)
+
+    service = ChatService(
+        client=SimpleNamespace(responses=Responses()), model="test-model", provider="openai",
+    )
+    response = service.answer(
+        ChatRequest(message="Cho mình top 3 số liệu của đồ thị."), RealisticAnalyticsRepository(),
+    )
+
+    assert response.grounding_status == expected_status

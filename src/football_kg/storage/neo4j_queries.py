@@ -165,7 +165,6 @@ class Neo4jQueryService:
         *,
         edge_types: list[str],
         entity_type: str | None,
-        entity_ids: list[str],
         descending: bool,
         limit: int,
     ) -> list[dict[str, Any]]:
@@ -174,14 +173,13 @@ class Neo4jQueryService:
             """
             MATCH (node:Entity {snapshot_id: $snapshot_id})
             WHERE ($entity_type IS NULL OR node.entity_type = $entity_type)
-              AND (size($entity_ids) = 0 OR node.entity_id IN $entity_ids)
             CALL (node) {
               OPTIONAL MATCH (node)-[relation]-(other:Entity {snapshot_id: $snapshot_id})
               WHERE relation.snapshot_id = $snapshot_id AND type(relation) IN $edge_types
               RETURN count(DISTINCT other) AS total
             }
             WITH node, total
-            WHERE total > 0 OR size($entity_ids) > 0
+            WHERE total > 0
             RETURN node.entity_id AS entity_id, node.name AS name,
                    node.entity_type AS entity_type, total
             ORDER BY CASE WHEN $descending THEN total END DESC,
@@ -192,7 +190,6 @@ class Neo4jQueryService:
             snapshot_id=snapshot_id,
             edge_types=edge_types,
             entity_type=entity_type,
-            entity_ids=entity_ids,
             descending=descending,
             limit=limit,
         )
