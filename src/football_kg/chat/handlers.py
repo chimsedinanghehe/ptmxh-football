@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Protocol
 
-from football_kg.api.schemas import ChatRequest, ChatResponse, ChatTurn
+from football_kg.api.schemas import ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
 from football_kg.chat.grounding import finalize_grounding
@@ -43,13 +43,19 @@ class ChatContext:
     system_prompt: str
     generate: Generate
 
-    def respond(self, answer: str, *, grounded: bool, **fields: Any) -> ChatResponse:
+    def respond(
+        self, answer: str, *, grounded: bool, results: Sequence[tuple[str, str]] = (), **fields: Any,
+    ) -> ChatResponse:
+        """``results``: (entity_id, name) đã hiển thị theo thứ tự, để lượt sau trỏ tới "đội thứ hai"."""
         return ChatResponse(
             answer=answer,
             snapshot_id=self.repo.snapshot_id,
             provider=self.provider,
             model=self.model,
             grounded=grounded,
+            state=ChatState(results=[
+                ChatStateEntity(entity_id=entity_id, name=name) for entity_id, name in results[:20]
+            ]),
             **fields,
         )
 
@@ -78,6 +84,8 @@ class MetricComparisonHandler:
         missing = [item.summary.name for item, value in zip(entities, values) if value is None]
         if missing:
             answer = messages.metric_missing(label, missing)
+        elif len(entities) == 1:
+            answer = messages.metric_value(entities[0].summary.name, label, values[0])
         else:
             highest = max(values)
             leaders = [item.summary.name for item, value in zip(entities, values) if value == highest]
@@ -136,6 +144,7 @@ class MetricRankingHandler:
         return ctx.respond(
             "\n".join(lines) if lines else messages.NO_METRIC_MATCH,
             grounded=bool(rows),
+            results=[(str(row["entity_id"]), row["name"]) for row in rows[:query.limit]],
             grounding_status="fully_grounded" if rows else "insufficient_evidence",
             reasoning_type="network_analysis" if rows else "none",
         )
@@ -186,6 +195,69 @@ class TeammateCountHandler:
             grounding_status="fully_grounded",
             reasoning_type="network_analysis",
             entities=entities,
+        )
+
+
+class AggregateHandler:
+    """Đếm hoặc xếp hạng theo số thực thể nối qua một loại quan hệ."""
+
+    name = "aggregate"
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        return plan.aggregate is not None
+
+    def handle(self, ctx: ChatContext) -> ChatResponse:
+        query = ctx.plan.aggregate
+        rows = ctx.repo.relation_totals(query)
+        if query.entity_ids:
+            answer = "\n".join(
+                messages.entity_count(row["name"], query.relation, row["entity_type"], row["total"])
+                for row in rows
+            )
+        elif rows:
+            answer = "\n".join([
+                messages.aggregate_heading(query.relation, query.node_type, query.descending),
+                *(messages.aggregate_row(index, row["name"], row["total"]) for index, row in enumerate(rows, 1)),
+            ])
+        else:
+            answer = messages.NO_AGGREGATE_MATCH
+        return ctx.respond(
+            answer or messages.NO_AGGREGATE_MATCH,
+            grounded=bool(rows),
+            results=[(row["entity_id"], row["name"]) for row in rows],
+            grounding_status="fully_grounded" if rows else "insufficient_evidence",
+            reasoning_type="network_analysis" if rows else "none",
+            entities=[item.summary for item in ctx.plan.entities],
+        )
+
+
+class FindHandler:
+    """Thực thể thỏa mọi điều kiện quan hệ."""
+
+    name = "find"
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        return plan.find is not None
+
+    def handle(self, ctx: ChatContext) -> ChatResponse:
+        query = ctx.plan.find
+        rows = ctx.repo.entities_matching_all(query)
+        conditions = [
+            messages.FIND_CONDITION[relation].format(target) for relation, _, _, target in query.conditions
+        ]
+        if rows:
+            names = [row["name"] for row in rows]
+            answer = f"{messages.find_heading(conditions)} {', '.join(names)}."
+            if len(rows) == query.limit:
+                answer += f" (hiển thị {query.limit} kết quả đầu, xếp theo PageRank)"
+        else:
+            answer = messages.find_empty(conditions)
+        return ctx.respond(
+            answer,
+            grounded=bool(rows),
+            results=[(row["entity_id"], row["name"]) for row in rows],
+            grounding_status="partially_grounded" if rows else "insufficient_evidence",
+            reasoning_type="direct" if rows else "none",
         )
 
 
@@ -267,6 +339,7 @@ class GraphRagHandler:
         return ctx.respond(
             result.answer,
             grounded=result.grounded,
+            results=[(item.entity_id, item.name) for item in grounded.listed_targets],
             grounding_status=result.status,
             reasoning_type=grounded.reasoning_type,
             hops=min((path.hops for path in grounded.paths), default=0),
@@ -294,6 +367,8 @@ HANDLERS: Sequence[IntentHandler] = (
     MetricRankingHandler(),
     SnapshotDateHandler(),
     TeammateCountHandler(),
+    AggregateHandler(),
+    FindHandler(),
     ClarificationHandler(),
     GraphRagHandler(),
 )

@@ -174,9 +174,19 @@ export type PathsResponse = {
   truncated: boolean;
 };
 
+export type ChatStateEntity = { entity_id: string; name: string };
+
+/** Truy vấn server đã chạy ở lượt assistant; client gửi lại nguyên vẹn ở lượt sau. */
+export type ChatState = {
+  query?: Record<string, unknown> | null;
+  entities?: ChatStateEntity[];
+  results?: ChatStateEntity[];
+};
+
 export type ChatTurn = {
   role: "user" | "assistant";
   content: string;
+  state?: ChatState | null;
 };
 
 export type ChatEntitySelection = { mention: string; entity_id: string };
@@ -192,6 +202,7 @@ export type ChatCitation = {
 
 export type ChatResponse = {
   answer: string;
+  state?: ChatState | null;
   snapshot_id: string;
   provider: string;
   model: string;

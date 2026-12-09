@@ -107,7 +107,7 @@ export function InsightsPage() {
     const message = question.trim();
     if (!message || busy) return;
     const recentMessages = messages.slice(-6);
-    const history = recentMessages.map(({ role, content }) => ({ role, content }));
+    const history = recentMessages.map(({ role, content, state }) => ({ role, content, state }));
     const priorRequest = recentMessages.reverse().find((turn) => turn.request)?.request;
     const selections = retainEntitySelections(message, priorRequest?.selections ?? []);
     setMessages((current) => [...current, { role: "user", content: message }]);
@@ -128,7 +128,7 @@ export function InsightsPage() {
           snapshotId: response.snapshot_id, grounded: response.grounded,
           groundingStatus: response.grounding_status, reasoningType: response.reasoning_type,
           hops: response.hops, paths: response.paths, networkInsights: response.network_insights,
-          clarification: response.clarification ?? undefined, request,
+          clarification: response.clarification ?? undefined, request, state: response.state,
         });
         return next;
       });

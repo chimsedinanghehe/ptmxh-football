@@ -159,6 +159,73 @@ class Neo4jQueryService:
             entity_ids=entity_ids,
         )
 
+    def relation_totals(
+        self,
+        snapshot_id: str,
+        *,
+        edge_types: list[str],
+        entity_type: str | None,
+        entity_ids: list[str],
+        descending: bool,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Số thực thể khác nhau nối với mỗi nút qua các loại cạnh cho trước."""
+        return self._run(
+            """
+            MATCH (node:Entity {snapshot_id: $snapshot_id})
+            WHERE ($entity_type IS NULL OR node.entity_type = $entity_type)
+              AND (size($entity_ids) = 0 OR node.entity_id IN $entity_ids)
+            CALL (node) {
+              OPTIONAL MATCH (node)-[relation]-(other:Entity {snapshot_id: $snapshot_id})
+              WHERE relation.snapshot_id = $snapshot_id AND type(relation) IN $edge_types
+              RETURN count(DISTINCT other) AS total
+            }
+            WITH node, total
+            WHERE total > 0 OR size($entity_ids) > 0
+            RETURN node.entity_id AS entity_id, node.name AS name,
+                   node.entity_type AS entity_type, total
+            ORDER BY CASE WHEN $descending THEN total END DESC,
+                     CASE WHEN NOT $descending THEN total END ASC,
+                     name ASC, entity_id ASC
+            LIMIT $limit
+            """,
+            snapshot_id=snapshot_id,
+            edge_types=edge_types,
+            entity_type=entity_type,
+            entity_ids=entity_ids,
+            descending=descending,
+            limit=limit,
+        )
+
+    def entities_matching_all(
+        self,
+        snapshot_id: str,
+        *,
+        entity_type: str,
+        conditions: list[dict[str, Any]],
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Nút có cạnh tới MỌI đích; mỗi điều kiện là {target_id, edge_types}."""
+        return self._run(
+            """
+            MATCH (node:Entity {snapshot_id: $snapshot_id, entity_type: $entity_type})
+            WHERE NOT node.entity_id IN [condition IN $conditions | condition.target_id]
+              AND all(condition IN $conditions WHERE EXISTS {
+                MATCH (node)-[relation]-(target:Entity {snapshot_id: $snapshot_id})
+                WHERE target.entity_id = condition.target_id
+                  AND relation.snapshot_id = $snapshot_id
+                  AND (size(condition.edge_types) = 0 OR type(relation) IN condition.edge_types)
+              })
+            RETURN node.entity_id AS entity_id, node.name AS name
+            ORDER BY coalesce(node.pagerank, 0) DESC, name ASC
+            LIMIT $limit
+            """,
+            snapshot_id=snapshot_id,
+            entity_type=entity_type,
+            conditions=conditions,
+            limit=limit,
+        )
+
     def graph_analytics(self, *, limit: int) -> dict[str, Any]:
         """Return snapshot-wide aggregates and rankings used by graph questions."""
         if not 1 <= limit <= 20:

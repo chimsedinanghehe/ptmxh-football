@@ -21,6 +21,27 @@ ANALYTICS_DETAIL_CATEGORY = {
 }
 
 
+@dataclass(frozen=True)
+class AggregateQuery:
+    """Đếm số thực thể nối với mỗi nút qua ``edge_types``; ``entity_ids`` rỗng là toàn đồ thị."""
+
+    relation: str
+    edge_types: tuple[str, ...]
+    node_type: Literal["Person", "Club"] | None
+    descending: bool
+    limit: int
+    entity_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class FindQuery:
+    """Nút thỏa mọi điều kiện (relation, edge_types, target_id, target_name)."""
+
+    node_type: Literal["Person", "Club"]
+    conditions: tuple[tuple[str, tuple[str, ...], str, str], ...]
+    limit: int
+
+
 @dataclass
 class QuestionPlan:
     entities: list[RetrievedEntity] = field(default_factory=list)
@@ -44,6 +65,8 @@ class QuestionPlan:
     seasons: tuple[str, ...] = ()
     analytics_detail: AnalyticsDetail | None = None
     metric_comparison: Metric | None = None
+    aggregate: AggregateQuery | None = None
+    find: FindQuery | None = None
 
     def requests_analytics_detail(self, detail: AnalyticsDetail, legacy_match: bool) -> bool:
         if self.analytics_detail is None:

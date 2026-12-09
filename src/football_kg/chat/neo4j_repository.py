@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 from football_kg.chat.entity_resolution import EntityNameIndex
@@ -15,6 +15,9 @@ from football_kg.api.schemas import (
     PathResult,
 )
 from football_kg.storage.neo4j_queries import Neo4jQueryService
+
+if TYPE_CHECKING:
+    from football_kg.chat.question_plan import AggregateQuery, FindQuery
 
 
 @dataclass(frozen=True)
@@ -186,6 +189,27 @@ class Neo4jChatRepository:
             top_degree=entities("top_degree"),
             top_pagerank=entities("top_pagerank"),
             communities=data["communities"],
+        )
+
+    def relation_totals(self, query: AggregateQuery) -> list[dict[str, Any]]:
+        return self.queries.relation_totals(
+            self.snapshot_id,
+            edge_types=list(query.edge_types),
+            entity_type=query.node_type,
+            entity_ids=list(query.entity_ids),
+            descending=query.descending,
+            limit=query.limit,
+        )
+
+    def entities_matching_all(self, query: FindQuery) -> list[dict[str, Any]]:
+        return self.queries.entities_matching_all(
+            self.snapshot_id,
+            entity_type=query.node_type,
+            conditions=[
+                {"target_id": target_id, "edge_types": list(edge_types)}
+                for _, edge_types, target_id, _ in query.conditions
+            ],
+            limit=query.limit,
         )
 
     def teammate_counts(self, entity_ids: list[str]) -> list[dict[str, Any]]:

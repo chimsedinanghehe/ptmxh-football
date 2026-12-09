@@ -194,9 +194,32 @@ class PathsResponse(BaseModel):
     truncated: bool = False
 
 
+class ChatStateEntity(BaseModel):
+    entity_id: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ChatState(BaseModel):
+    """Truy vấn đã thực thi ở lượt trước, để lượt sau tham chiếu mà không phải đoán từ text.
+
+    Server tạo, client chỉ gửi lại nguyên vẹn trên lượt assistant tương ứng.
+    """
+
+    query: dict[str, Any] | None = None
+    entities: list[ChatStateEntity] = Field(default_factory=list, max_length=3)
+    results: list[ChatStateEntity] = Field(default_factory=list, max_length=20)
+
+    def name_ids(self) -> list[tuple[str, str]]:
+        return [(item.name, item.entity_id) for item in [*self.entities, *self.results]]
+
+    def names(self) -> list[str]:
+        return [name for name, _ in self.name_ids()]
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=4000)
+    state: ChatState | None = None
 
 
 class ChatEntitySelection(BaseModel):
@@ -238,6 +261,7 @@ class ChatResponse(BaseModel):
     paths: list[PathResult] = Field(default_factory=list)
     network_insights: list[str] = Field(default_factory=list)
     clarification: ChatClarification | None = None
+    state: ChatState | None = None
 
 
 class ChatStatusResponse(BaseModel):

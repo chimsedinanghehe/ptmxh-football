@@ -39,6 +39,11 @@ UNSUPPORTED_REQUEST = (
     "Mình chưa xác định được yêu cầu có thể tra trong đồ thị bóng đá. "
     "Bạn diễn đạt lại câu hỏi giúp mình nhé."
 )
+NOT_STORED = (
+    "Đồ thị hiện chỉ lưu quan hệ giữa cầu thủ, HLV và CLB (thi đấu, dẫn dắt, chuyển nhượng, "
+    "đồng đội...), không lưu thông tin này (ví dụ chiều cao, tuổi, danh hiệu, quốc gia hay giải "
+    "đấu của CLB)."
+)
 NO_MATCH_STATISTICS = "Dữ liệu hiện tại không có tỷ số hoặc thống kê bàn thắng để trả lời."
 NO_CLUB_COUNTRY_EVIDENCE = "Snapshot hiện tại chưa có đủ dẫn chứng về quốc gia của các CLB này."
 
@@ -102,3 +107,65 @@ def history_source(number: int, title: str) -> str:
         f"Trong câu trước, nguồn số {number} đi cùng thông tin về {title}. "
         "Đồ thị có dẫn chứng về quan hệ này [1]."
     )
+
+
+# Mỗi quan hệ: (nhãn khi đếm cho CLB, nhãn khi đếm cho người).
+COUNT_LABELS = {
+    "played_for": ("cầu thủ từng thi đấu", "CLB từng thi đấu"),
+    "managed": ("HLV từng dẫn dắt", "CLB từng dẫn dắt"),
+    "teammate": ("đồng đội", "đồng đội"),
+    "transferred": ("cầu thủ chuyển đến theo chuyển nhượng", "CLB chuyển đến theo chuyển nhượng"),
+    "loaned": ("cầu thủ đến theo dạng cho mượn", "CLB từng được cho mượn tới"),
+    "coached": ("người liên quan qua quan hệ huấn luyện", "cầu thủ/HLV liên quan qua quan hệ huấn luyện"),
+    "conflict": ("người có mâu thuẫn được ghi nhận", "người có mâu thuẫn được ghi nhận"),
+    "assistant": ("người liên quan qua vai trò trợ lý", "người liên quan qua vai trò trợ lý"),
+    "influenced": ("người liên quan về ảnh hưởng chiến thuật", "người liên quan về ảnh hưởng chiến thuật"),
+    "agent": ("người liên quan qua người đại diện", "người liên quan qua người đại diện"),
+    "any": ("kết nối", "kết nối"),
+}
+
+
+def count_label(relation: str, entity_type: str | None) -> str:
+    club, person = COUNT_LABELS[relation]
+    return club if entity_type == "Club" else person
+
+
+def aggregate_heading(relation: str, node_type: str | None, descending: bool) -> str:
+    subject = {"Club": "CLB", "Person": "Người"}.get(node_type or "", "Thực thể")
+    order = "nhiều" if descending else "ít"
+    return (
+        f"{subject} có {order} {count_label(relation, node_type)} nhất "
+        "(đếm theo cạnh trong đồ thị, mỗi thực thể liên quan tính một lần):"
+    )
+
+
+def aggregate_row(index: int, name: str, total: int) -> str:
+    return f"{index}. {name}: {total}"
+
+
+def entity_count(name: str, relation: str, entity_type: str | None, total: int) -> str:
+    return f"{name}: {total} {count_label(relation, entity_type)} trong đồ thị."
+
+
+NO_AGGREGATE_MATCH = "Đồ thị không có cạnh nào thuộc loại quan hệ này."
+
+
+def find_heading(conditions: Sequence[str]) -> str:
+    return "Thực thể thỏa cả " + " và ".join(conditions) + ":"
+
+
+def find_empty(conditions: Sequence[str]) -> str:
+    return "Đồ thị không ghi nhận thực thể nào thỏa cả " + " và ".join(conditions) + "."
+
+
+FIND_CONDITION = {
+    "played_for": "từng thi đấu cho {}", "managed": "từng dẫn dắt {}", "teammate": "là đồng đội của {}",
+    "transferred": "chuyển đến {}", "loaned": "được cho mượn tới {}", "coached": "có quan hệ huấn luyện với {}",
+    "conflict": "có mâu thuẫn với {}", "assistant": "làm trợ lý liên quan tới {}",
+    "influenced": "có ảnh hưởng chiến thuật liên quan tới {}", "agent": "có quan hệ người đại diện với {}",
+    "any": "có liên kết với {}",
+}
+
+
+def metric_value(name: str, label: str, value: float) -> str:
+    return f"{name} có {label} {value}."

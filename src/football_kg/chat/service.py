@@ -14,6 +14,7 @@ from football_kg.api.schemas import ChatRequest, ChatResponse, ChatTurn
 from football_kg.chat.errors import ChatNotConfiguredError, ChatProviderError
 from football_kg.chat.handlers import ChatContext, dispatch
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
+from football_kg.chat.planner import PlannedTurn, next_state, plan_turn, planner_prompt
 from football_kg.chat.understanding import (
     QuestionPlan,
     classifier_input,
@@ -55,8 +56,11 @@ def _llm_logger() -> logging.Logger:
 
 def _log_llm_call(model: str, user_input: str, output: str, started: float) -> None:
     try:
-        question = json.loads(user_input)["question"]
-        kind = "classifier"
+        request = json.loads(user_input)
+        question = request["question"]
+        kind = "planner" if "previous" in request else "classifier"
+        if "previous_attempt" in request:
+            kind += "-retry"
     except (ValueError, TypeError, KeyError):
         found = re.search(r"LATEST QUESTION:\n(.*?)\n\n", user_input, re.S)
         question = found[1] if found else user_input[:200]
@@ -100,6 +104,7 @@ class ChatService:
             for line in _read_prompt(generation.classifier_prompt_path).splitlines()
             if line.strip()
         )
+        self.planner_prompt = planner_prompt(_read_prompt(generation.planner_prompt_path))
         self._client = client
 
     @property
@@ -160,7 +165,10 @@ class ChatService:
         self._client = OpenAI(**client_options)
         return self._client
 
-    def _generate(self, instructions: str, user_input: str, max_tokens: int) -> str:
+    def _generate(
+        self, instructions: str, user_input: str, max_tokens: int, schema: dict | None = None,
+    ) -> str:
+        """``schema``: JSON schema ép output (chỉ chat_completions; Ollama/OpenAI hỗ trợ)."""
         started = time.perf_counter()
         try:
             client = self._client_or_raise()
@@ -177,6 +185,10 @@ class ChatService:
                 options: dict[str, Any] = {"temperature": 0}
                 if effort := config.reasoning_effort_by_model.get(self.model):
                     options["reasoning_effort"] = effort
+                if schema is not None:
+                    options["response_format"] = {
+                        "type": "json_schema", "json_schema": {"name": "plan", "schema": schema},
+                    }
                 response = client.chat.completions.create(
                     model=self.model,
                     max_tokens=max(max_tokens, minimum_tokens),
@@ -216,6 +228,8 @@ class ChatService:
         generation = self.settings.generation
         settings = self.settings.retrieval
         index = repo.entity_name_index
+        if generation.planner == "llm_first":
+            return self.plan_llm_first(payload, repo, history).plan
         if generation.classifier_mode == "when_ambiguous":
             plan = deterministic_plan(payload, index, settings, history)
             if plan is not None:
@@ -233,6 +247,22 @@ class ChatService:
                 LOGGER.warning("Chat semantic classifier unavailable (%s)", type(exc).__name__)
         return understand_question(payload, index, settings, history)
 
+    def plan_llm_first(
+        self,
+        payload: ChatRequest,
+        repo: Neo4jChatRepository,
+        history: list[ChatTurn],
+    ) -> PlannedTurn:
+        """Fast-path tất định (đã đo, độ chính xác cao) rồi planner LLM có ép schema."""
+        index = repo.entity_name_index
+        settings = self.settings.retrieval
+        if plan := deterministic_plan(payload, index, settings, history):
+            return PlannedTurn(plan, None, 0)
+        return plan_turn(
+            self._generate, self.planner_prompt, payload, history, index, settings,
+            log=_llm_logger().info,
+        )
+
     def answer(
         self,
         payload: ChatRequest,
@@ -240,9 +270,19 @@ class ChatService:
     ) -> ChatResponse:
         limit = self.settings.generation.history_limit
         history = payload.history[-limit:] if limit else []
-        return dispatch(ChatContext(
+        if self.settings.generation.planner == "llm_first":
+            planned = self.plan_llm_first(payload, repo, history)
+            response = dispatch(self._context(payload, planned.plan, repo, history))
+            response.state = next_state(planned, response.state.results if response.state else [])
+            return response
+        return dispatch(self._context(payload, self.plan(payload, repo, history), repo, history))
+
+    def _context(
+        self, payload: ChatRequest, plan: QuestionPlan, repo: Neo4jChatRepository, history: list[ChatTurn],
+    ) -> ChatContext:
+        return ChatContext(
             payload=payload,
-            plan=self.plan(payload, repo, history),
+            plan=plan,
             repo=repo,
             history=history,
             settings=self.settings,
@@ -250,7 +290,7 @@ class ChatService:
             model=self.model,
             system_prompt=self.system_prompt,
             generate=self._generate,
-        ))
+        )
 
 
 def _read_prompt(path: Path) -> str:

@@ -105,6 +105,9 @@ class ChatGenerationSection(BaseModel):
     # always: luôn gọi LLM classifier trước.
     # when_ambiguous: bỏ qua classifier khi bộ rule đã cho kế hoạch tất định.
     classifier_mode: Literal["always", "when_ambiguous"] = "when_ambiguous"
+    # legacy: classifier intent + luật hậu kiểm. llm_first: planner ra truy vấn có kiểu.
+    planner: Literal["legacy", "llm_first"] = "legacy"
+    planner_prompt_path: Path = Path("config/chat_planner_prompt.txt")
 
 
 class ChatProviderSection(BaseModel):
