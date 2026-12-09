@@ -100,8 +100,9 @@ def _graph_stat_lines(analytics: GraphAnalytics, repo: Neo4jChatRepository) -> l
             ("parallel_edges_merged_by_projection", "projection_parallel_relations_collapsed"),
             ("self_loops", "projection_self_loops"),
         ))),
-        ("Relationship edge counts", [
-            f"{row['relation_type']}={row['edge_count']}" for row in analytics.relation_counts
+        ("Relationship edge counts (and how many distinct people/clubs appear in them)", [
+            f"{row['relation_type']}={row['edge_count']} edges between {row['entity_count']} distinct entities"
+            for row in analytics.relation_counts
         ]),
         ("Communities", [
             *present((("community_count", "community_count"), ("modularity", "modularity"))),

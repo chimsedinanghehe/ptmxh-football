@@ -233,9 +233,12 @@ class Neo4jQueryService:
         relation_counts = self._run(
             """
             MATCH (snapshot:GraphSnapshot {active:true})
-            MATCH (:Entity)-[rel]->(:Entity)
+            MATCH (source:Entity)-[rel]->(target:Entity)
             WHERE rel.snapshot_id = snapshot.snapshot_id
-            RETURN type(rel) AS relation_type, count(rel) AS edge_count
+            UNWIND [source, target] AS node
+            WITH type(rel) AS relation_type, count(DISTINCT rel) AS edge_count,
+                 count(DISTINCT node) AS entity_count
+            RETURN relation_type, edge_count, entity_count
             ORDER BY edge_count DESC, relation_type ASC
             """
         )

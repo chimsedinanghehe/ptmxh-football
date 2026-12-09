@@ -138,9 +138,9 @@ class RealisticAnalyticsRepository:
                 "is_small_world": True,
             },
             relation_counts=[
-                {"relation_type": "PLAYED_FOR", "edge_count": 9567},
-                {"relation_type": "TEAMMATE_OF", "edge_count": 6628},
-                {"relation_type": "LOANED_TO", "edge_count": 4335},
+                {"relation_type": "PLAYED_FOR", "edge_count": 9567, "entity_count": 3120},
+                {"relation_type": "TEAMMATE_OF", "edge_count": 6628, "entity_count": 512},
+                {"relation_type": "LOANED_TO", "edge_count": 4335, "entity_count": 1980},
             ],
             top_degree=[ronaldo, messi],
             top_pagerank=[ronaldo, messi],
