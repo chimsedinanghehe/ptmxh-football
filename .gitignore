@@ -31,3 +31,7 @@ outputs/runtime/
 neo4j-data/
 neo4j-logs/
 
+
+# Kết quả eval và cache LLM chạy cục bộ
+.audit/eval_understanding/
+.audit/llm_first/
