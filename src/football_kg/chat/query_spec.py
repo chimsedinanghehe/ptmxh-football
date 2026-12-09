@@ -46,6 +46,10 @@ RELATION_HELP = {
 }
 
 Name = Annotated[str, StringConstraints(min_length=1, max_length=120)]
+# Trường model luôn phải ghi rõ, kể cả khi là giá trị mặc định: bỏ trống sẽ lặng lẽ đổi nghĩa
+# câu hỏi (bỏ mất bộ lọc người dùng đã viết, đảo chiều xếp hạng), và model nhỏ dưới
+# constrained decoding hay đóng object ngay sau các trường bắt buộc.
+STATED = {"x-stated": True}
 # Grammar của llama.cpp (Ollama) không nhận (?:) hay \d trong pattern.
 Season = Annotated[str, StringConstraints(pattern=r"^(19|20)[0-9]{2}/[0-9]{2}$")]
 NodeType = Literal["Person", "Club"]
@@ -62,14 +66,15 @@ class Relations(_Op):
     op: Literal["relations"]
     entities: list[Name] = Field(min_length=1, max_length=3)
     relation: Relation
-    answer: Literal["list", "count", "when"] = "list"
-    shared: bool = False
-    compare_tenures: Literal["overlap", "start_year"] | None = None
-    start_year: int | None = Field(default=None, ge=1850, le=2100)
-    end_year: int | None = Field(default=None, ge=1850, le=2100)
-    seasons: list[Season] = Field(default_factory=list, max_length=10)
-    exclude: list[Name] = Field(default_factory=list, max_length=5)
-    limit: int | None = Field(default=None, ge=1, le=20)
+    # Tên giá trị tự giải thích: model nhỏ chọn "count" cho cả câu liệt kê lẫn câu hỏi năm.
+    answer: Literal["which", "how_many", "when"] = Field(default="which", json_schema_extra=STATED)
+    shared: bool = Field(default=False, json_schema_extra=STATED)
+    compare_tenures: Literal["overlap", "start_year"] | None = Field(default=None, json_schema_extra=STATED)
+    start_year: int | None = Field(default=None, ge=1850, le=2100, json_schema_extra=STATED)
+    end_year: int | None = Field(default=None, ge=1850, le=2100, json_schema_extra=STATED)
+    seasons: list[Season] = Field(default_factory=list, max_length=10, json_schema_extra=STATED)
+    exclude: list[Name] = Field(default_factory=list, max_length=5, json_schema_extra=STATED)
+    limit: int | None = Field(default=None, ge=1, le=20, json_schema_extra=STATED)
 
 
 class Aggregate(_Op):
@@ -113,8 +118,8 @@ class Metric(_Op):
     node_type: Literal["all", "Person", "Club"] = "all"
     players_only: bool = False
     teammates_of: Name | None = None
-    descending: bool = True
-    limit: int = Field(default=5, ge=1, le=20)
+    descending: bool = Field(default=True, json_schema_extra=STATED)
+    limit: int = Field(default=5, ge=1, le=20, json_schema_extra=STATED)
     exact_degree: int | None = Field(default=None, ge=0, le=9_999_999)
 
 
@@ -151,7 +156,11 @@ class PlannerOutput(BaseModel):
 
 
 def planner_json_schema() -> dict:
-    return PlannerOutput.model_json_schema()
+    schema = PlannerOutput.model_json_schema()
+    for definition in schema["$defs"].values():
+        stated = [name for name, field in definition["properties"].items() if field.pop("x-stated", False)]
+        definition["required"] = [*definition.get("required", []), *stated]
+    return schema
 
 
 def query_names(query: Query) -> list[str]:

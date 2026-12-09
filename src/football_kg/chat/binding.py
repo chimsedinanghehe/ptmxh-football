@@ -177,7 +177,7 @@ def _reject_named_aggregate(turn: Turn, index: EntityNameIndex, settings: ChatRe
     if named:
         raise SpecError(
             f"the question names {named[0]}; aggregate ranks the whole graph. To count the "
-            "relationships of a named person or club use op=relations with answer=count"
+            "relationships of a named person or club use op=relations with answer=how_many"
         )
 
 
@@ -210,10 +210,10 @@ def _primary_edges(relation: str) -> tuple[str, ...]:
 
 
 def _bind_relations(query: Relations, turn: Turn, plan: QuestionPlan) -> None:
-    if query.answer == "count" and query.relation == "teammate":
+    if query.answer == "how_many" and query.relation == "teammate":
         plan.teammate_counts = True
         return
-    if query.answer == "count":
+    if query.answer == "how_many":
         # Đếm trên chính danh sách có dẫn chứng: câu trả lời giữ tên và nguồn, nên planner nhầm
         # "những CLB nào", "có ... không", "năm nào" thành câu đếm cũng không làm mất thông tin
         # hay quan hệ giữa hai thực thể được nêu tên.
@@ -224,7 +224,7 @@ def _bind_relations(query: Relations, turn: Turn, plan: QuestionPlan) -> None:
         plan.compare_tenures = query.compare_tenures
         plan.relation_types = {"PLAYED_FOR"}
     years, plan.seasons = _confirmed_dates(query, turn.user_text)
-    plan.wants_list = query.answer in {"list", "count"} and query.relation != "any"
+    plan.wants_list = query.answer in {"which", "how_many"} and query.relation != "any"
     plan.scope = RelationScope(
         years=years,
         country=(),

@@ -76,7 +76,7 @@ def test_ranking_by_one_relation_counts_only_that_edge() -> None:
 
 def test_how_many_for_named_club_counts_its_cited_list_not_a_ranking() -> None:
     planned, _, _ = _plan(
-        [{"turn": "new", "query": {"op": "relations", "entities": ["chelsea"], "relation": "transferred", "answer": "count"}}],
+        [{"turn": "new", "query": {"op": "relations", "entities": ["chelsea"], "relation": "transferred", "answer": "how_many"}}],
         "có bao nhiêu cầu thủ từng chuyển đến chelsea",
     )
     assert planned.plan.aggregate is None
@@ -85,10 +85,10 @@ def test_how_many_for_named_club_counts_its_cited_list_not_a_ranking() -> None:
 
 
 def test_count_with_two_named_entities_keeps_the_relation_between_them() -> None:
-    """"Messi có từng đá cho Real Madrid không?" hay bị model ghi answer=count: không được
+    """"Messi có từng đá cho Real Madrid không?" hay bị model ghi answer=how_many: không được
     biến thành hai tổng số rời rạc mà mất quan hệ giữa hai thực thể."""
     planned, _, _ = _plan(
-        [{"turn": "new", "query": {"op": "relations", "entities": ["messi", "real madrid"], "relation": "played_for", "answer": "count"}}],
+        [{"turn": "new", "query": {"op": "relations", "entities": ["messi", "real madrid"], "relation": "played_for", "answer": "how_many"}}],
         "messi có từng đá cho real madrid không",
     )
     assert planned.plan.aggregate is None

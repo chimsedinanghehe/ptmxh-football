@@ -154,7 +154,7 @@ def test_count_for_one_entity_keeps_the_cited_list() -> None:
         daniel,
         [_edge(daniel, united, "PLAYED_FOR", "united"), _edge(daniel, fulham, "LOANED_TO", "fulham")],
     )
-    service, _ = _scripted_service(relations("Daniel James", answer="count"), "Hai CLB.")
+    service, _ = _scripted_service(relations("Daniel James", answer="how_many"), "Hai CLB.")
 
     response = service.answer(ChatRequest(message="Daniel James từng chơi cho những CLB nào?"), repo)
 
