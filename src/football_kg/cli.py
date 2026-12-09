@@ -11,7 +11,7 @@ from football_kg.analysis.batch_growth import (
     finish_crawl_batch,
     start_crawl_batch,
 )
-from football_kg.analysis.batch import run_analytics_batch
+from football_kg.analysis.batch import load_node_metrics, run_analytics_batch
 from football_kg.analysis.export_visuals import export_count_plots
 from football_kg.analysis.statistics import (
     build_graph_summary,
@@ -527,12 +527,16 @@ def neo4j_sync(
 ) -> None:
     """Synchronize one validated snapshot and its analytics into Neo4j."""
     snapshot = validate_snapshot(snapshot_path)
+    analytics, _ = load_node_metrics(snapshot_path)
     with neo4j_driver() as driver:
         current = integrity_counts(driver)
         if (
             current.get("active_snapshot_id") == snapshot.manifest.snapshot_id
             and current.get("analytics_contract_version")
             == ANALYTICS_CONTRACT_VERSION
+            and current.get("analytics_node_metrics_sha256")
+            == analytics.node_metrics_sha256
+            and not replace
         ):
             typer.echo(
                 json.dumps(

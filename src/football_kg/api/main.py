@@ -21,6 +21,8 @@ from football_kg.api.schemas import (
     ChatStatusResponse,
     CommunitiesResponse,
     CommunityGraphResponse,
+    CommunityReport,
+    CommunityReportsResponse,
     EdgeDetailResponse,
     GraphResponse,
     NodePortraitResponse,
@@ -241,6 +243,26 @@ def create_app(
         if community_id not in repo.community_ids():
             raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
         return repo.community_graph(community_id, nucleus_only=nucleus_only, limit=limit)
+
+    @application.get("/api/community-reports", response_model=CommunityReportsResponse)
+    def community_reports(
+        limit: int = Query(20, ge=1, le=200),
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityReportsResponse:
+        if not repo.analytics_manifest:
+            raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
+        return repo.community_reports(limit=limit)
+
+    @application.get(
+        "/api/communities/{community_id}/report", response_model=CommunityReport
+    )
+    def community_report(
+        community_id: str,
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityReport:
+        if community_id not in repo.community_ids():
+            raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
+        return repo.community_report(community_id)
 
     @application.post("/api/analytics/run", response_model=AnalyticsReady)
     def run_analytics(request: Request) -> AnalyticsReady:

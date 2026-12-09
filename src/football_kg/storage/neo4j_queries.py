@@ -217,6 +217,208 @@ class Neo4jQueryService:
             "communities": communities,
         }
 
+    def community_reports(self, *, limit: int) -> list[dict[str, Any]]:
+        """Build compact community reports for GraphRAG Global Search."""
+        if not 1 <= limit <= 20:
+            raise ValueError("limit must be between 1 and 20")
+        communities = self._run(
+            """
+            MATCH (snapshot:GraphSnapshot {active:true})
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = snapshot.snapshot_id
+              AND node.community_id IS NOT NULL
+            RETURN node.community_id AS community_id, count(node) AS node_count,
+                   max(node.community_core_number) AS max_core_number
+            ORDER BY node_count DESC, community_id ASC
+            LIMIT $limit
+            """,
+            limit=limit,
+        )
+        reports: list[dict[str, Any]] = []
+        for community in communities:
+            community_id = str(community["community_id"])
+            top_nodes = self._run(
+                """
+                MATCH (snapshot:GraphSnapshot {active:true})
+                MATCH (node:Entity {community_id:$community_id})
+                WHERE node.snapshot_id = snapshot.snapshot_id
+                RETURN node{.*} AS entity
+                ORDER BY node.pagerank DESC, node.degree DESC, node.name ASC
+                LIMIT 5
+                """,
+                community_id=community_id,
+            )
+            nucleus_nodes = self._run(
+                """
+                MATCH (snapshot:GraphSnapshot {active:true})
+                MATCH (node:Entity {community_id:$community_id})
+                WHERE node.snapshot_id = snapshot.snapshot_id
+                  AND node.community_core_number = $max_core
+                RETURN node{.*} AS entity
+                ORDER BY node.pagerank DESC, node.name ASC
+                """,
+                community_id=community_id,
+                max_core=int(community.get("max_core_number") or 0),
+            )
+            relation_counts = self._run(
+                """
+                MATCH (snapshot:GraphSnapshot {active:true})
+                MATCH (source:Entity {community_id:$community_id})-[rel]->
+                      (target:Entity {community_id:$community_id})
+                WHERE source.snapshot_id = snapshot.snapshot_id
+                  AND target.snapshot_id = snapshot.snapshot_id
+                  AND rel.snapshot_id = snapshot.snapshot_id
+                RETURN type(rel) AS relation_type, count(rel) AS edge_count
+                ORDER BY edge_count DESC, relation_type ASC
+                """,
+                community_id=community_id,
+            )
+            edge_count = sum(int(row["edge_count"]) for row in relation_counts)
+            node_count = int(community["node_count"])
+            reports.append({
+                "community_id": community_id,
+                "node_count": node_count,
+                "edge_count": edge_count,
+                "density": (2.0 * edge_count / (node_count * (node_count - 1)))
+                if node_count > 1 else 0.0,
+                "max_core_number": int(community.get("max_core_number") or 0),
+                "nucleus_size": len(nucleus_nodes),
+                "top_nodes": top_nodes,
+                "nucleus_nodes": nucleus_nodes,
+                "relation_counts": relation_counts,
+            })
+        return reports
+
+    def relation_target_ranking(
+        self,
+        *,
+        snapshot_id: str,
+        relation_type: str,
+        target_entity_type: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Rank target entities by accepted relationships of one exact type."""
+        if not 1 <= limit <= 20:
+            raise ValueError("limit must be between 1 and 20")
+        return self._run(
+            """
+            MATCH (source:Entity)-[rel]->(target:Entity)
+            WHERE source.snapshot_id = $snapshot_id
+              AND target.snapshot_id = $snapshot_id
+              AND rel.snapshot_id = $snapshot_id
+              AND type(rel) = $relation_type
+              AND target.entity_type = $target_entity_type
+            RETURN target{.*} AS entity, count(rel) AS edge_count,
+                   target.pagerank AS pagerank, target.name AS name
+            ORDER BY edge_count DESC, pagerank DESC, name ASC
+            LIMIT $limit
+            """,
+            snapshot_id=snapshot_id,
+            relation_type=relation_type,
+            target_entity_type=target_entity_type,
+            limit=limit,
+        )
+
+    def community_statistics(self, *, snapshot_id: str) -> list[dict[str, Any]]:
+        """Return exact per-community aggregates used by deterministic Global Search."""
+        node_rows = self._run(
+            """
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = $snapshot_id AND node.community_id IS NOT NULL
+            RETURN node.community_id AS community_id, count(node) AS node_count,
+                   max(node.community_core_number) AS max_core_number,
+                   sum(node.pagerank) AS pagerank_mass
+            ORDER BY node_count DESC, community_id ASC
+            """,
+            snapshot_id=snapshot_id,
+        )
+        edge_rows = self._run(
+            """
+            MATCH (source:Entity)-[rel]->(target:Entity)
+            WHERE source.snapshot_id = $snapshot_id
+              AND target.snapshot_id = $snapshot_id
+              AND rel.snapshot_id = $snapshot_id
+              AND source.community_id = target.community_id
+              AND source.community_id IS NOT NULL
+            WITH source.community_id AS community_id,
+                 CASE WHEN source.entity_id < target.entity_id
+                      THEN source.entity_id + '|' + target.entity_id
+                      ELSE target.entity_id + '|' + source.entity_id END AS pair,
+                 type(rel) AS relation_type
+            RETURN community_id, count(DISTINCT pair) AS edge_count,
+                   collect(relation_type) AS relation_types
+            """,
+            snapshot_id=snapshot_id,
+        )
+        core_rows = self._run(
+            """
+            MATCH (node:Entity)
+            WHERE node.snapshot_id = $snapshot_id AND node.community_id IS NOT NULL
+            RETURN node.community_id AS community_id,
+                   node.community_core_number AS core_number, count(node) AS node_count
+            """,
+            snapshot_id=snapshot_id,
+        )
+        edges_by_id = {str(row["community_id"]): row for row in edge_rows}
+        core_counts: dict[str, dict[int, int]] = {}
+        for row in core_rows:
+            core_counts.setdefault(str(row["community_id"]), {})[
+                int(row.get("core_number") or 0)
+            ] = int(row["node_count"])
+        results: list[dict[str, Any]] = []
+        for row in node_rows:
+            community_id = str(row["community_id"])
+            node_count = int(row["node_count"])
+            edge_row = edges_by_id.get(community_id, {})
+            edge_count = int(edge_row.get("edge_count") or 0)
+            relation_counts: dict[str, int] = {}
+            for relation_type in edge_row.get("relation_types") or []:
+                key = str(relation_type)
+                relation_counts[key] = relation_counts.get(key, 0) + 1
+            ordered_relations = sorted(
+                relation_counts.items(), key=lambda item: (-item[1], item[0])
+            )
+            max_core = int(row.get("max_core_number") or 0)
+            results.append({
+                "community_id": community_id,
+                "node_count": node_count,
+                "edge_count": edge_count,
+                "density": (2.0 * edge_count / (node_count * (node_count - 1)))
+                if node_count > 1 else 0.0,
+                "max_core_number": max_core,
+                "nucleus_size": core_counts.get(community_id, {}).get(max_core, 0),
+                "pagerank_mass": float(row.get("pagerank_mass") or 0.0),
+                "relation_counts": ordered_relations,
+            })
+        return results
+
+    def pagerank_nucleus(self, *, snapshot_id: str, limit: int) -> list[dict[str, Any]]:
+        """Rank nodes that belong to the maximum local k-core of their community."""
+        if not 1 <= limit <= 20:
+            raise ValueError("limit must be between 1 and 20")
+        return self._run(
+            """
+            MATCH (member:Entity)
+            WHERE member.snapshot_id = $snapshot_id
+              AND member.community_id IS NOT NULL
+              AND member.community_core_number IS NOT NULL
+            WITH member.community_id AS community_id,
+                 max(member.community_core_number) AS max_core
+            MATCH (node:Entity)
+            WHERE node.community_id = community_id
+              AND node.snapshot_id = $snapshot_id
+              AND node.community_core_number = max_core
+              AND node.pagerank IS NOT NULL
+            RETURN node{.*} AS entity, node.community_id AS community_id,
+                   node.community_core_number AS community_core_number,
+                   node.pagerank AS pagerank
+            ORDER BY pagerank DESC, node.name ASC
+            LIMIT $limit
+            """,
+            snapshot_id=snapshot_id,
+            limit=limit,
+        )
+
     def neighborhood(
         self,
         entity_id: str,

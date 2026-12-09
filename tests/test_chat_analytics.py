@@ -272,6 +272,7 @@ def test_generic_graph_question_rejects_noisy_fulltext_entity_candidates() -> No
 
     assert context.entities == []
     assert context.fact_count == 0
+    assert context.search_mode == "global"
     assert "Graph United" not in context.text
     assert "nodes=3540" in context.text
     assert "diameter=11" in context.text

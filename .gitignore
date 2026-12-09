@@ -27,6 +27,10 @@ outputs/live/
 outputs/runtime/
 /outputs/chat_tests/
 /outputs/semantic_dev_staging_20261204_v1/
+# Temporary artifacts created by agent/self-check runs.
+/outputs/agent-checks/
+/outputs/self-check/
+/outputs/test-runs/
 .cache/
 neo4j-data/
 neo4j-logs/

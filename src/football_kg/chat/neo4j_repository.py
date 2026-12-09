@@ -9,6 +9,8 @@ from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.metric_queries import MetricQuery
 
 from football_kg.api.schemas import (
+    CommunityRelationCount,
+    CommunityReport,
     EntitySummary,
     EvidenceItem,
     GraphEdge,
@@ -187,6 +189,70 @@ class Neo4jChatRepository:
             top_pagerank=entities("top_pagerank"),
             communities=data["communities"],
         )
+
+    def community_reports(self, *, limit: int) -> list[CommunityReport]:
+        reports: list[CommunityReport] = []
+        for row in self.queries.community_reports(limit=limit):
+            top_nodes = [_entity_summary(item["entity"]) for item in row["top_nodes"]]
+            nucleus_nodes = [_entity_summary(item["entity"]) for item in row["nucleus_nodes"]]
+            relation_counts = [CommunityRelationCount(**item) for item in row["relation_counts"]]
+            dominant = relation_counts[0].relation_type if relation_counts else "không có quan hệ nội bộ"
+            names = ", ".join(item.name for item in top_nodes[:3]) or "không có"
+            reports.append(CommunityReport(
+                community_id=row["community_id"],
+                node_count=row["node_count"],
+                edge_count=row["edge_count"],
+                density=row["density"],
+                max_core_number=row["max_core_number"],
+                nucleus_size=row["nucleus_size"],
+                top_nodes=top_nodes,
+                nucleus_nodes=nucleus_nodes[:10],
+                relation_counts=relation_counts,
+                summary=(
+                    f"{row['community_id']} có {row['node_count']} thực thể và "
+                    f"{row['edge_count']} liên kết nội bộ; quan hệ nổi bật là {dominant}. "
+                    f"Các thực thể đại diện: {names}. Hạt nhân k={row['max_core_number']} "
+                    f"gồm {row['nucleus_size']} thực thể được truy xuất."
+                ),
+            ))
+        return reports
+
+    def relation_target_ranking(
+        self,
+        relation_type: str,
+        *,
+        target_entity_type: str = "Club",
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "entity": _entity_summary(row["entity"]),
+                "edge_count": int(row["edge_count"]),
+            }
+            for row in self.queries.relation_target_ranking(
+                snapshot_id=self.snapshot_id,
+                relation_type=relation_type,
+                target_entity_type=target_entity_type,
+                limit=limit,
+            )
+        ]
+
+    def community_statistics(self) -> list[dict[str, Any]]:
+        return self.queries.community_statistics(snapshot_id=self.snapshot_id)
+
+    def pagerank_nucleus(self, *, limit: int = 10) -> list[dict[str, Any]]:
+        return [
+            {
+                "entity": _entity_summary(row["entity"]),
+                "community_id": str(row["community_id"]),
+                "community_core_number": int(row["community_core_number"]),
+                "pagerank": float(row["pagerank"]),
+            }
+            for row in self.queries.pagerank_nucleus(
+                snapshot_id=self.snapshot_id,
+                limit=limit,
+            )
+        ]
 
     def teammate_counts(self, entity_ids: list[str]) -> list[dict[str, Any]]:
         return self.queries.teammate_counts(self.snapshot_id, entity_ids)

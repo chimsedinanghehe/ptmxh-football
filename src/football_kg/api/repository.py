@@ -15,6 +15,9 @@ from football_kg.api.schemas import (
     CommunitiesResponse,
     CommunityGraphNode,
     CommunityGraphResponse,
+    CommunityRelationCount,
+    CommunityReport,
+    CommunityReportsResponse,
     CommunitySummary,
     DataStatus,
     EdgeDetailResponse,
@@ -204,6 +207,68 @@ class GraphRepository:
             modularity=self.analytics_manifest.modularity if self.analytics_manifest else 0.0,
             count=len(rows),
             communities=rows,
+        )
+
+    def community_report(self, community_id: str) -> CommunityReport:
+        graph, core_numbers = self._community_analysis(community_id)
+        max_core = max(core_numbers.values(), default=0)
+        ranked = sorted(
+            graph.nodes,
+            key=lambda node_id: (
+                -self.node_metrics[node_id].pagerank,
+                -core_numbers.get(node_id, 0),
+                self.entities[node_id].name.casefold(),
+            ),
+        )
+        nucleus = sorted(
+            (node_id for node_id, value in core_numbers.items() if value == max_core),
+            key=lambda node_id: (-self.node_metrics[node_id].pagerank, self.entities[node_id].name.casefold()),
+        )
+        relation_counts: dict[str, int] = {}
+        for edge in self.edges.values():
+            if edge.source_id in graph and edge.target_id in graph:
+                relation_type = str(edge.relation_type)
+                relation_counts[relation_type] = relation_counts.get(relation_type, 0) + 1
+        counts = [
+            CommunityRelationCount(relation_type=relation_type, edge_count=count)
+            for relation_type, count in sorted(
+                relation_counts.items(), key=lambda item: (-item[1], item[0])
+            )
+        ]
+        top_names = ", ".join(self.entities[node_id].name for node_id in ranked[:3]) or "không có"
+        dominant = counts[0].relation_type if counts else "không có quan hệ nội bộ"
+        return CommunityReport(
+            community_id=community_id,
+            node_count=graph.number_of_nodes(),
+            edge_count=graph.number_of_edges(),
+            density=float(nx.density(graph)),
+            max_core_number=max_core,
+            nucleus_size=len(nucleus),
+            top_nodes=[self.entity_summary(node_id) for node_id in ranked[:5]],
+            nucleus_nodes=[self.entity_summary(node_id) for node_id in nucleus[:10]],
+            relation_counts=counts,
+            summary=(
+                f"{community_id} có {graph.number_of_nodes()} thực thể và "
+                f"{graph.number_of_edges()} liên kết nội bộ; quan hệ nổi bật là {dominant}. "
+                f"Các thực thể đại diện: {top_names}. Hạt nhân k={max_core} gồm {len(nucleus)} thực thể."
+            ),
+        )
+
+    def community_reports(self, *, limit: int | None = None) -> CommunityReportsResponse:
+        community_ids = sorted(
+            self.community_ids(),
+            key=lambda community_id: (
+                -sum(metric.community_id == community_id for metric in self.node_metrics.values()),
+                community_id,
+            ),
+        )
+        if limit is not None:
+            community_ids = community_ids[:limit]
+        reports = [self.community_report(community_id) for community_id in community_ids]
+        return CommunityReportsResponse(
+            snapshot_id=self.snapshot_id,
+            count=len(reports),
+            reports=reports,
         )
 
     def community_graph(

@@ -13,7 +13,7 @@ from football_kg.models.relation import Relation
 from football_kg.snapshot import SnapshotManifest, validate_snapshot
 
 
-ANALYTICS_CONTRACT_VERSION = 1
+ANALYTICS_CONTRACT_VERSION = 2
 
 
 NODE_QUERY = """
@@ -80,6 +80,7 @@ def _analytics_snapshot_properties(
             "analytics_contract_version": ANALYTICS_CONTRACT_VERSION,
             "analytics_version": analytics.analytics_version,
             "analytics_generated_at": analytics.generated_at,
+            "analytics_node_metrics_sha256": analytics.node_metrics_sha256,
             "community_count": analytics.community_count,
             "modularity": analytics.modularity,
             "projection_nodes": projection.get("nodes"),
@@ -269,10 +270,14 @@ def integrity_counts(driver: Driver, database: str | None = None) -> dict[str, o
         active = session.run(
             "MATCH (s:GraphSnapshot {active:true}) "
             "RETURN s.snapshot_id AS snapshot_id, "
-            "s.analytics_contract_version AS analytics_contract_version LIMIT 1"
+            "s.analytics_contract_version AS analytics_contract_version, "
+            "s.analytics_node_metrics_sha256 AS analytics_node_metrics_sha256 LIMIT 1"
         ).single()
         result["active_snapshot_id"] = active["snapshot_id"] if active else None
         result["analytics_contract_version"] = (
             active["analytics_contract_version"] if active else None
+        )
+        result["analytics_node_metrics_sha256"] = (
+            active["analytics_node_metrics_sha256"] if active else None
         )
     return result

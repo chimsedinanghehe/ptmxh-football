@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from football_kg.api.schemas import ChatCitation, EntitySummary, PathResult
+from football_kg.api.schemas import ChatCitation, CommunityReport, EntitySummary, PathResult
 from football_kg.chat.club_teammates import (
     answer_club_teammates,
     answer_dated_teammates,
@@ -74,6 +74,8 @@ class GroundedContext:
     analytics_fact_count: int = 0
     paths: list[PathResult] = field(default_factory=list)
     network_insights: list[str] = field(default_factory=list)
+    search_mode: str = "none"
+    community_reports: list[CommunityReport] = field(default_factory=list)
     reasoning_type: str = "none"
     fallback_answer: str | None = None
     analytics_answer: str | None = None
@@ -284,6 +286,7 @@ def retrieve_graph_context(
         relation_types = plan.relation_types
     analytics_requested = bool(analytics_categories)
     entities = [item.summary for item in matched]
+    search_mode = "global" if analytics_requested and not entities else "local"
     scope = plan.scope if plan else None
     people = [entity for entity in entities if entity.entity_type == "Person"]
     clubs = [entity for entity in entities if entity.entity_type == "Club"]
@@ -519,6 +522,7 @@ def retrieve_graph_context(
             network_insights.append(insight)
 
     analytics_lines: list[str] = []
+    community_reports: list[CommunityReport] = []
     analytics_answer = None
     if analytics_only and analytics_categories in ({"degree"}, {"pagerank"}) and matched:
         metric = next(iter(analytics_categories))
@@ -682,6 +686,19 @@ def retrieve_graph_context(
                     result = "có" if snapshot["is_small_world"] else "không có"
                     analytics_answer = f"Theo phép phân tích hiện tại, đồ thị {result} đặc tính mạng thế giới nhỏ."
 
+        if search_mode == "global":
+            report_loader = getattr(repo, "community_reports", None)
+            community_reports = (
+                report_loader(limit=min(settings.analytics_top_limit, 5))
+                if callable(report_loader)
+                else []
+            )
+            if community_reports:
+                analytics_lines.append(
+                    "Community reports selected for Global Search: "
+                    + ", ".join(report.community_id for report in community_reports)
+                )
+
     lines = [f"SNAPSHOT: {repo.snapshot_id}", "", "MATCHED ENTITIES:"]
     if entities:
         for entity in entities:
@@ -708,6 +725,17 @@ def retrieve_graph_context(
         lines.extend(["", "VERIFIED SNAPSHOT ANALYTICS:"])
         lines.extend(f"- {insight}" for insight in network_insights)
         lines.extend(f"- {line}" for line in analytics_lines)
+
+    if community_reports:
+        lines.extend(["", "COMMUNITY REPORTS (GLOBAL SEARCH):"])
+        for report in community_reports:
+            relation_counts = ", ".join(
+                f"{item.relation_type}={item.edge_count}" for item in report.relation_counts[:5]
+            ) or "none"
+            nucleus = ", ".join(item.name for item in report.nucleus_nodes[:5]) or "none"
+            lines.append(
+                f"- {report.summary} Relations: {relation_counts}. Nucleus examples: {nucleus}."
+            )
 
     lines.extend(["", "EVIDENCE-BACKED GRAPH FACTS:"])
     lines.extend(fact_lines or ["- none"])
@@ -785,6 +813,8 @@ def retrieve_graph_context(
         analytics_fact_count=len(network_insights) + len(analytics_lines),
         paths=paths,
         network_insights=network_insights,
+        search_mode=search_mode,
+        community_reports=community_reports,
         reasoning_type=reasoning_type,
         fallback_answer=fallback_answer,
         analytics_answer=analytics_answer,

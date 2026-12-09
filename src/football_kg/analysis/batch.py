@@ -18,6 +18,8 @@ from football_kg.storage.parquet_store import read_table, write_table
 
 ANALYTICS_VERSION = "1.0.0"
 PROJECTION_NAME = "accepted_entity_graph"
+SMALL_WORLD_BASELINE = "degree_preserving_connected_double_edge_swap"
+SMALL_WORLD_SWAP_MULTIPLIER = 5
 
 
 def _utc_now() -> str:
@@ -42,6 +44,7 @@ class NodeMetrics(BaseModel):
     degree_centrality: float = Field(ge=0)
     pagerank: float = Field(ge=0)
     core_number: int = Field(ge=0)
+    community_core_number: int = Field(default=0, ge=0)
     community_id: str
     community_size: int = Field(ge=1)
     community_modularity: float = Field(
@@ -61,12 +64,14 @@ class AnalyticsManifest(BaseModel):
     algorithms: dict[str, dict[str, Any]]
     community_count: int = Field(ge=0)
     modularity: float
-    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
+    small_world: dict[str, float | int | bool | str] = Field(default_factory=dict)
     node_metrics_sha256: str
 
 
-def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[str, float | int | bool]:
-    """Compare the giant component with an equally sized Erdos-Renyi graph."""
+def calculate_small_world_metrics(
+    graph: nx.Graph, *, seed: int = 42
+) -> dict[str, float | int | bool | str]:
+    """Compare the giant component with a connected, degree-preserving null model."""
     if graph.number_of_nodes() < 2 or graph.number_of_edges() == 0:
         return {"is_small_world": False, "giant_component_nodes": graph.number_of_nodes()}
     giant_nodes = max(nx.connected_components(graph), key=len)
@@ -76,14 +81,27 @@ def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[st
     average_path = float(nx.average_shortest_path_length(giant))
     diameter = int(nx.diameter(giant))
     clustering = float(nx.average_clustering(giant))
-    random_graph = nx.gnm_random_graph(n, m, seed=seed)
-    random_nodes = max(nx.connected_components(random_graph), key=len)
-    random_giant = random_graph.subgraph(random_nodes).copy()
-    random_path = float(nx.average_shortest_path_length(random_giant))
-    random_clustering = float(nx.average_clustering(random_giant))
+    baseline_graph = giant.copy()
+    requested_swaps = SMALL_WORLD_SWAP_MULTIPLIER * m
+    successful_swaps = 0
+    if n >= 4 and m >= 2:
+        try:
+            successful_swaps = int(
+                nx.connected_double_edge_swap(
+                    baseline_graph,
+                    nswap=requested_swaps,
+                    seed=seed,
+                )
+            )
+        except nx.NetworkXAlgorithmError:
+            # Some very small or highly constrained graphs have no valid swap.
+            # Their unchanged copy is still degree- and connectivity-preserving.
+            successful_swaps = 0
+    baseline_path = float(nx.average_shortest_path_length(baseline_graph))
+    baseline_clustering = float(nx.average_clustering(baseline_graph))
     sigma = (
-        (clustering / random_clustering) / (average_path / random_path)
-        if random_clustering > 0 and average_path > 0
+        (clustering / baseline_clustering) / (average_path / baseline_path)
+        if baseline_clustering > 0 and average_path > 0
         else 0.0
     )
     return {
@@ -92,8 +110,17 @@ def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[st
         "average_shortest_path": average_path,
         "diameter": diameter,
         "clustering_coefficient": clustering,
-        "random_average_shortest_path": random_path,
-        "random_clustering_coefficient": random_clustering,
+        "baseline_model": SMALL_WORLD_BASELINE,
+        "baseline_seed": seed,
+        "baseline_requested_swaps": requested_swaps,
+        "baseline_successful_swaps": successful_swaps,
+        "baseline_nodes": baseline_graph.number_of_nodes(),
+        "baseline_edges": baseline_graph.number_of_edges(),
+        "baseline_average_shortest_path": baseline_path,
+        "baseline_clustering_coefficient": baseline_clustering,
+        # Backward-compatible aliases for existing consumers.
+        "random_average_shortest_path": baseline_path,
+        "random_clustering_coefficient": baseline_clustering,
         "small_world_sigma": float(sigma),
         "is_small_world": bool(sigma > 1.0),
     }
@@ -184,10 +211,14 @@ def calculate_node_metrics(
         key=lambda group: min(group) if group else "",
     )
     community_by_node: dict[str, tuple[str, int]] = {}
+    community_core_numbers: dict[str, int] = {}
     for index, community in enumerate(ordered_communities, start=1):
         community_id = f"community:{index:04d}"
+        community_graph = undirected.subgraph(community)
+        local_cores = nx.core_number(community_graph) if community_graph.number_of_nodes() else {}
         for entity_id in community:
             community_by_node[entity_id] = (community_id, len(community))
+            community_core_numbers[entity_id] = int(local_cores.get(entity_id, 0))
 
     metrics = []
     for entity in sorted(entities, key=lambda item: item.entity_id):
@@ -200,6 +231,7 @@ def calculate_node_metrics(
                 degree_centrality=float(degree_centrality.get(entity.entity_id, 0.0)),
                 pagerank=float(pagerank.get(entity.entity_id, 0.0)),
                 core_number=int(core_numbers.get(entity.entity_id, 0)),
+                community_core_number=community_core_numbers.get(entity.entity_id, 0),
                 community_id=community_id,
                 community_size=community_size,
                 community_modularity=float(modularity),
@@ -265,6 +297,12 @@ def run_analytics_batch(
                 "resolution": resolution,
                 "partition": "RBConfigurationVertexPartition",
                 "iterations": -1,
+            },
+            "small_world": {
+                "graph": "undirected_giant_component",
+                "baseline": SMALL_WORLD_BASELINE,
+                "seed": seed,
+                "swap_multiplier": SMALL_WORLD_SWAP_MULTIPLIER,
             },
         },
         community_count=int(summary["community_count"]),

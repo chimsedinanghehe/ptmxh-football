@@ -40,7 +40,7 @@ class AnalyticsReady(BaseModel):
     generated_at: str
     community_count: int
     modularity: float
-    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
+    small_world: dict[str, float | int | bool | str] = Field(default_factory=dict)
 
 
 class NodeAnalytics(BaseModel):
@@ -136,6 +136,30 @@ class CommunitiesResponse(BaseModel):
     modularity: float
     count: int
     communities: list[CommunitySummary]
+
+
+class CommunityRelationCount(BaseModel):
+    relation_type: str
+    edge_count: int = Field(ge=0)
+
+
+class CommunityReport(BaseModel):
+    community_id: str
+    node_count: int = Field(ge=1)
+    edge_count: int = Field(ge=0)
+    density: float = Field(ge=0)
+    max_core_number: int = Field(ge=0)
+    nucleus_size: int = Field(ge=1)
+    top_nodes: list[EntitySummary] = Field(default_factory=list)
+    nucleus_nodes: list[EntitySummary] = Field(default_factory=list)
+    relation_counts: list[CommunityRelationCount] = Field(default_factory=list)
+    summary: str
+
+
+class CommunityReportsResponse(BaseModel):
+    snapshot_id: str
+    count: int = Field(ge=0)
+    reports: list[CommunityReport] = Field(default_factory=list)
 
 
 class CommunityGraphNode(BaseModel):
@@ -237,6 +261,8 @@ class ChatResponse(BaseModel):
     citations: list[ChatCitation] = Field(default_factory=list)
     paths: list[PathResult] = Field(default_factory=list)
     network_insights: list[str] = Field(default_factory=list)
+    search_mode: Literal["local", "global", "none"] = "none"
+    community_reports: list[CommunityReport] = Field(default_factory=list)
     clarification: ChatClarification | None = None
 
 

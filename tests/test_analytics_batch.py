@@ -66,8 +66,10 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
     assert set(metrics) == {"node:a", "node:b", "node:c", "node:d"}
     assert metrics["node:a"].degree == 2
     assert metrics["node:a"].core_number == 2
+    assert metrics["node:a"].community_core_number == 2
     assert metrics["node:d"].degree == 0
     assert metrics["node:d"].core_number == 0
+    assert metrics["node:d"].community_core_number == 0
     assert metrics["node:a"].pagerank == pytest.approx(metrics["node:b"].pagerank)
     assert metrics["node:a"].pagerank == pytest.approx(metrics["node:c"].pagerank)
     assert metrics["node:a"].pagerank > metrics["node:d"].pagerank
@@ -82,6 +84,10 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
     assert manifest.small_world["giant_component_nodes"] == 3
     assert manifest.small_world["average_shortest_path"] > 0
     assert "small_world_sigma" in manifest.small_world
+    assert manifest.small_world["baseline_model"] == "degree_preserving_connected_double_edge_swap"
+    assert manifest.small_world["baseline_nodes"] == 3
+    assert manifest.small_world["baseline_edges"] == 3
+    assert loaded_manifest.algorithms["small_world"]["swap_multiplier"] == 5
 
 
 def test_analytics_batch_is_deterministic_for_same_snapshot(tmp_path: Path) -> None:

@@ -12,6 +12,7 @@ kế tiếp.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -20,7 +21,9 @@ from typing import Any, Protocol
 from football_kg.api.schemas import ChatRequest, ChatResponse, ChatTurn
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
+from football_kg.chat.entity_resolution import normalize
 from football_kg.chat.grounding import finalize_grounding
+from football_kg.chat.global_search import GlobalSearchHandler
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
@@ -60,6 +63,191 @@ class IntentHandler(Protocol):
     def matches(self, plan: QuestionPlan) -> bool: ...
 
     def handle(self, ctx: ChatContext) -> ChatResponse | None: ...
+
+
+class GlobalCommunityHandler:
+    """Các phép tổng hợp cộng đồng phải được Neo4j tính, không giao cho LLM ước lượng."""
+
+    name = "global_community"
+
+    @staticmethod
+    def _kind(question: str) -> str | None:
+        text = normalize(question)
+        if not re.search(r"\b(?:cong dong|community|nhom)\b", text):
+            return None
+        patterns = (
+            ("transfer", r"\b(?:chuyen nhuong|transferred to)\b.*\bnhieu nhat\b"),
+            ("density", r"\bmat do\b.*\b(?:cao nhat|lon nhat)\b"),
+            ("core", r"\bhat nhan\b.*\b(?:manh nhat|cao nhat|lon nhat)\b"),
+            ("singletons", r"\b(?:chi gom|chi co|gom)\s+(?:1|mot)\s+(?:node|nut|thuc the)\b"),
+            ("compare", r"\bso sanh\b.*\b(?:3|ba)\b.*\b(?:lon nhat|lon)\b"),
+            ("dominant_relations", r"\bquan he\b.*\b(?:chu dao|pho bien|nhieu nhat)\b"),
+            ("large_sparse", r"\bnhieu canh\b.*\bmat do thap\b"),
+        )
+        return next((kind for kind, pattern in patterns if re.search(pattern, text)), None)
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        return True
+
+    def handle(self, ctx: ChatContext) -> ChatResponse | None:
+        kind = self._kind(ctx.payload.message)
+        if kind is None:
+            return None
+        rows = ctx.repo.community_statistics()
+        if not rows:
+            return ctx.respond("Snapshot chưa có thống kê cộng đồng.", grounded=False)
+
+        selected: list[dict[str, Any]]
+        if kind == "density":
+            selected = sorted(
+                (row for row in rows if row["node_count"] > 1),
+                key=lambda row: (-row["density"], -row["node_count"], row["community_id"]),
+            )[:5]
+            heading = "Các cộng đồng có mật độ nội bộ cao nhất"
+        elif kind == "core":
+            selected = sorted(
+                rows,
+                key=lambda row: (
+                    -row["max_core_number"], -row["nucleus_size"], -row["node_count"]
+                ),
+            )[:5]
+            heading = "Các cộng đồng có hạt nhân k-core mạnh nhất"
+        elif kind == "singletons":
+            count = sum(row["node_count"] == 1 for row in rows)
+            return ctx.respond(
+                f"Có **{count}** cộng đồng chỉ gồm một node, trên tổng số **{len(rows)}** cộng đồng.",
+                grounded=True,
+                grounding_status="fully_grounded",
+                reasoning_type="network_analysis",
+                search_mode="global",
+                network_insights=[f"singleton_communities={count}", f"community_count={len(rows)}"],
+            )
+        elif kind == "transfer":
+            selected = sorted(
+                rows,
+                key=lambda row: (
+                    -dict(row["relation_counts"]).get("TRANSFERRED_TO", 0),
+                    -row["node_count"],
+                ),
+            )[:5]
+            heading = "Các cộng đồng có nhiều cạnh TRANSFERRED_TO nhất"
+        elif kind == "large_sparse":
+            densities = sorted(row["density"] for row in rows if row["node_count"] > 1)
+            median = densities[len(densities) // 2] if densities else 0.0
+            selected = sorted(
+                (row for row in rows if row["density"] <= median),
+                key=lambda row: (-row["edge_count"], row["density"]),
+            )[:5]
+            heading = "Cộng đồng nhiều cạnh nhưng có mật độ dưới trung vị"
+        else:
+            selected = sorted(rows, key=lambda row: (-row["node_count"], row["community_id"]))[:3 if kind == "compare" else 5]
+            heading = (
+                "So sánh ba cộng đồng lớn nhất"
+                if kind == "compare"
+                else "Quan hệ chủ đạo trong các cộng đồng lớn"
+            )
+
+        rendered = []
+        insights = []
+        for index, row in enumerate(selected, 1):
+            relations = dict(row["relation_counts"])
+            dominant = next(iter(row["relation_counts"]), ("không có", 0))
+            transfer_count = relations.get("TRANSFERRED_TO", 0)
+            extra = (
+                f", TRANSFERRED_TO={transfer_count}"
+                if kind == "transfer"
+                else f", quan hệ chủ đạo={dominant[0]} ({dominant[1]})"
+            )
+            rendered.append(
+                f"{index}. **{row['community_id']}**: {row['node_count']} node, "
+                f"{row['edge_count']} cạnh, mật độ={row['density']:.5f}, "
+                f"hạt nhân k={row['max_core_number']} ({row['nucleus_size']} node){extra}."
+            )
+            insights.append(
+                f"{row['community_id']}: nodes={row['node_count']}, edges={row['edge_count']}, "
+                f"density={row['density']:.5f}, core={row['max_core_number']}"
+            )
+        return ctx.respond(
+            f"**{heading}:**\n" + "\n".join(rendered),
+            grounded=True,
+            grounding_status="fully_grounded",
+            reasoning_type="network_analysis",
+            search_mode="global",
+            network_insights=insights,
+        )
+
+
+class RelationRankingHandler:
+    """Xếp hạng CLB theo đúng loại cạnh, không đánh tráo thành degree tổng."""
+
+    name = "relation_ranking"
+    _relations = (
+        ("TRANSFERRED_TO", ("chuyen nhuong", "chuyen den"), "nhận chuyển nhượng"),
+        ("LOANED_TO", ("cho muon", "muon cau thu"), "nhận cầu thủ cho mượn"),
+        ("PLAYED_FOR", ("thi dau", "choi cho", "played for"), "được ghi nhận PLAYED_FOR"),
+    )
+
+    @classmethod
+    def _intent(cls, question: str) -> tuple[str, str] | None:
+        text = normalize(question)
+        club = re.search(r"\b(?:clb|cau lac bo|doi bong|club)\b", text)
+        ranking = re.search(r"\b(?:nhieu nhat|top|xep hang|lon nhat)\b", text)
+        if not (club and ranking):
+            return None
+        return next(
+            (
+                (relation_type, label)
+                for relation_type, terms, label in cls._relations
+                if any(term in text for term in terms)
+            ),
+            None,
+        )
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        # Payload is needed to recognize this intent; handle() performs the exact check.
+        return True
+
+    def handle(self, ctx: ChatContext) -> ChatResponse | None:
+        intent = self._intent(ctx.payload.message)
+        if intent is None:
+            return None
+        relation_type, label = intent
+        rows = ctx.repo.relation_target_ranking(relation_type, limit=5)
+        if not rows:
+            return ctx.respond(
+                f"Snapshot hiện tại không có cạnh {relation_type} hướng tới CLB.",
+                grounded=False,
+                search_mode="global",
+            )
+        lines = [
+            f"{index}. {row['entity'].name}: {row['edge_count']} cạnh {relation_type}"
+            for index, row in enumerate(rows, 1)
+        ]
+        explanation = (
+            "Tôi hiểu ‘chuyển nhượng nhiều nhất’ là CLB nhận nhiều cạnh "
+            "TRANSFERRED_TO nhất; graph hiện không biểu diễn đầy đủ CLB bán và phí chuyển nhượng."
+            if relation_type == "TRANSFERRED_TO"
+            else f"Xếp hạng theo số cạnh {relation_type} hướng tới CLB."
+        )
+        maximum = rows[0]["edge_count"]
+        leaders = [row["entity"].name for row in rows if row["edge_count"] == maximum]
+        leader_text = " và ".join(leaders)
+        conclusion = (
+            f"**{leader_text}** đồng hạng cao nhất về số lần {label} trong snapshot"
+            if len(leaders) > 1
+            else f"**{leader_text}** là CLB {label} nhiều nhất trong snapshot"
+        )
+        return ctx.respond(
+            f"{conclusion}, với **{maximum}** cạnh.\n\nTop 5:\n" + "\n".join(lines)
+            + f"\n\n{explanation}",
+            grounded=True,
+            grounding_status="fully_grounded",
+            reasoning_type="network_analysis",
+            search_mode="global",
+            network_insights=[
+                f"{row['entity'].name}: {relation_type}={row['edge_count']}" for row in rows
+            ],
+        )
 
 
 class MetricComparisonHandler:
@@ -275,6 +463,8 @@ class GraphRagHandler:
             citations=grounded.citations if result.status != "insufficient_evidence" else [],
             paths=grounded.paths,
             network_insights=grounded.network_insights,
+            search_mode=grounded.search_mode,
+            community_reports=grounded.community_reports,
         )
 
     @staticmethod
@@ -290,6 +480,7 @@ class GraphRagHandler:
 
 # Thứ tự có ý nghĩa: handler đầu tiên khớp sẽ xử lý.
 HANDLERS: Sequence[IntentHandler] = (
+    GlobalSearchHandler(),
     MetricComparisonHandler(),
     MetricRankingHandler(),
     SnapshotDateHandler(),

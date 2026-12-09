@@ -273,6 +273,8 @@ def test_api_exposes_community_graph_and_local_nucleus(tmp_path: Path) -> None:
             f"/api/communities/{community_id}/graph",
             params={"nucleus_only": "true"},
         )
+        report = client.get(f"/api/communities/{community_id}/report")
+        reports = client.get("/api/community-reports", params={"limit": 2})
 
     assert catalog.status_code == 200
     assert catalog.json()["count"] >= 1
@@ -282,6 +284,12 @@ def test_api_exposes_community_graph_and_local_nucleus(tmp_path: Path) -> None:
     assert nucleus.status_code == 200
     assert nucleus.json()["nucleus_only"] is True
     assert all(node["is_nucleus"] for node in nucleus.json()["nodes"])
+    assert report.status_code == 200
+    assert report.json()["community_id"] == community_id
+    assert report.json()["nucleus_nodes"]
+    assert report.json()["relation_counts"]
+    assert reports.status_code == 200
+    assert 1 <= reports.json()["count"] <= 2
 
 
 def test_chat_status_and_missing_key_are_explicit(tmp_path: Path, monkeypatch) -> None:

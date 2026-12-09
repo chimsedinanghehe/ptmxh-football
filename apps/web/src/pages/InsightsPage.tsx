@@ -2,7 +2,7 @@ import { ArrowSquareOut, Brain, PaperPlaneTilt, ShieldCheck } from "@phosphor-ic
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { relationLabel } from "../displayLabels";
-import type { ChatCitation, ChatClarification, ChatEntitySelection, ChatStatus, ChatTurn, PathResult } from "../types";
+import type { ChatCitation, ChatClarification, ChatEntitySelection, ChatStatus, ChatTurn, CommunityReport, PathResult } from "../types";
 
 type QuestionRequest = { message: string; history: ChatTurn[]; selections: ChatEntitySelection[] };
 
@@ -15,6 +15,8 @@ type DisplayMessage = ChatTurn & {
   hops?: number;
   paths?: PathResult[];
   networkInsights?: string[];
+  searchMode?: "local" | "global" | "none";
+  communityReports?: CommunityReport[];
   clarification?: ChatClarification;
   request?: QuestionRequest;
 };
@@ -23,6 +25,7 @@ const suggestions = [
   "Rivaldo từng chơi cho những câu lạc bộ nào?",
   "Mối quan hệ giữa Lionel Messi và FC Barcelona là gì?",
   "Những loại quan hệ nào xuất hiện nhiều nhất?",
+  "Hãy tổng hợp các cộng đồng nổi bật trong toàn bộ mạng lưới",
 ];
 
 function evidenceStatus(value?: string, grounded?: boolean) {
@@ -128,6 +131,7 @@ export function InsightsPage() {
           snapshotId: response.snapshot_id, grounded: response.grounded,
           groundingStatus: response.grounding_status, reasoningType: response.reasoning_type,
           hops: response.hops, paths: response.paths, networkInsights: response.network_insights,
+          searchMode: response.search_mode, communityReports: response.community_reports,
           clarification: response.clarification ?? undefined, request,
         });
         return next;
@@ -195,7 +199,25 @@ export function InsightsPage() {
               {message.role === "assistant" && !message.clarification && (
                 <div className="chat-meta">
                   <span><ShieldCheck size={15} /> {evidenceStatus(message.groundingStatus, message.grounded)}</span>
+                  {message.searchMode && message.searchMode !== "none" && (
+                    <span>{message.searchMode === "global" ? "Global Search" : "Local Search"}</span>
+                  )}
                   {!!message.hops && <span>{message.hops} bước</span>}
+                </div>
+              )}
+              {!!message.communityReports?.length && (
+                <div className="chat-community-reports">
+                  <strong>Community Reports đã truy xuất</strong>
+                  <div className="chat-community-report-grid">
+                    {message.communityReports.map((report) => (
+                      <article key={report.community_id}>
+                        <b>{report.community_id.replace(/^community:/, "Cộng đồng #")}</b>
+                        <span>{report.node_count.toLocaleString("vi-VN")} node · {report.edge_count.toLocaleString("vi-VN")} edge</span>
+                        <span>Hạt nhân k={report.max_core_number} · {report.nucleus_size} node</span>
+                        <small>{report.top_nodes.slice(0, 3).map((node) => node.name).join(", ")}</small>
+                      </article>
+                    ))}
+                  </div>
                 </div>
               )}
               {!!message.paths?.length && (

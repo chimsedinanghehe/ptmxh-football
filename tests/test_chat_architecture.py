@@ -11,6 +11,7 @@ from football_kg.api.schemas import ChatCitation, ChatClarification, ChatRequest
 from football_kg.chat import handlers, messages
 from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.grounding import citation_indexes, finalize_grounding
+from football_kg.chat.global_search import GlobalIntent, plan_global_query
 from football_kg.chat.neo4j_repository import RetrievedEntity
 from football_kg.chat.retrieval import GroundedContext
 from football_kg.chat.service import ChatService
@@ -81,9 +82,24 @@ def test_analytics_only_answer_is_grounded_without_citations() -> None:
 
 def test_handler_order_is_explicit() -> None:
     assert [handler.name for handler in handlers.HANDLERS] == [
-        "metric_comparison", "metric_ranking", "snapshot_date",
+        "global_search", "metric_comparison", "metric_ranking", "snapshot_date",
         "teammate_count", "clarification", "graph_rag",
     ]
+
+
+def test_relation_ranking_recognizes_transfer_question_before_degree_ranking() -> None:
+    plan = plan_global_query("CLB nào chuyển nhượng nhiều nhất?")
+    assert plan is not None
+    assert plan.intent == GlobalIntent.RELATION_TARGET_RANKING
+    assert plan.relation_type == "TRANSFERRED_TO"
+
+
+def test_global_community_queries_are_classified_deterministically() -> None:
+    assert plan_global_query("Cộng đồng nào có mật độ cao nhất?").intent == GlobalIntent.COMMUNITY_DENSITY
+    assert plan_global_query("Cộng đồng nào có hạt nhân mạnh nhất?").intent == GlobalIntent.COMMUNITY_CORE
+    assert plan_global_query("Có bao nhiêu cộng đồng chỉ có 1 node?").intent == GlobalIntent.COMMUNITY_SINGLETONS
+    assert plan_global_query("So sánh ba cộng đồng lớn nhất").intent == GlobalIntent.COMMUNITY_COMPARE
+    assert plan_global_query("Thực thể nào vừa có PageRank cao vừa thuộc hạt nhân cộng đồng?").intent == GlobalIntent.PAGERANK_NUCLEUS
 
 
 def _ctx(plan: QuestionPlan, repo) -> handlers.ChatContext:

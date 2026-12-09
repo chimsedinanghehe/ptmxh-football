@@ -25,7 +25,7 @@ export type AnalyticsReady = {
   generated_at: string;
   community_count: number;
   modularity: number;
-  small_world: Record<string, number | boolean>;
+  small_world: Record<string, number | boolean | string>;
 };
 
 export type NodeAnalytics = {
@@ -120,6 +120,30 @@ export type CommunitiesResponse = {
   communities: CommunitySummary[];
 };
 
+export type CommunityRelationCount = {
+  relation_type: string;
+  edge_count: number;
+};
+
+export type CommunityReport = {
+  community_id: string;
+  node_count: number;
+  edge_count: number;
+  density: number;
+  max_core_number: number;
+  nucleus_size: number;
+  top_nodes: EntitySummary[];
+  nucleus_nodes: EntitySummary[];
+  relation_counts: CommunityRelationCount[];
+  summary: string;
+};
+
+export type CommunityReportsResponse = {
+  snapshot_id: string;
+  count: number;
+  reports: CommunityReport[];
+};
+
 export type CommunityGraphNode = {
   data: EntitySummary;
   is_center: boolean;
@@ -203,6 +227,8 @@ export type ChatResponse = {
   citations: ChatCitation[];
   paths: PathResult[];
   network_insights: string[];
+  search_mode: "local" | "global" | "none";
+  community_reports: CommunityReport[];
   clarification?: ChatClarification | null;
 };
 

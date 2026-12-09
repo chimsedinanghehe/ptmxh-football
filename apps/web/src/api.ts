@@ -1,5 +1,7 @@
 import type {
   ChatResponse,
+  CommunityReport,
+  CommunityReportsResponse,
   ChatEntitySelection,
   ChatStatus,
   ChatTurn,
@@ -62,6 +64,10 @@ export const api = {
         `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=${limit}`,
       signal,
     ),
+    communityReports: (signal?: AbortSignal, limit = 20) =>
+      request<CommunityReportsResponse>(`/api/community-reports?limit=${limit}`, signal),
+    communityReport: (communityId: string, signal?: AbortSignal) =>
+      request<CommunityReport>(`/api/communities/${encodeURIComponent(communityId)}/report`, signal),
   edge: (edgeId: string, signal?: AbortSignal) =>
     request<EdgeDetail>(`/api/edges/${encodeURIComponent(edgeId)}`, signal),
   paths: (

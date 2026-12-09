@@ -184,6 +184,13 @@ export function OverviewPage() {
                   <dd>{Number(data.data_status.analytics.small_world.clustering_coefficient ?? 0).toFixed(4)}</dd>
                 </div>
                 <div>
+                  <dt>Đối chứng bảo toàn degree</dt>
+                  <dd className="baseline-metrics">
+                    <span>L</span><span>= {Number(data.data_status.analytics.small_world.baseline_average_shortest_path ?? 0).toFixed(3)}</span>
+                    <span>C</span><span>= {Number(data.data_status.analytics.small_world.baseline_clustering_coefficient ?? 0).toFixed(4)}</span>
+                  </dd>
+                </div>
+                <div>
                   <dt>Chỉ số small-world σ</dt>
                   <dd>{Number(data.data_status.analytics.small_world.small_world_sigma ?? 0).toFixed(2)}</dd>
                 </div>
