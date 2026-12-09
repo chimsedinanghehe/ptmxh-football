@@ -224,10 +224,11 @@ class SnapshotOracle:
 
 @pytest.fixture(scope="module")
 def snapshot_oracle() -> SnapshotOracle:
-    baseline = (
-        ROOT / "outputs" / "audit" / "filtered_snapshot_20261204" / "snapshots" / SUITE.snapshot
-    )
-    path = Path(os.getenv("FOOTBALL_KG_CHAT_USER_SNAPSHOT_DIR", str(baseline)))
+    # Cùng thư mục mà neo4j_importer nạp vào Neo4j: chỉ số mạng có thể được tính lại tại chỗ
+    # mà snapshot_id không đổi, nên bản sao ở nơi khác sẽ lệch với số API đang trả.
+    path = Path(os.getenv(
+        "FOOTBALL_KG_CHAT_USER_SNAPSHOT_DIR", str(ROOT / "data" / "snapshots" / SUITE.snapshot),
+    ))
     nodes = {row["entity_id"]: row for row in pq.read_table(path / "nodes.parquet").to_pylist()}
     metrics = {
         row["entity_id"]: row for row in pq.read_table(path / "node_metrics.parquet").to_pylist()
