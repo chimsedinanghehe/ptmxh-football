@@ -184,7 +184,12 @@ export function OverviewPage() {
                   <dd>{Number(data.data_status.analytics.small_world.clustering_coefficient ?? 0).toFixed(4)}</dd>
                 </div>
                 <div>
-                  <dt>Đối chứng bảo toàn degree</dt>
+                  <dt>
+                    Đối chứng bảo toàn degree
+                    {Number(data.data_status.analytics.small_world.baseline_samples ?? 1) > 1
+                      ? ` · ${Number(data.data_status.analytics.small_world.baseline_samples)} mạng`
+                      : ""}
+                  </dt>
                   <dd className="baseline-metrics">
                     <span>L</span><span>= {Number(data.data_status.analytics.small_world.baseline_average_shortest_path ?? 0).toFixed(3)}</span>
                     <span>C</span><span>= {Number(data.data_status.analytics.small_world.baseline_clustering_coefficient ?? 0).toFixed(4)}</span>
@@ -194,6 +199,16 @@ export function OverviewPage() {
                   <dt>Chỉ số small-world σ</dt>
                   <dd>{Number(data.data_status.analytics.small_world.small_world_sigma ?? 0).toFixed(2)}</dd>
                 </div>
+                {Number(data.data_status.analytics.small_world.baseline_samples ?? 1) > 1 && (
+                  <div>
+                    <dt>Độ ổn định σ (trung bình ± SD)</dt>
+                    <dd>
+                      {Number(data.data_status.analytics.small_world.small_world_sigma_mean ?? 0).toFixed(2)}
+                      {" ± "}
+                      {Number(data.data_status.analytics.small_world.small_world_sigma_sd ?? 0).toFixed(2)}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>Kết luận</dt>
                   <dd>{data.data_status.analytics.small_world.is_small_world ? "Có đặc tính small-world" : "Chưa đủ bằng chứng"}</dd>

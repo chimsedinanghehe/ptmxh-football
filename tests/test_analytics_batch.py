@@ -87,6 +87,12 @@ def test_analytics_batch_writes_unweighted_node_metrics(tmp_path: Path) -> None:
     assert manifest.small_world["baseline_model"] == "degree_preserving_connected_double_edge_swap"
     assert manifest.small_world["baseline_nodes"] == 3
     assert manifest.small_world["baseline_edges"] == 3
+    assert manifest.small_world["baseline_samples"] == 100
+    assert manifest.small_world["baseline_seed"] == 42
+    assert manifest.small_world["baseline_seed_end"] == 141
+    assert manifest.small_world["small_world_sigma_sd"] >= 0
+    assert manifest.small_world["small_world_sigma_min"] <= manifest.small_world["small_world_sigma_max"]
+    assert loaded_manifest.algorithms["small_world"]["baseline_samples"] == 100
     assert loaded_manifest.algorithms["small_world"]["swap_multiplier"] == 5
 
 

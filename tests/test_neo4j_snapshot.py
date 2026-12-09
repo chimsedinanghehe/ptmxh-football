@@ -108,7 +108,9 @@ def test_sync_snapshot_imports_metrics_evidence_and_snapshot_metadata(tmp_path: 
     snapshot_parameters = next(
         parameters for query, parameters in calls if "MERGE (s:GraphSnapshot" in query
     )
-    assert snapshot_parameters["properties"]["analytics_contract_version"] == 2
+    assert snapshot_parameters["properties"]["analytics_contract_version"] == 3
+    assert "baseline_samples" in snapshot_parameters["properties"]
+    assert "small_world_sigma_sd" in snapshot_parameters["properties"]
     assert snapshot_parameters["properties"]["community_count"] >= 1
     assert "modularity" in snapshot_parameters["properties"]
     assert "is_small_world" in snapshot_parameters["properties"]

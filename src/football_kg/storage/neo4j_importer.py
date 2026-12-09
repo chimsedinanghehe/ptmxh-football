@@ -13,7 +13,7 @@ from football_kg.models.relation import Relation
 from football_kg.snapshot import SnapshotManifest, validate_snapshot
 
 
-ANALYTICS_CONTRACT_VERSION = 2
+ANALYTICS_CONTRACT_VERSION = 3
 
 
 NODE_QUERY = """
@@ -96,7 +96,38 @@ def _analytics_snapshot_properties(
             "average_shortest_path": small_world.get("average_shortest_path"),
             "diameter": small_world.get("diameter"),
             "clustering_coefficient": small_world.get("clustering_coefficient"),
+            "baseline_model": small_world.get("baseline_model"),
+            "baseline_samples": small_world.get("baseline_samples"),
+            "baseline_seed": small_world.get("baseline_seed"),
+            "baseline_seed_end": small_world.get("baseline_seed_end"),
+            "baseline_average_shortest_path": small_world.get(
+                "baseline_average_shortest_path"
+            ),
+            "baseline_average_shortest_path_sd": small_world.get(
+                "baseline_average_shortest_path_sd"
+            ),
+            "baseline_average_shortest_path_ci95_half_width": small_world.get(
+                "baseline_average_shortest_path_ci95_half_width"
+            ),
+            "baseline_clustering_coefficient": small_world.get(
+                "baseline_clustering_coefficient"
+            ),
+            "baseline_clustering_coefficient_sd": small_world.get(
+                "baseline_clustering_coefficient_sd"
+            ),
+            "baseline_clustering_coefficient_ci95_half_width": small_world.get(
+                "baseline_clustering_coefficient_ci95_half_width"
+            ),
             "small_world_sigma": small_world.get("small_world_sigma"),
+            "small_world_sigma_mean": small_world.get("small_world_sigma_mean"),
+            "small_world_sigma_sd": small_world.get("small_world_sigma_sd"),
+            "small_world_sigma_ci95_half_width": small_world.get(
+                "small_world_sigma_ci95_half_width"
+            ),
+            "small_world_sigma_min": small_world.get("small_world_sigma_min"),
+            "small_world_sigma_max": small_world.get("small_world_sigma_max"),
+            "clustering_ratio": small_world.get("clustering_ratio"),
+            "path_length_ratio": small_world.get("path_length_ratio"),
             "is_small_world": small_world.get("is_small_world"),
         }
     )
