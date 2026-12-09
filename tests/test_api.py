@@ -15,8 +15,10 @@ from football_kg.api.schemas import (
 from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.neo4j_repository import EvidenceBackedEdge, RetrievedEntity
 from football_kg.chat.service import ChatService
-from football_kg.chat.retrieval import _mentioned_entities, retrieve_graph_context
+from football_kg.chat.question_plan import QuestionPlan
+from football_kg.chat.retrieval import retrieve_graph_context
 from football_kg.config import load_chat_settings
+from chat_fakes import is_planner_call, relations
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
@@ -307,6 +309,8 @@ def test_chat_service_sends_grounded_context_and_returns_citations(tmp_path: Pat
 
     class FakeResponses:
         def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=relations("Álvaro", "Northbridge FC"))
             captured.update(kwargs)
             return SimpleNamespace(output_text="Álvaro chơi cho Northbridge FC. [1, 2]")
 
@@ -322,24 +326,6 @@ def test_chat_service_sends_grounded_context_and_returns_citations(tmp_path: Pat
     assert response.entities[0].entity_id == "wd:player"
     assert response.citations[0].url == "https://example.test/alvaro"
     assert "PLAYED_FOR" in str(captured["input"])
-
-
-def test_chat_entity_detection_does_not_match_alias_inside_word() -> None:
-    repo = StubChatRepository(
-        entities=[
-            EntitySummary(entity_id="rivaldo", entity_type="Person", name="Rivaldo"),
-            EntitySummary(
-                entity_id="aldershot",
-                entity_type="Club",
-                name="Aldershot F.C.",
-                aliases=["ALD"],
-            ),
-        ]
-    )
-    settings = load_chat_settings().retrieval
-
-    matched = _mentioned_entities("Rivaldo từng chơi cho câu lạc bộ nào?", repo, settings)
-    assert [item.summary.entity_id for item in matched] == ["rivaldo"]
 
 
 def test_chat_resolves_alias_ambiguity_before_retrieval(tmp_path: Path) -> None:
@@ -362,8 +348,9 @@ def test_chat_resolves_alias_ambiguity_before_retrieval(tmp_path: Path) -> None:
             calls.append(entity_ids)
             return super().context_edges(entity_ids, *args, **kwargs)
 
-    responses = SimpleNamespace(create=lambda **_: SimpleNamespace(
-        output_text="Álvaro Player từng chơi cho Northbridge FC. [1]",
+    responses = SimpleNamespace(create=lambda **kwargs: SimpleNamespace(
+        output_text=relations("Alvaro") if is_planner_call(kwargs["input"])
+        else "Álvaro Player từng chơi cho Northbridge FC. [1]",
     ))
     service = ChatService(client=SimpleNamespace(responses=responses), model="test", provider="openai")
     repo = AmbiguousRepository()
@@ -393,10 +380,15 @@ def test_chat_retrieval_prioritizes_edge_between_mentioned_entities(
     repo = StubChatRepository()
     settings = load_chat_settings().retrieval.model_copy(update={"max_edges": 1})
 
+    plan = QuestionPlan(
+        semantic_intent="relationship",
+        entities=[RetrievedEntity(repo.player, {}), RetrievedEntity(repo.club, {})],
+    )
     context = retrieve_graph_context(
         "Mối quan hệ giữa Alvaro Player và Northbridge FC là gì?",
         repo,
         settings,
+        plan=plan,
     )
 
     assert "Accepted" not in context.text
@@ -411,6 +403,8 @@ def test_chat_service_supports_google_interactions(tmp_path: Path) -> None:
     class FakeInteractions:
         def create(self, **kwargs):
             captured.update(kwargs)
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=relations("Álvaro"))
             return SimpleNamespace(output_text="Álvaro chơi cho Northbridge FC. [1]")
 
     fake_client = SimpleNamespace(interactions=FakeInteractions())
@@ -435,15 +429,13 @@ def test_chat_service_supports_9router_chat_completions(tmp_path: Path) -> None:
 
     class FakeCompletions:
         def create(self, **kwargs):
-            captured.update(kwargs)
+            if is_planner_call(kwargs["messages"][1]["content"]):
+                content = relations("Álvaro", "Northbridge FC")
+            else:
+                captured.update(kwargs)
+                content = "Álvaro chơi cho Northbridge FC. [1]"
             return SimpleNamespace(
-                choices=[
-                    SimpleNamespace(
-                        message=SimpleNamespace(
-                            content="Álvaro chơi cho Northbridge FC. [1]"
-                        )
-                    )
-                ]
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
             )
 
     fake_client = SimpleNamespace(

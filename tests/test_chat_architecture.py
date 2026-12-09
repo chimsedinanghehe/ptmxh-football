@@ -14,7 +14,7 @@ from football_kg.chat.grounding import citation_indexes, finalize_grounding
 from football_kg.chat.neo4j_repository import RetrievedEntity
 from football_kg.chat.retrieval import GroundedContext
 from football_kg.chat.service import ChatService
-from football_kg.chat.understanding import QuestionPlan, understand_question
+from football_kg.chat.question_plan import QuestionPlan
 from football_kg.config import load_chat_settings
 
 
@@ -127,33 +127,18 @@ def _metric_repo() -> SimpleNamespace:
     return SimpleNamespace(snapshot_id="s", entity_name_index=EntityNameIndex([messi, neymar]))
 
 
-@pytest.mark.parametrize(("mode", "expected_calls"), [("when_ambiguous", 0), ("always", 1)])
-def test_deterministic_question_skips_classifier_only_when_configured(mode, expected_calls) -> None:
+def test_deterministic_question_skips_the_model() -> None:
     calls: list[str] = []
 
     def create(**kwargs):
         calls.append(kwargs["input"])
         return SimpleNamespace(output_text='{"intent":"unknown","entities":[]}')
 
-    settings = load_chat_settings()
-    settings.generation.classifier_mode = mode
     service = ChatService(
         client=SimpleNamespace(responses=SimpleNamespace(create=create)),
-        model="m", provider="openai", settings=settings,
+        model="m", provider="openai",
     )
     result = service.answer(ChatRequest(message="Messi hay Neymar có pagerank cao hơn?"), _metric_repo())
 
-    assert len(calls) == expected_calls
+    assert len(calls) == 0
     assert "Lionel Messi có PageRank cao hơn" in result.answer
-
-
-def test_rule_plan_sets_wants_list_itself() -> None:
-    settings = load_chat_settings().retrieval
-    rivaldo = RetrievedEntity(EntitySummary(entity_id="rivaldo", entity_type="Person", name="Rivaldo"), {})
-    index = EntityNameIndex([rivaldo])
-    listing = understand_question(ChatRequest(message="Rivaldo từng chơi cho CLB nào?"), index, settings, [])
-    single = understand_question(
-        ChatRequest(message="Rivaldo có từng chơi cho Barcelona không?"), index, settings, [],
-    )
-    assert listing.wants_list is True
-    assert single.wants_list is False

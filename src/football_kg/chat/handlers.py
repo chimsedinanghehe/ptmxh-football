@@ -24,7 +24,7 @@ from football_kg.chat.grounding import finalize_grounding
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
-from football_kg.chat.understanding import QuestionPlan
+from football_kg.chat.question_plan import QuestionPlan
 from football_kg.config import ChatSettings
 
 

@@ -30,7 +30,7 @@ from football_kg.api.main import create_app
 from football_kg.api.schemas import ChatResponse
 from football_kg.chat import handlers, service
 from football_kg.chat.retrieval import GroundedContext
-from football_kg.chat.understanding import QuestionPlan
+from football_kg.chat.question_plan import QuestionPlan
 
 
 ROOT = Path(__file__).resolve().parents[1]

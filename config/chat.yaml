@@ -266,13 +266,9 @@ retrieval:
 
 generation:
   history_limit: 6
-  semantic_classifier_enabled: true
-  # always | when_ambiguous: when_ambiguous bỏ qua LLM classifier khi rule đã tất định.
-  classifier_mode: when_ambiguous
   max_tokens: 400
   response_language: Vietnamese
   prompt_path: config/chat_prompt.txt
-  classifier_prompt_path: config/chat_classifier_prompt.txt
   insufficient_evidence_message: Snapshot hiện tại không có đủ dữ liệu đã kiểm chứng để trả lời câu hỏi này.
 
 providers:

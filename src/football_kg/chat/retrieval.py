@@ -15,12 +15,7 @@ from football_kg.chat.club_teammates import (
 from football_kg.chat.entity_resolution import contains_phrase as _contains_phrase
 from football_kg.chat.entity_resolution import is_season_title
 from football_kg.chat.entity_resolution import normalize as _normalize
-from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository, RetrievedEntity
-from football_kg.chat.question_terms import (
-    _analytics_categories,
-    _expanded_question,
-    _relation_types_for_question,
-)
+from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository
 from football_kg.chat.retrieval_analytics import retrieve_analytics
 from football_kg.chat.retrieval_facts import (
     INCOMING_RELATION_LABELS as INCOMING_RELATION_LABELS,
@@ -68,43 +63,6 @@ def _verified_path_answer(path: PathResult, edge_citations: dict[str, str]) -> s
         "Snapshot chưa xác nhận quan hệ trực tiếp."
     )
     return "\n".join([heading, *steps])
-
-
-def _mentioned_entities(
-    question: str,
-    repo: Neo4jChatRepository,
-    settings: ChatRetrievalSection,
-    *,
-    allow_fuzzy: bool = True,
-) -> list[RetrievedEntity]:
-    normalized = _expanded_question(question, settings)
-    stopwords = {_normalize(item) for item in settings.stopwords}
-    tokens = [
-        token
-        for token in normalized.split()
-        if token not in stopwords and len(token) >= settings.min_token_length
-    ]
-    if not tokens:
-        return []
-    terms = " ".join(tokens)
-    candidates = repo.search_entities(terms, limit=settings.candidate_limit)
-
-    exact: list[tuple[int, str, RetrievedEntity]] = []
-    for candidate in candidates:
-        entity = candidate.summary
-        values = {entity.name, entity.canonical_title or "", *entity.aliases}
-        mentioned = [
-            value
-            for value in {_normalize(item) for item in values if item}
-            if len(value) >= settings.min_token_length and _contains_phrase(normalized, value)
-        ]
-        if mentioned:
-            longest = max(mentioned, key=len)
-            exact.append((-len(longest), entity.name.casefold(), candidate))
-    exact.sort(key=lambda item: (item[0], item[1]))
-    if exact:
-        return [item[2] for item in exact[: settings.entity_limit]]
-    return candidates[: settings.entity_limit] if allow_fuzzy else []
 
 
 def _shortest_unique_paths(paths: list[PathResult]) -> list[PathResult]:
@@ -197,30 +155,24 @@ def retrieve_graph_context(
     repo: Neo4jChatRepository,
     settings: ChatRetrievalSection,
     *,
-    plan: "QuestionPlan | None" = None,
+    plan: QuestionPlan,
 ) -> GroundedContext:
-    if plan is None:
-        analytics_categories = _analytics_categories(question, settings)
-        matched = _mentioned_entities(question, repo, settings, allow_fuzzy=not analytics_categories)
-        relation_types = _relation_types_for_question(question, settings)
-    else:
-        analytics_categories = plan.analytics_categories
-        matched = plan.entities
-        relation_types = plan.relation_types
+    analytics_categories = plan.analytics_categories
+    relation_types = plan.relation_types
     analytics_requested = bool(analytics_categories)
-    entities = [item.summary for item in matched]
-    scope = plan.scope if plan else None
-    semantic_intent = plan.semantic_intent if plan else None
+    entities = [item.summary for item in plan.entities]
+    scope = plan.scope
+    semantic_intent = plan.semantic_intent
     if not analytics_requested:
         scoped = _scoped_club_answer(
             question, repo, settings, entities, relation_types,
             scope=scope, semantic_intent=semantic_intent,
-            seasons=plan.seasons if plan and semantic_intent is not None else None,
+            seasons=plan.seasons if semantic_intent is not None else None,
         )
         if scoped is not None:
             return _club_context(scoped, entities)
     entity_ids = [item.entity_id for item in entities]
-    excluded_ids = plan.excluded_ids if plan else set()
+    excluded_ids = plan.excluded_ids
 
     path_requested = semantic_intent in {"path", "relationship"} if semantic_intent is not None else any(
         _contains_phrase(_normalize(question), term) for term in ("duong di", "duong lien ket", "lien he")
@@ -242,7 +194,7 @@ def retrieve_graph_context(
 
     edge_rows = [] if analytics_only else _retrieve_context_edges(
         repo, settings, entities, paths, scope=scope, relation_types=relation_types,
-        allowed_neighbors=plan.allowed_neighbors if plan else None,
+        allowed_neighbors=plan.allowed_neighbors,
     )
 
     facts = collect_edge_facts(edge_rows, entities, relation_types, excluded_ids, scope, settings)
@@ -252,7 +204,7 @@ def retrieve_graph_context(
         and len(entities) in {1, 2}
         and all(entity.entity_type == "Person" for entity in entities)
         and not (scope and (scope.shared or scope.years or scope.country or scope.time_question))
-        and not (plan and plan.seasons)
+        and not plan.seasons
     ):
         overlap = answer_dated_teammates(
             repo, entities[0], other=entities[1] if len(entities) == 2 else None,
@@ -268,7 +220,7 @@ def retrieve_graph_context(
     ]
 
     network_insights, analytics_lines, analytics_answer = retrieve_analytics(
-        question, repo, settings, analytics_categories=analytics_categories, matched=matched,
+        question, repo, settings, analytics_categories=analytics_categories, matched=plan.entities,
         relation_types=relation_types, analytics_only=analytics_only, plan=plan,
     )
 
@@ -289,7 +241,7 @@ def retrieve_graph_context(
     fallback_answer, listed_targets = _list_fallback(entities, scope, short_scope, facts)
 
     verified_answer = None
-    if plan and plan.compare_tenures:
+    if plan.compare_tenures:
         verified_answer = _tenure_answer(facts.timed_rows, plan.compare_tenures)
     elif scope and scope.time_question and "TRANSFERRED_TO" in relation_types:
         verified_answer = _transfer_year_answer(facts.timed_rows, facts.citation_numbers)
@@ -300,7 +252,7 @@ def retrieve_graph_context(
             rendered = _verified_path_answer(paths[0], facts.edge_citations)
             if rendered:
                 metrics = []
-                for item in matched:
+                for item in plan.entities:
                     for kind, label in (("pagerank", "PageRank"), ("degree", "bậc")):
                         value = item.metrics.get(kind)
                         if kind in analytics_categories and value is not None:

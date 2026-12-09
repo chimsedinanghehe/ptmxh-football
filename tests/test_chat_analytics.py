@@ -16,9 +16,10 @@ from football_kg.chat.neo4j_repository import (
     RetrievedEntity,
 )
 from football_kg.chat.retrieval import retrieve_graph_context
-from football_kg.chat.understanding import QuestionPlan
+from football_kg.chat.question_plan import QuestionPlan
 from football_kg.chat.service import ChatService
 from football_kg.config import load_chat_settings
+from chat_fakes import is_planner_call, planned
 
 
 class RealisticAnalyticsRepository:
@@ -151,46 +152,53 @@ class RealisticAnalyticsRepository:
 
 
 @pytest.mark.parametrize(
-    ("question", "expected", "excluded"),
+    ("question", "category", "expected", "excluded"),
     [
         (
             "Loại quan hệ nào có nhiều edge nhất trong snapshot?",
+            "relation_counts",
             "PLAYED_FOR=9567",
             "Top nodes by degree",
         ),
         (
             "Ai có nhiều kết nối nhất theo degree centrality?",
+            "degree",
             "Top nodes by degree",
             "Relationship edge counts",
         ),
         (
             "Xếp hạng ba nút cao nhất theo PageRank.",
+            "pagerank",
             "Top nodes by PageRank",
             "Graph overview",
         ),
         (
             "Đồ thị có đặc tính small-world không, đường kính là bao nhiêu?",
+            "network_shape",
             "diameter=11",
             "Top nodes by PageRank",
         ),
         (
             "Cộng đồng lớn nhất có bao nhiêu nút và modularity là bao nhiêu?",
+            "community",
             "modularity=0.6812",
             "Relationship edge counts",
         ),
         (
             "Đồ thị có bao nhiêu đỉnh, bao nhiêu cạnh?",
+            "overview",
             "nodes=3540",
             "Top nodes by degree",
         ),
     ],
 )
 def test_real_graph_questions_receive_snapshot_wide_analytics(
-    question: str, expected: str, excluded: str
+    question: str, category: str, expected: str, excluded: str
 ) -> None:
     repo = RealisticAnalyticsRepository()
+    plan = QuestionPlan(semantic_intent=f"analytics:{category}", analytics_categories={category})
 
-    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval)
+    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval, plan=plan)
 
     assert context.reasoning_type == "network_analysis"
     assert context.analytics_fact_count >= 1
@@ -235,7 +243,12 @@ def test_entity_comparison_combines_metrics_path_and_evidence() -> None:
         "đồng thời cho biết đường đi trực tiếp giữa họ."
     )
 
-    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval)
+    plan = QuestionPlan(
+        semantic_intent="path",
+        entities=repo.search_entities("cristiano ronaldo lionel messi", limit=2),
+        analytics_categories={"pagerank"},
+    )
+    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval, plan=plan)
 
     assert [entity.entity_id for entity in context.entities] == ["wd:Q11571", "wd:Q615"]
     assert context.reasoning_type == "network_analysis"
@@ -246,35 +259,6 @@ def test_entity_comparison_combines_metrics_path_and_evidence() -> None:
     assert "Lionel Messi: PageRank=0.01180000" in context.text
     assert "TEAMMATE_OF" in context.text
     assert context.citations[0].url == "https://example.test/match"
-
-
-def test_generic_graph_question_rejects_noisy_fulltext_entity_candidates() -> None:
-    class NoisyRepository(RealisticAnalyticsRepository):
-        def search_entities(self, _terms: str, *, limit: int) -> list[RetrievedEntity]:
-            unrelated = EntitySummary(
-                entity_id="wd:unrelated",
-                entity_type="Club",
-                name="Graph United",
-                roles=["club"],
-            )
-            return [
-                RetrievedEntity(
-                    unrelated,
-                    {"degree": 1, "degree_centrality": 0.0002, "pagerank": 0.00001},
-                )
-            ][:limit]
-
-    context = retrieve_graph_context(
-        "Đồ thị có bao nhiêu đỉnh, bao nhiêu cạnh và đường kính là bao nhiêu?",
-        NoisyRepository(),
-        load_chat_settings().retrieval,
-    )
-
-    assert context.entities == []
-    assert context.fact_count == 0
-    assert "Graph United" not in context.text
-    assert "nodes=3540" in context.text
-    assert "diameter=11" in context.text
 
 
 def test_missing_network_shape_metrics_cannot_be_marked_fully_grounded() -> None:
@@ -304,7 +288,9 @@ def test_missing_network_shape_metrics_cannot_be_marked_fully_grounded() -> None
             )
 
     class HallucinatingResponses:
-        def create(self, **_kwargs):
+        def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=planned("graph_stats", topic="network_shape"))
             return SimpleNamespace(
                 output_text="Đồ thị có đường kính 3 và hệ số phân cụm 0,38."
             )
@@ -314,7 +300,8 @@ def test_missing_network_shape_metrics_cannot_be_marked_fully_grounded() -> None
         "Đồ thị có phải small-world không, đường kính và hệ số phân cụm "
         "là bao nhiêu?"
     )
-    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval)
+    plan = QuestionPlan(semantic_intent="analytics:network_shape", analytics_categories={"network_shape"})
+    context = retrieve_graph_context(question, repo, load_chat_settings().retrieval, plan=plan)
     service = ChatService(
         client=SimpleNamespace(responses=HallucinatingResponses()),
         model="test-model",
@@ -340,7 +327,9 @@ def test_analytics_grounding_accepts_snapshot_metrics_but_rejects_fake_citations
     answer: str, expected_status: str
 ) -> None:
     class FakeResponses:
-        def create(self, **_kwargs):
+        def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=planned("graph_stats", topic="relation_counts"))
             return SimpleNamespace(output_text=answer)
 
     service = ChatService(
