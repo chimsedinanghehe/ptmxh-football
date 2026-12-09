@@ -20,7 +20,7 @@ from typing import Any, Protocol
 from football_kg.api.schemas import ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
-from football_kg.chat.grounding import finalize_grounding
+from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
@@ -324,10 +324,19 @@ class GraphRagHandler:
                 count = messages.entity_count(subject.name, plan.count_relation, subject.entity_type, total)
                 answer = "\n".join([count, answer])
         else:
+            request = self._generation_input(ctx, grounded)
             try:
-                answer = ctx.generate(
-                    ctx.system_prompt, self._generation_input(ctx, grounded), generation.max_tokens,
-                )
+                answer = ctx.generate(ctx.system_prompt, request, generation.max_tokens)
+                if wrong := numbers_outside_snapshot(answer, grounded, ctx.payload.message):
+                    # Như planner: báo đúng lỗi cho model sửa một lần thay vì bỏ cả câu trả lời.
+                    answer = ctx.generate(
+                        ctx.system_prompt,
+                        f"{request}\n\nYOUR PREVIOUS ANSWER (rejected):\n{answer}\n\n"
+                        f"It used numbers that are not in GRAPH CONTEXT: {', '.join(wrong)}. "
+                        "Rewrite the answer using only numbers copied from GRAPH CONTEXT; do not "
+                        "compute percentages, ratios or other new numbers.",
+                        generation.max_tokens,
+                    )
             except ChatProviderError:
                 if not grounded.fallback_answer:
                     raise

@@ -67,6 +67,14 @@ def unsupported_numbers(answer: str, sources: str) -> list[str]:
     ]
 
 
+def numbers_outside_snapshot(answer: str, grounded: GroundedContext, question: str) -> list[str]:
+    """Câu trả lời chỉ dựa trên số liệu snapshot (không có citation để kiểm): các con số không
+    lấy từ số liệu đã đưa cho người viết hoặc từ câu hỏi. Ngữ cảnh có quan hệ thì không áp dụng."""
+    if grounded.fact_count or not grounded.analytics_fact_count:
+        return []
+    return unsupported_numbers(answer, f"{grounded.text}\n{question}")
+
+
 def finalize_grounding(
     answer: str,
     grounded: GroundedContext,
@@ -95,10 +103,8 @@ def finalize_grounding(
     has_invalid = bool(cited - available)
 
     relationship_ok = grounded.fact_count > 0 and bool(valid)
-    # Câu trả lời chỉ dựa trên số liệu không có citation để kiểm: mọi con số phải lấy từ
-    # số liệu snapshot đã đưa cho người viết (hoặc từ chính câu hỏi).
-    analytics_ok = grounded.analytics_fact_count > 0 and (
-        grounded.fact_count > 0 or not unsupported_numbers(answer, f"{grounded.text}\n{question}")
+    analytics_ok = grounded.analytics_fact_count > 0 and not numbers_outside_snapshot(
+        answer, grounded, question,
     )
     status: GroundingStatus
     if (

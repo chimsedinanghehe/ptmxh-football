@@ -387,3 +387,30 @@ def test_statistics_answer_must_only_state_numbers_from_the_snapshot(
     )
 
     assert response.grounding_status == expected_status
+
+
+def test_statistics_answer_with_a_derived_number_is_rewritten_once() -> None:
+    """Model tự tính "~96%" từ 3.406/3.540: báo đúng con số cho model viết lại, không bỏ cả câu."""
+    writer_inputs: list[str] = []
+    answers = iter([
+        "Thành phần liên thông lớn nhất có 3.406 đỉnh (~96% đồ thị).",
+        "Thành phần liên thông lớn nhất có 3.406 trong 3.540 đỉnh.",
+    ])
+
+    class Responses:
+        def create(self, **kwargs):
+            if is_planner_call(kwargs["input"]):
+                return SimpleNamespace(output_text=planned("graph_stats", topic="network_shape"))
+            writer_inputs.append(str(kwargs["input"]))
+            return SimpleNamespace(output_text=next(answers))
+
+    service = ChatService(
+        client=SimpleNamespace(responses=Responses()), model="test-model", provider="openai",
+    )
+    response = service.answer(
+        ChatRequest(message="Thành phần liên thông lớn nhất lớn cỡ nào?"), RealisticAnalyticsRepository(),
+    )
+
+    assert response.answer == "Thành phần liên thông lớn nhất có 3.406 trong 3.540 đỉnh."
+    assert response.grounding_status == "fully_grounded"
+    assert len(writer_inputs) == 2 and "not in GRAPH CONTEXT: 96" in writer_inputs[1]
