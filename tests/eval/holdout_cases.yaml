@@ -1,0 +1,212 @@
+# Bộ đánh giá ĐỘC LẬP (holdout) cho refactor LLM-first. Viết ngày 2026-12-09, TRƯỚC khi
+# viết prompt planner mới. Không dùng bộ này khi tinh chỉnh prompt; chỉ chạy ở các cổng
+# trong .audit/llm_first/PLAN.md. Không sửa câu hỏi hay nhãn sau khi đã xem kết quả.
+#
+# Cùng định dạng và quy ước nhãn với paraphrase_cases.yaml, thêm:
+#   intent aggregate   đếm/xếp hạng thực thể theo số cạnh của MỘT loại quan hệ
+#                      (gold thêm relation: played_for|managed|teammate|transferred|loaned|
+#                      coached|conflict|assistant|influenced, node_type: Person|Club)
+#   intent find        thực thể thỏa mọi điều kiện (entities = các thực thể đích của điều kiện)
+#   count: true        hỏi "bao nhiêu" về quan hệ của thực thể có tên (relations, answer=count)
+#   turn               loại lượt hội thoại: new | follow_up | switch_entity | switch_request |
+#                      topic_change  (chỉ chấm khi có ghi)
+
+snapshot: 44f8ed7df757859b
+
+meanings:
+
+  # ------------------------------------------------------------ phép toán mới: aggregate
+  - id: h_aggregate
+    gold: {intent: aggregate}
+    cases:
+      - {style: standard, q: "CLB nào nhận nhiều cầu thủ chuyển nhượng nhất?", gold: {intent: aggregate, relation: transferred, node_type: Club}}
+      - {style: colloquial, q: "clb nào chuyển nhượng nhiều nhất", gold: {intent: aggregate, relation: transferred, node_type: Club}}
+      - {style: standard, q: "Huấn luyện viên nào dẫn dắt nhiều đội bóng nhất?", gold: {intent: aggregate, relation: managed, node_type: Person}}
+      - {style: no_diacritics, q: "hlv nao dan dat nhieu clb nhat", gold: {intent: aggregate, relation: managed, node_type: Person}}
+      - {style: standard, q: "Top 3 CLB có nhiều cầu thủ đến theo dạng cho mượn nhất", gold: {intent: aggregate, relation: loaned, node_type: Club, limit: 3}}
+      - {style: phrasing, q: "Cầu thủ nào từng khoác áo nhiều câu lạc bộ nhất?", gold: {intent: aggregate, relation: played_for, node_type: Person}}
+      - {style: english, q: "Which manager coached the most players?", gold: {intent: aggregate, relation: coached, node_type: Person}}
+      - {style: standard, q: "Ai có nhiều mâu thuẫn được ghi nhận nhất?", gold: {intent: aggregate, relation: conflict, node_type: Person}}
+      - {style: limit, q: "5 đội có ít cầu thủ chuyển đến nhất", gold: {intent: aggregate, relation: transferred, node_type: Club, limit: 5, descending: false}}
+      - {style: standard, q: "Ai có nhiều đồng đội nhất?", gold: {intent: teammate_count}}
+
+  # ------------------------------------------------------------ đếm quan hệ của thực thể có tên
+  - id: h_count
+    gold: {count: true}
+    cases:
+      - {style: standard, entities: [Chelsea F.C.], q: "Có bao nhiêu cầu thủ từng chuyển đến Chelsea?", gold: {intent: transfers, count: true}}
+      - {style: no_diacritics, entities: [José Mourinho], q: "mourinho dan dat bao nhieu doi", gold: {intent: managed_club, count: true}}
+      - {style: phrasing, entities: [Neymar], q: "Neymar đã chơi cho tổng cộng mấy CLB?", gold: {intent: played_for_club, count: true}}
+      - {style: standard, entities: [Lionel Messi], q: "Messi có bao nhiêu đồng đội?", gold: {intent: teammate_count}}
+      - {style: english, entities: [Pep Guardiola], q: "How many clubs has Guardiola managed?", gold: {intent: managed_club, count: true}}
+
+  # ------------------------------------------------------------ phép toán mới: find
+  - id: h_find
+    gold: {intent: find}
+    cases:
+      - {style: standard, entities: [FC Barcelona, Real Madrid CF], q: "Cầu thủ nào từng chơi cho cả Barcelona và Real Madrid?"}
+      - {style: colloquial, entities: [Chelsea F.C., Arsenal F.C.], q: "ai đá cho cả chelsea lẫn arsenal"}
+      - {style: english, entities: [Manchester United F.C., Manchester City F.C.], q: "Players who played for both Manchester United and Manchester City"}
+      - {style: phrasing, entities: [Alex Ferguson, Manchester United F.C.], q: "Những cầu thủ được Alex Ferguson huấn luyện và từng chơi cho Manchester United là ai?"}
+      - {style: standard, entities: [Juventus FC, AC Milan], q: "Có HLV nào từng dẫn dắt cả Juventus và AC Milan không?"}
+
+  # ------------------------------------------------------------ quan hệ trực tiếp, diễn đạt mới
+  - id: h_relations
+    cases:
+      - {style: standard, gold: {intent: played_for_club}, entities: [Zlatan Ibrahimović], q: "Ibrahimović đã thi đấu cho những đội nào?"}
+      - {style: synonym, gold: {intent: managed_club}, entities: [Jürgen Klopp], q: "Klopp từng cầm quân ở đâu?"}
+      - {style: no_keyword, gold: {intent: managed_club}, entities: [Arsène Wenger], q: "Wenger gắn bó với băng ghế huấn luyện đội nào?"}
+      - {style: standard, gold: {intent: teammates}, entities: [Didier Drogba], q: "Ai từng là đồng đội của Drogba?"}
+      - {style: standard, gold: {intent: transfers}, entities: [Cole Palmer], q: "Cole Palmer chuyển đến những CLB nào?"}
+      - {style: standard, gold: {intent: loans}, entities: [Thibaut Courtois], q: "Courtois từng được cho mượn tới đâu?"}
+      - {style: standard, gold: {intent: coached_players}, entities: [Arsène Wenger], q: "Wenger đã huấn luyện những cầu thủ nào?"}
+      - {style: standard, gold: {intent: conflicts}, entities: [Rafael Benítez], q: "Benítez từng mâu thuẫn với ai?"}
+      - {style: temporal, gold: {intent: played_for_club, time_question: true}, entities: [Neymar, Paris Saint-Germain FC], q: "Neymar khoác áo PSG trong giai đoạn nào?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2010, 2015]}, entities: [Carlo Ancelotti], q: "Từ 2010 đến 2015 Ancelotti dẫn dắt đội nào?"}
+      - {style: english, gold: {intent: teammates}, entities: [Steven Gerrard], q: "Who were Gerrard's teammates?"}
+      - {style: noisy, gold: {intent: played_for_club}, entities: [Wayne Rooney], q: "ê cho hỏi rooney đá cho mấy đội nào vậy ta"}
+      - {style: mixed, gold: {intent: teammates}, entities: [Frank Lampard, Chelsea F.C.], q: "Lampard play cùng ai ở Chelsea?"}
+      - {style: limit, gold: {intent: teammates, limit: 3}, entities: [Thierry Henry], q: "Kể 3 đồng đội của Henry"}
+
+  # ------------------------------------------------------------ hai thực thể
+  - id: h_pairs
+    cases:
+      - {style: standard, gold: {intent: relationship}, entities: [Lionel Messi, Neymar], q: "Messi và Neymar có liên hệ gì?"}
+      - {style: standard, gold: {intent: path}, entities: [Wayne Rooney, Mohamed Salah], q: "Đường đi ngắn nhất giữa Rooney và Salah?"}
+      - {style: exclusion, gold: {intent: path, excluded: [Chelsea F.C.]}, entities: [Didier Drogba, Frank Lampard], q: "Nối Drogba với Lampard nhưng không đi qua Chelsea"}
+      - {style: standard, gold: {intent: shared_club}, entities: [Thierry Henry, Lionel Messi], q: "Henry và Messi từng cùng chơi ở CLB nào?"}
+      - {style: tenure, gold: {intent: played_for_club, compare_tenures: overlap}, entities: [Lionel Messi, Neymar, FC Barcelona], q: "Messi và Neymar có ở Barcelona cùng thời điểm không?"}
+
+  # ------------------------------------------------------------ chỉ số mạng
+  - id: h_metric
+    cases:
+      - {style: standard, gold: {intent: metric_ranking, metric: pagerank, entity_type: Club, limit: 5}, q: "5 CLB có PageRank cao nhất"}
+      - {style: standard, gold: {intent: metric_ranking, metric: degree, entity_type: Person, limit: 3, descending: false}, q: "3 người có ít kết nối nhất"}
+      - {style: standard, gold: {intent: compare_metric, metric: pagerank}, entities: [Lionel Messi, Cristiano Ronaldo], q: "PageRank của Messi hay Cristiano Ronaldo cao hơn?"}
+      - {style: standard, gold: {intent: compare_metric, metric: degree}, entities: [Chelsea F.C.], q: "Chelsea có bao nhiêu kết nối?"}
+      - {style: standard, gold: {intent: metric_unspecified}, q: "Ai là người quan trọng nhất trong mạng?"}
+      - {style: standard, gold: {intent: analytics:overview}, q: "Đồ thị có bao nhiêu đỉnh và cạnh?"}
+      - {style: standard, gold: {intent: analytics:community}, q: "Mạng có bao nhiêu cộng đồng?"}
+      - {style: standard, gold: {intent: analytics:network_shape, detail: diameter}, q: "Đường kính của mạng là bao nhiêu?"}
+      - {style: standard, gold: {intent: analytics:relation_counts, detail: most_common_relation}, q: "Loại quan hệ nào xuất hiện nhiều nhất?"}
+      - {style: standard, gold: {intent: snapshot_date}, q: "Dữ liệu được cập nhật lần cuối khi nào?"}
+
+  # ------------------------------------------------------------ ngoài phạm vi / mơ hồ
+  - id: h_scope
+    cases:
+      - {style: standard, gold: {intent: match_statistics}, q: "Chung kết C1 2011 tỷ số bao nhiêu?"}
+      - {style: standard, gold: {intent: unknown}, q: "Messi cao bao nhiêu mét?"}
+      - {style: standard, gold: {intent: unknown}, q: "Thời tiết Hà Nội hôm nay thế nào?"}
+      - {style: country, gold: {intent: unknown}, q: "Cầu thủ nào chơi cho cả CLB Anh lẫn CLB Tây Ban Nha?", note: "lọc quốc gia ngoài phạm vi dữ liệu (country rỗng)"}
+      - {style: ambiguous_entity, gold: {intent: ambiguous_person}, q: "Ronaldo từng là đồng đội của ai?"}
+      - {style: missing_info, gold: {needs_clarification: true}, q: "Anh ấy chơi cho đội nào?"}
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Nguyễn Văn Bóng]}, q: "Nguyễn Văn Bóng chơi cho đội nào?"}
+
+  # ------------------------------------------------------------ hội thoại nhiều lượt
+  - id: h_dialogue
+    cases:
+      # đổi thực thể, giữ yêu cầu (không có chữ "còn")
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Lionel Messi, Cristiano Ronaldo], turn: switch_entity}
+        history:
+          - {role: user, content: "neymar chơi cho paris khi nào"}
+          - {role: assistant, content: "Neymar chơi cho Paris Saint-Germain FC từ năm 2017 đến 2023 [2]."}
+        q: "messi với ronaldo thì sao"
+        review: "Ronaldo đứng một mình là mơ hồ; nhưng đi cùng Messi thường là Cristiano"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [Jürgen Klopp], turn: switch_entity}
+        history:
+          - {role: user, content: "Mourinho dẫn dắt những đội nào?"}
+          - {role: assistant, content: "José Mourinho dẫn dắt Porto, Chelsea F.C., Inter Milan, Real Madrid CF... [1]"}
+        q: "Klopp nữa"
+      - style: multi_turn
+        gold: {intent: teammates, entities: [Frank Lampard], turn: switch_entity}
+        history:
+          - {role: user, content: "Drogba có những đồng đội nào?"}
+          - {role: assistant, content: "Didier Drogba từng là đồng đội của Frank Lampard, John Terry... [1]"}
+        q: "lampard"
+      # giữ thực thể, đổi yêu cầu
+      - style: multi_turn
+        gold: {intent: transfers, entities: [Chelsea F.C.], count: true, turn: switch_request}
+        history:
+          - {role: user, content: "clb nào có nhiều kết nối nhất"}
+          - {role: assistant, content: "1. Chelsea F.C.: 154 kết nối"}
+        q: "vậy có bao nhiêu cầu thủ chuyển đến đó"
+      - style: multi_turn
+        gold: {intent: teammates, entities: [Neymar], turn: switch_request}
+        history:
+          - {role: user, content: "Neymar chơi cho đội nào?"}
+          - {role: assistant, content: "Neymar chơi cho Santos FC, FC Barcelona, Paris Saint-Germain FC [1]."}
+        q: "đồng đội của anh ta là ai"
+      - style: multi_turn
+        gold: {intent: compare_metric, metric: pagerank, entities: [Pep Guardiola], turn: switch_request}
+        history:
+          - {role: user, content: "Pep Guardiola dẫn dắt đội nào?"}
+          - {role: assistant, content: "Pep Guardiola dẫn dắt FC Barcelona, FC Bayern Munich, Manchester City F.C. [1]."}
+        q: "PageRank của ông ấy là bao nhiêu"
+      # câu hỏi nối tiếp về kết quả trước
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [West Bromwich Albion F.C.], turn: follow_up}
+        history:
+          - {role: user, content: "CLB nào nhận nhiều chuyển nhượng nhất"}
+          - {role: assistant, content: "1. Chelsea F.C.: 52\n2. West Bromwich Albion F.C.: 47\n3. Aston Villa F.C.: 45"}
+        q: "những cầu thủ nào từng chơi cho đội thứ hai"
+      - style: multi_turn
+        gold: {intent: transfers, entities: [Chelsea F.C.], turn: follow_up}
+        history:
+          - {role: user, content: "clb nào chuyển nhượng nhiều nhất"}
+          - {role: assistant, content: "1. Chelsea F.C.: 52 cầu thủ chuyển đến"}
+        q: "kể tên vài người trong số đó"
+      - style: multi_turn
+        gold: {intent: metric_ranking, metric: degree, descending: false, turn: follow_up}
+        history:
+          - {role: user, content: "Top 5 cầu thủ nhiều kết nối nhất"}
+          - {role: assistant, content: "1. Alex Palmer: 91\n2. Craig Dawson: 90\n3. Dara O'Shea: 84\n4. Salomón Rondón: 81\n5. Mason Holgate: 74"}
+        q: "còn ít nhất thì sao"
+      # chuyển chủ đề hẳn
+      - style: multi_turn
+        gold: {intent: analytics:overview, turn: topic_change}
+        history:
+          - {role: user, content: "Messi chơi cho đội nào?"}
+          - {role: assistant, content: "Lionel Messi chơi cho FC Barcelona, Paris Saint-Germain FC, Inter Miami CF [1]."}
+        q: "đồ thị có tổng cộng bao nhiêu nút"
+      - style: multi_turn
+        gold: {intent: conflicts, entities: [Rafael Benítez], turn: topic_change}
+        history:
+          - {role: user, content: "Top 3 CLB PageRank cao nhất"}
+          - {role: assistant, content: "1. Chelsea F.C.\n2. Manchester City F.C.\n3. Manchester United F.C."}
+        q: "Benítez từng xích mích với những ai?"
+      - style: multi_turn
+        gold: {intent: unknown, turn: topic_change}
+        history:
+          - {role: user, content: "Messi chơi cho đội nào?"}
+          - {role: assistant, content: "Lionel Messi chơi cho FC Barcelona [1]."}
+        q: "cảm ơn, mà bạn có biết nấu phở không"
+      # câu hỏi mơ hồ trong hội thoại
+      - style: multi_turn
+        gold: {intent: ambiguous_person, turn: follow_up}
+        history:
+          - {role: user, content: "Messi và Neymar có quan hệ gì?"}
+          - {role: assistant, content: "Lionel Messi và Neymar từng là đồng đội tại FC Barcelona [1]."}
+        q: "anh ấy chơi cho PSG năm nào"
+      - style: multi_turn
+        gold: {intent: transfers, entities: [Chelsea F.C.], turn: follow_up}
+        history:
+          - {role: user, content: "clb nào chuyển nhượng nhiều nhất"}
+          - {role: assistant, content: "1. Chelsea F.C.: 154 kết nối"}
+        q: "Chelsea F.C. có 154 kết nối. là chuyển nhượng à"
+      # câu hỏi độc lập sau hội thoại dài
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Thierry Henry], turn: new}
+        history:
+          - {role: user, content: "Neymar chơi cho đội nào?"}
+          - {role: assistant, content: "Neymar chơi cho Santos FC, FC Barcelona [1]."}
+          - {role: user, content: "Còn Messi?"}
+          - {role: assistant, content: "Lionel Messi chơi cho FC Barcelona [1]."}
+        q: "Thierry Henry từng khoác áo những CLB nào?"
+      - style: multi_turn
+        gold: {intent: find, entities: [FC Barcelona, Paris Saint-Germain FC], turn: switch_request}
+        history:
+          - {role: user, content: "Neymar chơi cho đội nào?"}
+          - {role: assistant, content: "Neymar chơi cho Santos FC, FC Barcelona, Paris Saint-Germain FC [1]."}
+        q: "ngoài anh ta còn ai chơi cho cả Barcelona và PSG"
