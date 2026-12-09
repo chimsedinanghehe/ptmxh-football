@@ -59,6 +59,7 @@ RELATION_INTENT = {
     "transferred": "transfers", "loaned": "loans", "coached": "coached_players",
     "conflict": "conflicts", "any": "relationship",
 }
+CONNECTION_WORDS = ("ket noi", "lien ket", "moi quan he", "degree", "bac", "pagerank", "connection")
 NUMBER_WORDS = ("mot", "hai", "ba", "bon", "nam", "sau", "bay", "tam", "chin", "muoi")
 
 
@@ -106,6 +107,9 @@ def bind(
     if isinstance(query, Metric) and query.metric == "unspecified":
         plan.metric_clarification = "metric"
         return plan
+    if isinstance(query, Metric) and query.metric == "degree" and not query.teammates_of:
+        # Có teammates_of thì "đồng đội" là nhóm được xếp hạng, không phải tiêu chí đếm.
+        _reject_degree_for_relation(turn, settings)
 
     resolved = _resolve_names(query_names(query), turn, index, settings, plan)
     if resolved is None:
@@ -181,6 +185,31 @@ def _reject_named_aggregate(turn: Turn, index: EntityNameIndex, settings: ChatRe
         )
 
 
+def asked_relations(text: str, settings: ChatRetrievalSection) -> list[str]:
+    """Quan hệ mà câu viết ra bằng từ trong ``relation_intents`` (cùng bảng với phần nhận diện tên)."""
+    normalized = normalize(text)
+    found = [
+        relation for relation, intent in RELATION_INTENT.items()
+        if intent in settings.relation_intents
+        and any(contains_phrase(normalized, normalize(term)) for term in settings.relation_intents[intent].terms)
+    ]
+    # "cho mượn" là một kiểu chuyển nhượng: câu nói cho mượn không đồng thời hỏi chuyển nhượng.
+    return [item for item in found if not (item == "transferred" and "loaned" in found)]
+
+
+def _reject_degree_for_relation(turn: Turn, settings: ChatRetrievalSection) -> None:
+    question = turn.question
+    if any(contains_phrase(question, word) for word in CONNECTION_WORDS):
+        return
+    relations = asked_relations(question, settings)
+    if relations:
+        raise SpecError(
+            f"the question counts '{relations[0]}' relationships, not connections; degree counts "
+            f"every edge. Use op=aggregate relation={relations[0]} to rank the graph, or "
+            f"op=relations relation={relations[0]} answer=how_many for named people or clubs"
+        )
+
+
 def _bind_without_entities(query: Query, plan: QuestionPlan) -> QuestionPlan:
     match query:
         case Clarify(reason="missing_metric"):
@@ -230,7 +259,10 @@ def _bind_relations(query: Relations, turn: Turn, plan: QuestionPlan) -> None:
         country=(),
         result_limit=_confirmed_limit(query.limit, turn.user_text),
         shared=len(plan.entities) == 2 and (query.shared or plan.semantic_intent == "shared_club"),
-        needs_neighbors=bool(query.compare_tenures or query.relation in {"loaned", "transferred"}),
+        needs_neighbors=bool(
+            query.compare_tenures or query.relation in {"loaned", "transferred"}
+            or (query.answer == "how_many" and len(plan.entities) == 2)
+        ),
         time_question=query.answer == "when" or query.compare_tenures is not None,
     )
 
@@ -244,6 +276,11 @@ def _bind_metric(
     if query.mode in {"value", "compare"}:
         if not plan.entities:
             raise SpecError(f"metric mode={query.mode} needs the named entities")
+        if query.mode == "compare" and len(plan.entities) < 2:
+            raise SpecError(
+                "metric mode=compare needs two different people or clubs; keep every entity "
+                "the user is comparing, including the one from the previous turn"
+            )
         plan.metric_comparison = metric
         return
     if query.mode == "exact" and query.exact_degree is None:

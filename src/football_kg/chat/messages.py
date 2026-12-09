@@ -7,6 +7,7 @@ hoặc ngôn ngữ mà không phải sửa luồng xử lý.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 
 # --- Hỏi lại / làm rõ -------------------------------------------------------
@@ -145,6 +146,36 @@ def aggregate_row(index: int, name: str, total: int) -> str:
 
 def entity_count(name: str, relation: str, entity_type: str | None, total: int) -> str:
     return f"{name}: {total} {count_label(relation, entity_type)} trong đồ thị."
+
+
+@dataclass(frozen=True)
+class ComparedCount:
+    name: str
+    entity_type: str | None
+    items: Sequence[str]  # các mục đã kèm citation
+    capped: bool  # truy xuất chạm hạn mức: con số chỉ là cận dưới
+
+
+def count_comparison(relation: str, rows: Sequence[ComparedCount]) -> str:
+    lines = [f"So sánh số {count_label(relation, rows[0].entity_type)} (đếm theo cạnh có dẫn chứng trong đồ thị):"]
+    for row in rows:
+        if row.items:
+            amount = f"ít nhất {len(row.items)}" if row.capped else str(len(row.items))
+            lines.append(f"- {row.name}: {amount} ({', '.join(row.items)}).")
+        else:
+            lines.append(f"- {row.name}: đồ thị không ghi nhận {count_label(relation, row.entity_type)} nào.")
+    first, second = rows
+    if not first.items and not second.items:
+        lines.append("Đồ thị chưa có dữ liệu để so sánh hai người ở mục này.")
+        return "\n".join(lines)
+    more, less = (first, second) if len(first.items) >= len(second.items) else (second, first)
+    if less.capped or (len(more.items) == len(less.items) and more.capped):
+        lines.append("Dữ liệu trích dẫn bị giới hạn nên chưa đủ để kết luận ai nhiều hơn.")
+    elif len(more.items) == len(less.items):
+        lines.append(f"Hai người bằng nhau trong dữ liệu đồ thị ({len(more.items)}).")
+    else:
+        lines.append(f"Theo dữ liệu đồ thị, {more.name} nhiều hơn {less.name}.")
+    return "\n".join(lines)
 
 
 NO_AGGREGATE_MATCH = "Đồ thị không có cạnh nào thuộc loại quan hệ này."

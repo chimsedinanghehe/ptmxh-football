@@ -104,6 +104,8 @@ retrieval:
     salah: wd:Q1354960
     barcelona: wd:Q7156
     liverpool: wd:Q1130849
+    mu: wd:Q18656
+    man united: wd:Q18656
     ronaldo nguoi bo: wd:Q11571
     ronaldo nguoi brazil: wd:Q529207
   relation_intents:

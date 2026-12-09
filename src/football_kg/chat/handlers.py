@@ -13,11 +13,13 @@ kế tiếp.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Protocol
 
-from football_kg.api.schemas import ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn
+from football_kg.api.schemas import (
+    ChatCitation, ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn, EntitySummary,
+)
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
 from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot
@@ -318,6 +320,53 @@ class ClarificationHandler:
         return ctx.respond(answer, grounded=False, clarification=plan.clarification)
 
 
+class CountComparisonHandler:
+    """"A và B ai ... nhiều hơn": truy xuất và đếm riêng từng người, rồi mới so.
+
+    Truy xuất gộp hai người dùng chung hạn mức dẫn chứng (người sau có thể bị cắt hết) và gán
+    chung nguồn khi hai người cùng tới một CLB, nên mỗi người được đếm như câu hỏi một người.
+    """
+
+    name = "count_comparison"
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        shared = plan.scope is not None and plan.scope.shared
+        # Bộ lọc cạnh chung chưa áp mùa giải: câu có mùa để writer đọc mùa trên từng cạnh.
+        return bool(plan.count_relation) and len(plan.entities) == 2 and not shared and not plan.seasons
+
+    def handle(self, ctx: ChatContext) -> ChatResponse:
+        settings = ctx.settings.retrieval
+        rows: list[messages.ComparedCount] = []
+        citations: list[ChatCitation] = []
+        entities: list[EntitySummary] = []
+        # Đếm trên toàn bộ danh sách: giới hạn hiển thị ("chỉ hiện 1 CLB") không được làm đổi tổng.
+        scope = replace(ctx.plan.scope, result_limit=None) if ctx.plan.scope else None
+        for entity in ctx.plan.entities:
+            grounded = retrieve_graph_context(
+                ctx.payload.message, ctx.repo, settings, plan=replace(ctx.plan, entities=[entity], scope=scope),
+            )
+            renumber = {item.index: item.index + len(citations) for item in grounded.citations}
+            citations += [item.model_copy(update={"index": renumber[item.index]}) for item in grounded.citations]
+            entities += [item for item in grounded.entities if item not in entities]
+            items = [
+                f"{target.name} [{', '.join(str(renumber[number]) for number in numbers)}]"
+                for target in grounded.listed_targets
+                if (numbers := grounded.target_citations.get(target.entity_id))
+            ]
+            capped = len(grounded.citations) >= settings.max_citations or grounded.fact_count >= settings.max_edges
+            rows.append(messages.ComparedCount(entity.summary.name, entity.summary.entity_type, items, capped))
+        answer = messages.count_comparison(ctx.plan.count_relation, rows)
+        cited = any(row.items for row in rows)
+        return ctx.respond(
+            answer,
+            grounded=cited,
+            grounding_status="fully_grounded" if cited else "insufficient_evidence",
+            reasoning_type="direct" if cited else "none",
+            entities=entities,
+            citations=citations if cited else [],
+        )
+
+
 class GraphRagHandler:
     """Truy xuất đồ thị, để LLM diễn đạt, rồi kiểm tra citation."""
 
@@ -413,6 +462,7 @@ HANDLERS: Sequence[IntentHandler] = (
     AggregateHandler(),
     FindHandler(),
     ClarificationHandler(),
+    CountComparisonHandler(),
     GraphRagHandler(),
 )
 

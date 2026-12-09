@@ -15,7 +15,9 @@ from football_kg.chat.errors import ChatNotConfiguredError, ChatProviderError
 from football_kg.chat.handlers import ChatContext, dispatch
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.fast_path import deterministic_plan
-from football_kg.chat.planner import PlannedTurn, next_state, plan_turn, planner_prompt
+from football_kg.chat.binding import SpecError, Turn, bind
+from football_kg.chat.planner import PlannedTurn, latest_state, next_state, plan_turn, planner_prompt
+from football_kg.chat.rules import rule_output
 from football_kg.chat.question_plan import QuestionPlan
 from football_kg.config import ChatProviderSection, ChatSettings, load_chat_settings
 
@@ -213,6 +215,12 @@ class ChatService:
         """Fast-path tất định (đã đo, độ chính xác cao) rồi planner LLM có ép schema."""
         index = repo.entity_name_index
         settings = self.settings.retrieval
+        state = latest_state(history)
+        if output := rule_output(payload.message, state, index, settings):
+            try:
+                return PlannedTurn(bind(output, Turn(payload, history, state), index, settings), output, 0)
+            except SpecError:
+                pass  # luật khớp nhưng tên không dùng được: để planner xử lý như thường
         if plan := deterministic_plan(payload, index, settings, history):
             return PlannedTurn(plan, None, 0)
         return plan_turn(

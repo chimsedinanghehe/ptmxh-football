@@ -86,7 +86,7 @@ def test_analytics_only_answer_is_grounded_without_citations() -> None:
 def test_handler_order_is_explicit() -> None:
     assert [handler.name for handler in handlers.HANDLERS] == [
         "metric_comparison", "metric_ranking", "snapshot_date",
-        "teammate_count", "aggregate", "find", "clarification", "graph_rag",
+        "teammate_count", "aggregate", "find", "clarification", "count_comparison", "graph_rag",
     ]
 
 
