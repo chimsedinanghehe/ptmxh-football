@@ -20,6 +20,7 @@ from football_kg.chat import messages
 from football_kg.chat.understanding import (
     SemanticClassification,
     deterministic_plan,
+    parse_classification,
     plan_from_semantic,
     understand_question,
 )
@@ -529,16 +530,8 @@ def test_explicit_teammate_lookup_confirms_short_names_and_preserves_the_club() 
     assert player_question.clarification.mention == "ronaldo"
     assert [choice.entity_id for choice in player_question.clarification.choices] == ["cr7", "r9"]
 
+    # "Real" không cần hỏi lại: Real Madrid nổi trội hẳn các CLB trùng tên.
     request.entity_selections.append(ChatEntitySelection(mention="ronaldo", entity_id="cr7"))
-    club_question = service.answer(request, repo)
-    assert club_question.clarification is not None
-    assert club_question.clarification.mention == "real"
-    assert [choice.entity_id for choice in club_question.clarification.choices] == [
-        "madrid", "betis", "sociedad",
-    ]
-    assert not calls
-
-    request.entity_selections.append(ChatEntitySelection(mention="real", entity_id="madrid"))
     response = service.answer(request, repo)
     assert response.clarification is None
     assert response.grounded and response.citations
@@ -549,6 +542,33 @@ def test_explicit_teammate_lookup_confirms_short_names_and_preserves_the_club() 
         message="Cristiano Ronaldo thi đấu cùng với ai ở Real Sociedad?",
     ), repo, [])
     assert [item.summary.entity_id for item in plan.entities] == ["cr7", "sociedad"]
+
+
+@pytest.mark.parametrize(("rico_pagerank", "expected"), [
+    (0.0001, "thierry"),  # Thierry Henry nổi trội: trả lời luôn
+    (0.0002, None),       # hai người ngang nhau: hỏi lại
+])
+@pytest.mark.parametrize("classification", [
+    '{"intent":"played_for_club","entities":["Henry"]}',
+    '{"intent":"arbitrary"}',  # classifier hỏng, rule dự phòng cũng phải chọn như vậy
+])
+def test_a_shared_surname_resolves_to_the_prominent_person_or_asks(
+    rico_pagerank, expected, classification,
+) -> None:
+    thierry = replace(_chat_entity("thierry", "Thierry Henry"), metrics={"pagerank": 0.0003})
+    rico = replace(_chat_entity("rico", "Rico Henry"), metrics={"pagerank": rico_pagerank})
+    repo = IntentRepository(thierry.summary, [])
+    repo.entity_name_index = EntityNameIndex([rico, thierry])
+    service, _calls = _scripted_service(classification)
+
+    plan = service.plan(ChatRequest(message="Henry từng chơi cho những CLB nào?"), repo, [])
+
+    if expected:
+        assert plan.clarification is None
+        assert [item.summary.entity_id for item in plan.entities] == [expected]
+    else:
+        assert plan.clarification is not None
+        assert [choice.entity_id for choice in plan.clarification.choices] == ["thierry", "rico"]
 
 
 @pytest.mark.parametrize("question", [
@@ -1299,3 +1319,59 @@ def test_a_short_name_resolves_to_the_person_the_user_already_named() -> None:
 
     assert plan.clarification is None
     assert [item.summary.entity_id for item in plan.entities] == ["cr7", "juve"]
+
+
+@pytest.mark.parametrize(("raw", "kept", "dropped"), [
+    # Model chép key "country_keys" của input vào output: trường lạ bị bỏ qua.
+    ('{"intent":"played_for_club","entities":["Messi"],"country_keys":["argentina"]}', "played_for_club", None),
+    # Trường tùy chọn ngoài miền chỉ mất riêng trường đó.
+    ('{"intent":"analytics:community","entities":[],"source_number":0}', "analytics:community", "source_number"),
+    ('{"intent":"teammates","entities":["Messi"],"shared":"yes"}', "teammates", "shared"),
+])
+def test_one_bad_classifier_field_does_not_discard_the_classification(raw, kept, dropped) -> None:
+    semantic = parse_classification(raw)
+
+    assert semantic.intent == kept
+    if dropped:
+        assert dropped not in semantic.model_fields_set
+
+
+def test_a_broken_intent_still_discards_the_classification() -> None:
+    with pytest.raises(ValueError):
+        parse_classification('{"intent":["teammates"],"entities":["Messi"]}')
+
+
+def test_the_first_question_keeps_the_relation_the_model_chose() -> None:
+    # Không dấu, "đã cho" trùng từ khóa "đá cho"; không có lịch sử thì không có intent nào
+    # bị mang sang, nên intent của model được giữ.
+    repo = IntentRepository(_chat_entity("messi", "Lionel Messi").summary, [])
+    service, _calls = _scripted_service('{"intent":"coached_players","entities":["Messi"]}')
+
+    plan = service.plan(ChatRequest(message="HLV nào đã cho Messi ra mắt?"), repo, [])
+
+    assert plan.relation_types == {"COACHED_PLAYER"}
+
+
+def test_a_full_name_from_the_model_resolves_through_the_part_the_user_typed() -> None:
+    salah = _chat_entity("salah", "Mohamed Salah")
+    repo = IntentRepository(salah.summary, [])
+    service, _calls = _scripted_service('{"intent":"loans","entities":["Mohamed Salah"]}')
+
+    plan = service.plan(ChatRequest(message="Salah được mượn tới đâu?"), repo, [])
+
+    assert plan.relation_types == {"LOANED_TO"}
+    assert [item.summary.entity_id for item in plan.entities] == ["salah"]
+
+
+def test_a_negated_club_is_not_treated_as_an_exclusion() -> None:
+    repo = IntentRepository(_chat_entity("salah", "Mohamed Salah").summary, [])
+    repo.entity_name_index = EntityNameIndex([
+        _chat_entity("salah", "Mohamed Salah"), _chat_entity("chelsea", "Chelsea F.C.", "Club"),
+    ])
+    service, _calls = _scripted_service(
+        '{"intent":"played_for_club","entities":["Salah"],"excluded_entities":["Chelsea"]}',
+    )
+
+    plan = service.plan(ChatRequest(message="Salah không chơi cho Chelsea à?"), repo, [])
+
+    assert not plan.excluded_ids

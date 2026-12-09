@@ -6,10 +6,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 if TYPE_CHECKING:
     from football_kg.chat.neo4j_repository import RetrievedEntity
+    from football_kg.config import ChatRetrievalSection
 
 
 def normalize(value: str) -> str:
@@ -24,6 +25,29 @@ def contains_phrase(text: str, phrase: str) -> bool:
 
 def is_season_title(name: str) -> bool:
     return bool(re.match(r"^\d{4}\s+\d{2,4}\s+.+\s+season$", normalize(name)))
+
+
+# Đo trên snapshot 44f8ed7df757859b: Henry (3.0×), Rooney (2.8×), Real (2.8×) chọn được ngay;
+# Ronaldo (2.0×), Milan và Manchester (1.0×) ngang nhau nên vẫn hỏi lại người dùng.
+DOMINANCE_RATIO = 2.5
+
+
+def _pagerank(entity: RetrievedEntity) -> float:
+    return float(entity.metrics.get("pagerank") or 0.0)
+
+
+def by_prominence(candidates: Sequence[RetrievedEntity]) -> list[RetrievedEntity]:
+    return sorted(candidates, key=_pagerank, reverse=True)
+
+
+def dominant_candidate(candidates: Sequence[RetrievedEntity]) -> RetrievedEntity | None:
+    """Ứng viên có PageRank vượt trội các ứng viên trùng tên; None nghĩa là phải hỏi lại."""
+    if len(candidates) == 1:
+        return candidates[0]
+    top, runner_up = by_prominence(candidates)[:2]
+    if _pagerank(top) > 0 and _pagerank(top) >= DOMINANCE_RATIO * _pagerank(runner_up):
+        return top
+    return None
 
 
 @dataclass(frozen=True)
@@ -173,3 +197,63 @@ class EntityNameIndex:
         )
         best = ranked[0][0]
         return tuple(entity for score, entity in ranked if score >= best - 0.06)
+
+
+def _rule_name_matches(
+    question: str,
+    index: EntityNameIndex,
+    settings: ChatRetrievalSection,
+    *,
+    fuzzy: bool,
+) -> list[NameMatch]:
+    words = normalize(question).split()
+    ignore = {normalize(item) for item in settings.stopwords | set(settings.query_expansions)}
+    matches = index.exact_spans(
+        words, min_length=settings.min_token_length, ignored=ignore,
+        aliases=settings.entity_aliases, allow_fragments=True,
+    )
+    if not fuzzy:
+        return matches
+
+    occupied = {i for match in matches for i in range(match.start, match.end)}
+    terms = (
+        settings.general_relation_terms
+        | settings.follow_up_terms
+        | {term for intent in settings.relation_intents.values() for term in intent.terms}
+    )
+    for phrase in terms:
+        parts = normalize(phrase).split()
+        for start in range(len(words) - len(parts) + 1):
+            if words[start : start + len(parts)] == parts:
+                occupied.update(range(start, start + len(parts)))
+
+    start = 0
+    while start < len(words):
+        if start in occupied or words[start] in ignore or words[start].isdigit():
+            start += 1
+            continue
+        end = start + 1
+        while (
+            end < len(words)
+            and end not in occupied
+            and words[end] not in ignore
+            and not words[end].isdigit()
+        ):
+            end += 1
+        if end - start <= 4:
+            mention = " ".join(words[start:end])
+            candidates = index.close_names(mention)
+            if candidates:
+                neighbor = next((item for item in matches if item.end == start), None)
+                if neighbor and len(neighbor.candidates) == 1:
+                    joined_mention = " ".join(words[neighbor.start:end])
+                    combined = index.close_names(joined_mention)
+                    if combined == neighbor.candidates:
+                        matches[matches.index(neighbor)] = NameMatch(
+                            neighbor.start, end, joined_mention, combined,
+                        )
+                        start = end
+                        continue
+                matches.append(NameMatch(start, end, mention, candidates))
+        start = end
+    return sorted(matches, key=lambda match: match.start)

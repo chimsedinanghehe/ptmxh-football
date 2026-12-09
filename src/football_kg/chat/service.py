@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,9 +16,9 @@ from football_kg.chat.handlers import ChatContext, dispatch
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.understanding import (
     QuestionPlan,
-    SemanticClassification,
     classifier_input,
     deterministic_plan,
+    parse_classification,
     plan_from_semantic,
     understand_question,
 )
@@ -29,6 +30,42 @@ __all__ = ["ChatNotConfiguredError", "ChatProviderError", "ChatService"]
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _llm_logger() -> logging.Logger:
+    """Mỗi lần gọi model ghi câu hỏi và nguyên văn phản hồi vào outputs/logs/llm.log.
+
+    Xem trực tiếp: Get-Content outputs/logs/llm.log -Wait -Encoding utf8
+    Đổi file bằng CHAT_LLM_LOG=<đường dẫn>; CHAT_LLM_LOG rỗng thì tắt.
+    """
+    logger = logging.getLogger("football_kg.chat.llm")
+    if not logger.handlers:
+        logger.propagate = False
+        logger.setLevel(logging.INFO)
+        path = os.getenv("CHAT_LLM_LOG", str(PROJECT_ROOT / "outputs/logs/llm.log"))
+        if not path:
+            logger.addHandler(logging.NullHandler())
+            return logger
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        logger.addHandler(handler)
+    return logger
+
+
+def _log_llm_call(model: str, user_input: str, output: str, started: float) -> None:
+    try:
+        question = json.loads(user_input)["question"]
+        kind = "classifier"
+    except (ValueError, TypeError, KeyError):
+        found = re.search(r"LATEST QUESTION:\n(.*?)\n\n", user_input, re.S)
+        question = found[1] if found else user_input[:200]
+        kind = "writer"
+    answer = output.replace("\n", "\n     ")
+    _llm_logger().info(
+        "%s %s %.2fs\n  Q: %s\n  A: %s\n",
+        kind, model, time.perf_counter() - started, question, answer,
+    )
 
 
 class ChatService:
@@ -124,6 +161,7 @@ class ChatService:
         return self._client
 
     def _generate(self, instructions: str, user_input: str, max_tokens: int) -> str:
+        started = time.perf_counter()
         try:
             client = self._client_or_raise()
             config = self._provider_config_or_raise()
@@ -160,8 +198,10 @@ class ChatService:
         except ChatNotConfiguredError:
             raise
         except Exception as exc:
+            _log_llm_call(self.model, user_input, f"<lỗi> {exc}", started)
             raise ChatProviderError(f"Không thể nhận câu trả lời từ model: {exc}") from exc
 
+        _log_llm_call(self.model, user_input, answer or "<rỗng>", started)
         if not answer:
             raise ChatProviderError("Model trả về câu trả lời rỗng")
         return answer
@@ -187,14 +227,7 @@ class ChatService:
                     classifier_input(payload.message, settings, history),
                     256,
                 )
-                json_text = re.sub(r"\A```(?:json)?\s*|\s*```\Z", "", raw, flags=re.IGNORECASE)
-                # Model nhỏ hay ghi "seasons": null cho trường không dùng; null nghĩa là bỏ trống.
-                fields = json.loads(json_text)
-                if not isinstance(fields, dict):
-                    raise ValueError("Classifier output is not a JSON object")
-                semantic = SemanticClassification.model_validate(
-                    {key: value for key, value in fields.items() if value is not None},
-                )
+                semantic = parse_classification(raw)
                 return plan_from_semantic(semantic, payload, index, settings, history)
             except (ChatNotConfiguredError, ChatProviderError, ValueError) as exc:
                 LOGGER.warning("Chat semantic classifier unavailable (%s)", type(exc).__name__)

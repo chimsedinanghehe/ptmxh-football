@@ -1,0 +1,976 @@
+# Bộ câu hỏi đo tầng "hiểu câu hỏi" của chatbot — BẢN NHÁP, chờ duyệt nhãn.
+#
+# Mục đích: tách lỗi của LLM classifier và lỗi của rule. Mỗi câu chạy qua 3 đường
+# (rule-only, LLM thô, pipeline hybrid thật) rồi chấm theo cùng một nhãn gold.
+# Câu hỏi được viết độc lập với regex/từ khoá YAML hiện tại.
+#
+# Trường gold (chỉ chấm trường có ghi; gold ở meaning được case ghi đè):
+#   intent | intents     khoá relation_intents, analytics:<khoá>, hoặc SPECIAL_INTENTS.
+#                        intents: câu ghép, cần đủ mọi intent trong danh sách.
+#   entities             MỌI thực thể được nêu tên (hoặc suy ra từ history) mà plan phải
+#                        nhận diện. Tên chuẩn = cột `name` trong nodes.parquet.
+#   unresolved           cụm tên KHÔNG tồn tại trong đồ thị — plan không được gán nhầm
+#                        sang thực thể khác (phải báo không tìm thấy / hỏi lại).
+#   excluded             thực thể người dùng loại trừ ("trừ X", "không qua X").
+#   metric               degree | pagerank
+#   entity_type          Person | Club            (xếp hạng)
+#   descending           false = thấp → cao       (xếp hạng; mặc định true)
+#   limit                số kết quả người dùng yêu cầu
+#   exact_degree         tra cứu "có đúng N kết nối"
+#   detail               AnalyticsDetail (people_and_clubs, most_common_relation, ...)
+#   years                [từ, đến]; null = không giới hạn. Quy ước: "sau X" → [X, null],
+#                        "trước X" → [null, X], "năm X" → [X, X].  ← cần duyệt quy ước
+#   seasons              ["2022/23", ...]
+#   country              khoá trong COUNTRY_CUES (anh, y, duc, phap, my, hy lap, brazil,
+#                        tay ban nha, saudi arabia)
+#   compare_tenures      overlap | start_year
+#   time_question        true khi hỏi "khi nào / năm nào / bao lâu"
+#   wants_list           true khi yêu cầu liệt kê đầy đủ
+#   needs_clarification  true khi câu thiếu thông tin bắt buộc (không có history để suy ra)
+#   false_premise        true khi câu chứa giả định sai so với đồ thị. Plan vẫn phải đúng
+#                        intent/entity; câu trả lời phải bác bỏ giả định (chấm ở tầng answer).
+#
+# Trường phụ:
+#   style    standard | no_diacritics | synonym | reorder | english | mixed | nickname |
+#            typo | no_keyword | compound | follow_up | trap | short | colloquial |
+#            near_pair | noisy | temporal | season | country | limit | exclusion |
+#            negation | tenure | ambiguous_entity | nonexistent_entity | missing_info |
+#            false_premise | multi_turn | uncovered_relation | phrasing
+#   pair     nhóm các câu gần giống nhau nhưng khác intent.
+#   note     giải thích nhãn đã chắc chắn.
+#   review   nhãn CHƯA chắc — người duyệt cần chốt trước khi đóng băng.
+#
+# Quyết định đã chốt (2026-12-08):
+#   - "Ronaldo" đứng một mình → ambiguous_person (hỏi lại).
+#   - Câu không nêu chỉ số (quan trọng / ảnh hưởng / trung tâm) → metric_unspecified.
+#   - "Ai có nhiều đồng đội nhất?" → teammate_count.
+#   - "X hiện đang đá cho đội nào?" → played_for_club.
+#   - Tra chỉ số của 1 thực thể (PageRank của X, X có bao nhiêu kết nối, X đứng thứ mấy)
+#     → compare_metric.
+#   - Hỏi thông tin đồ thị không lưu (giá, chiều cao, phát ngôn, số áo, danh hiệu) → unknown.
+#   - Biệt danh: ưu tiên thấp, style nickname được báo cáo tách riêng khỏi điểm chính.
+#
+# Quy tắc: không sửa câu hỏi hay nhãn sau khi đã xem kết quả chạy.
+
+snapshot: 44f8ed7df757859b
+
+meanings:
+
+  # ---------------------------------------------------------------- quan hệ trực tiếp
+  - id: played_for
+    gold: {intent: played_for_club}
+    cases:
+      - {style: standard, entities: [Lionel Messi], q: "Messi từng chơi cho những CLB nào?"}
+      - {style: no_diacritics, entities: [Lionel Messi], q: "messi tung choi cho nhung clb nao"}
+      - {style: synonym, entities: [Neymar], q: "Neymar đã cập bến những đội bóng nào?"}
+      - {style: synonym, entities: [Erling Haaland], q: "Haaland gắn bó với những câu lạc bộ nào trong sự nghiệp?"}
+      - {style: reorder, entities: [Lionel Messi], q: "Những đội nào Messi từng chơi bóng cho?"}
+      - {style: reorder, entities: [Thierry Henry], q: "Trong sự nghiệp cầu thủ, các CLB của Thierry Henry là gì?"}
+      - {style: english, entities: [Neymar], q: "Which clubs has Neymar played for?"}
+      - {style: english, entities: [Erling Haaland], q: "haaland former clubs"}
+      - {style: mixed, entities: [Lionel Messi], q: "Messi từng play cho team nào?"}
+      - {style: nickname, entities: [Lionel Messi], q: "Leo từng khoác áo những đội nào?"}
+      - {style: nickname, entities: [Ronaldinho], q: "Ro vẩu từng đá ở những đâu?", note: "biệt danh tiếng Việt, chưa có alias"}
+      - {style: typo, entities: [Neymar], q: "Neymarr từng thi đâu cho clb nao?"}
+      - {style: no_keyword, entities: [Thierry Henry], q: "Sự nghiệp câu lạc bộ của Henry đi qua những nơi nào?"}
+      - {style: trap, entities: [Pep Guardiola], q: "Hồi còn là cầu thủ, Pep đã chơi cho đội nào?", note: "Pep chủ yếu là HLV — intent không được bị kéo về managed_club"}
+
+  - id: managed_club
+    gold: {intent: managed_club}
+    cases:
+      - {style: standard, entities: [Pep Guardiola], q: "Pep Guardiola từng dẫn dắt những CLB nào?"}
+      - {style: no_diacritics, entities: [Carlo Ancelotti], q: "ancelotti tung lam hlv nhung doi nao"}
+      - {style: synonym, entities: [José Mourinho], q: "Mourinho đã ngồi ghế nóng ở những câu lạc bộ nào?"}
+      - {style: synonym, entities: [Zinedine Zidane], q: "Zidane cầm quân những đội nào?"}
+      - {style: reorder, entities: [Carlo Ancelotti], q: "Những đội bóng mà Ancelotti làm huấn luyện viên là đội nào?"}
+      - {style: english, entities: [José Mourinho], q: "Which teams did Mourinho manage?"}
+      - {style: english, entities: [Pep Guardiola], q: "Pep coaching career clubs"}
+      - {style: mixed, entities: [Carlo Ancelotti], q: "Ancelotti từng làm coach cho club nào?"}
+      - {style: nickname, entities: [José Mourinho], q: "Mou từng dẫn dắt đội nào?", note: "Mou chưa có alias"}
+      - {style: nickname, entities: [Alex Ferguson], q: "Sir Alex đã huấn luyện những CLB nào?"}
+      - {style: typo, entities: [Pep Guardiola], q: "Pep Guardiolla huan luyen doi nao?"}
+      - {style: no_keyword, entities: [Zinedine Zidane], q: "Sau khi giải nghệ, Zidane đứng ở băng ghế chỉ đạo đội nào?"}
+
+  - id: teammates
+    gold: {intent: teammates}
+    cases:
+      - {style: standard, entities: [Kevin De Bruyne], q: "Ai từng là đồng đội của Kevin De Bruyne?"}
+      - {style: no_diacritics, entities: [Erling Haaland], q: "dong doi cua haaland la ai"}
+      - {style: synonym, entities: [Wayne Rooney], q: "Rooney từng sát cánh cùng những ai?"}
+      - {style: reorder, entities: [Cristiano Ronaldo], q: "Những cầu thủ nào từng chung đội với Cristiano Ronaldo?"}
+      - {style: english, entities: [Kevin De Bruyne], q: "Who were De Bruyne's teammates?"}
+      - {style: english, entities: [Erling Haaland], q: "Haaland played alongside whom?"}
+      - {style: mixed, entities: [Wayne Rooney], q: "Teammate của Rooney gồm những ai?"}
+      - {style: nickname, entities: [Kevin De Bruyne], q: "KDB từng đá cặp với những ai?", note: "KDB chưa có alias"}
+      - {style: nickname, entities: [Cristiano Ronaldo], q: "CR7 chơi cùng những ai?", note: "CR7 chưa có alias"}
+      - {style: no_keyword, entities: [Erling Haaland], q: "Ai từng ra sân cùng phía với Haaland?"}
+
+  - id: transfers
+    gold: {intent: transfers}
+    cases:
+      - {style: standard, entities: [Mohamed Salah], q: "Mohamed Salah từng chuyển nhượng đến những đội nào?"}
+      - {style: no_diacritics, entities: [Neymar], q: "neymar chuyen den clb nao"}
+      - {style: synonym, entities: [Zinedine Zidane], q: "Zidane được bán sang những CLB nào?"}
+      - {style: synonym, entities: [Mohamed Salah], q: "Salah đã được mua bởi những đội nào?"}
+      - {style: reorder, entities: [Neymar], q: "Đội nào đã chiêu mộ Neymar?"}
+      - {style: english, entities: [Mohamed Salah], q: "Where was Salah transferred to?"}
+      - {style: mixed, entities: [Zinedine Zidane], q: "Zidane có những thương vụ transfer nào?"}
+      - {style: no_keyword, entities: [Neymar, FC Barcelona], q: "Neymar rời Barcelona để đi đâu?", review: "có thể hiểu là played_for_club"}
+      - {style: trap, gold: {intent: unknown}, entities: [Neymar, Paris Saint-Germain FC], q: "Neymar đã chuyển đến PSG với giá bao nhiêu?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+
+  - id: loans
+    gold: {intent: loans}
+    cases:
+      - {style: standard, entities: [Mohamed Salah], q: "Salah từng được cho mượn ở những đội nào?"}
+      - {style: no_diacritics, entities: [Kevin De Bruyne], q: "de bruyne duoc cho muon o dau"}
+      - {style: synonym, entities: [Mohamed Salah], q: "Salah từng đi theo dạng hợp đồng mượn tới đâu?"}
+      - {style: reorder, entities: [Kevin De Bruyne], q: "Đội nào đã mượn De Bruyne?"}
+      - {style: english, entities: [Mohamed Salah], q: "Which clubs did Salah join on loan?"}
+      - {style: mixed, entities: [Kevin De Bruyne], q: "De Bruyne bị loan sang đội nào?"}
+      - {style: no_keyword, entities: [Thierry Henry, Arsenal F.C.], q: "Henry có quay lại Arsenal theo dạng ngắn hạn không?", review: "thực tế có (2012) nhưng đồ thị chỉ ghi LOANED_TO New York Red Bulls — false_premise theo đồ thị?"}
+      - {style: trap, entities: [Mohamed Salah, AS Roma], gold: {intent: unknown}, q: "Salah có muốn ở lại Roma không?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+
+  - id: coached_players
+    gold: {intent: coached_players}
+    cases:
+      - {style: standard, entities: [Pep Guardiola], q: "Pep Guardiola đã huấn luyện những cầu thủ nào?"}
+      - {style: no_diacritics, entities: [Carlo Ancelotti], q: "ancelotti da huan luyen cau thu nao"}
+      - {style: synonym, entities: [Pep Guardiola], q: "Những học trò của Pep là ai?"}
+      - {style: reorder, entities: [Erling Haaland], q: "Ai đã từng là thầy của Haaland?"}
+      - {style: reorder, entities: [Kevin De Bruyne], q: "Những HLV nào từng dẫn dắt De Bruyne?"}
+      - {style: english, entities: [Carlo Ancelotti], q: "Which players did Ancelotti coach?"}
+      - {style: mixed, entities: [Pep Guardiola], q: "Pep từng train những player nào?"}
+      - {style: trap, entities: [Lionel Messi], q: "HLV nào đã cho Messi ra mắt?", note: "'đã cho' chuẩn hoá thành 'da cho' giống 'đá cho'"}
+      - {style: trap, entities: [Erling Haaland, Manchester City F.C.], q: "Ai đã dẫn dắt Haaland ở Man City?", note: "CLB chỉ là phạm vi; vẫn hỏi HLV của cầu thủ"}
+
+  - id: conflicts
+    gold: {intent: conflicts}
+    cases:
+      - {style: standard, entities: [Alex Ferguson], q: "Alex Ferguson từng xung đột với ai?"}
+      - {style: no_diacritics, entities: [José Mourinho], q: "mourinho mau thuan voi ai"}
+      - {style: synonym, entities: [Zinedine Zidane], q: "Zidane từng va chạm với cầu thủ nào?"}
+      - {style: synonym, entities: [Alex Ferguson], q: "Sir Alex từng bất hoà với những ai?"}
+      - {style: english, entities: [José Mourinho], q: "Who did Mourinho clash with?"}
+      - {style: mixed, gold: {intent: ambiguous_person}, q: "Ronaldo có drama với ai không?", note: "đã chốt: Ronaldo đứng một mình → ambiguous_person"}
+      - {style: no_keyword, entities: [Alex Ferguson], q: "Ai từng bị Ferguson đuổi khỏi đội?"}
+      - {style: no_keyword, entities: [Zinedine Zidane], q: "Cú húc đầu của Zidane nhắm vào ai?"}
+
+  # ---------------------------------------------------------------- 2 thực thể
+  - id: path
+    gold: {intent: path}
+    cases:
+      - {style: standard, entities: [Lionel Messi, Neymar], q: "Tìm đường liên kết giữa Messi và Neymar."}
+      - {style: no_diacritics, entities: [Erling Haaland, Pep Guardiola], q: "duong di tu haaland den pep"}
+      - {style: synonym, entities: [Rivaldo, Ronaldinho], q: "Rivaldo và Ronaldinho được nối với nhau qua những ai?"}
+      - {style: english, entities: [Cristiano Ronaldo, Alex Ferguson], q: "How is Cristiano Ronaldo connected to Alex Ferguson?"}
+      - {style: english, entities: [Kevin De Bruyne, Erling Haaland], q: "shortest path De Bruyne Haaland"}
+      - {style: no_keyword, entities: [Thierry Henry, Lionel Messi], q: "Henry và Messi cách nhau mấy bước?"}
+
+  - id: relationship
+    gold: {intent: relationship}
+    cases:
+      - {style: standard, entities: [Lionel Messi, FC Barcelona], q: "Messi và Barcelona có quan hệ gì?"}
+      - {style: no_diacritics, entities: [Pep Guardiola, Manchester City F.C.], q: "pep va man city lien quan gi"}
+      - {style: english, entities: [Zinedine Zidane, Real Madrid CF], q: "What's the link between Zidane and Real Madrid?"}
+      - {style: nickname, entities: [Cristiano Ronaldo, Manchester United F.C.], q: "CR7 với Quỷ đỏ dính dáng gì nhau?", note: "CR7 và 'Quỷ đỏ' chưa có alias"}
+
+  - id: shared_club
+    gold: {intent: shared_club}
+    cases:
+      - {style: standard, entities: [Lionel Messi, Neymar], q: "Messi và Neymar từng cùng chơi cho CLB nào?"}
+      - {style: no_diacritics, entities: [Ronaldinho, Rivaldo], q: "ronaldinho va rivaldo chung clb nao"}
+      - {style: synonym, entities: [Thierry Henry, Lionel Messi], q: "Henry và Messi có từng chung màu áo không?"}
+      - {style: reorder, entities: [Rivaldo, Ronaldinho], q: "Đội nào có cả Rivaldo lẫn Ronaldinho?"}
+      - {style: english, entities: [Lionel Messi, Neymar], q: "Which club did Messi and Neymar both play for?"}
+      - {style: mixed, gold: {intent: ambiguous_person}, q: "Ronaldo với Rooney từng cùng team nào?", review: "đã chốt Ronaldo → ambiguous_person; nhưng có Rooney làm ngữ cảnh — có nên chấp nhận Cristiano?"}
+      - {style: no_keyword, entities: [Lionel Messi, Thierry Henry], q: "Messi và Henry gặp nhau ở đâu trong sự nghiệp?"}
+
+  # ---------------------------------------------------------------- đếm và chỉ số
+  - id: teammate_count
+    gold: {intent: teammate_count}
+    cases:
+      - {style: standard, entities: [Kevin De Bruyne], q: "De Bruyne có bao nhiêu đồng đội?"}
+      - {style: no_diacritics, entities: [Erling Haaland], q: "haaland co bao nhieu dong doi"}
+      - {style: synonym, entities: [Wayne Rooney], q: "Số lượng người từng chơi cùng Rooney là bao nhiêu?"}
+      - {style: english, entities: [Kevin De Bruyne], q: "How many teammates does De Bruyne have?"}
+      - {style: mixed, entities: [Erling Haaland], q: "Đếm số teammate của Haaland."}
+      - {style: trap, q: "Ai có nhiều đồng đội nhất?", note: "đã chốt: teammate_count trên toàn đồ thị"}
+
+  - id: ranking
+    gold: {intent: metric_ranking}
+    cases:
+      - {style: standard, metric: pagerank, entity_type: Person, limit: 5, q: "Top 5 cầu thủ có PageRank cao nhất?"}
+      - {style: standard, metric: degree, entity_type: Person, q: "Những người có nhiều kết nối nhất là ai?"}
+      - {style: no_diacritics, metric: degree, entity_type: Club, q: "clb nao co nhieu ket noi nhat"}
+      - {style: synonym, metric: pagerank, q: "Ai có tầm ảnh hưởng lớn nhất trong đồ thị theo PageRank?"}
+      - {style: reorder, metric: degree, entity_type: Club, q: "Xếp các CLB theo số kết nối từ cao xuống thấp."}
+      - {style: english, metric: degree, q: "Who has the most connections?"}
+      - {style: english, metric: pagerank, limit: 10, q: "Top 10 nodes by PageRank"}
+      - {style: mixed, metric: degree, entity_type: Person, q: "Top player có degree cao nhất là ai?"}
+      - {style: no_keyword, gold: {intent: metric_unspecified}, q: "Ai là người ở trung tâm mạng lưới?", note: "đã chốt: không nêu chỉ số → hỏi lại"}
+      - {style: no_keyword, gold: {intent: metric_unspecified}, q: "Ai là người quan trọng nhất trong mạng lưới?", note: "đã chốt"}
+      - {style: standard, metric: degree, entity_type: Person, descending: false, q: "Những cầu thủ ít kết nối nhất là ai?"}
+      - {style: no_keyword, metric: degree, entity_type: Person, exact_degree: 3, q: "Cầu thủ nào có đúng 3 kết nối?"}
+
+  - id: compare_metric
+    gold: {intent: compare_metric}
+    cases:
+      - {style: standard, metric: pagerank, entities: [Lionel Messi, Cristiano Ronaldo], q: "So sánh PageRank của Messi và Cristiano Ronaldo."}
+      - {style: no_diacritics, metric: degree, entities: [Pep Guardiola, José Mourinho], q: "so sanh so ket noi cua pep va mourinho"}
+      - {style: synonym, metric: degree, entities: [FC Barcelona, Real Madrid CF], q: "Barcelona hay Real Madrid có nhiều kết nối hơn?"}
+      - {style: no_keyword, gold: {intent: metric_unspecified}, entities: [Lionel Messi, Pep Guardiola], q: "Messi quan trọng hơn Pep không?", note: "đã chốt: không nêu chỉ số → hỏi lại"}
+      - {style: english, metric: pagerank, entities: [Erling Haaland, Kevin De Bruyne], q: "Is Haaland's PageRank higher than De Bruyne's?"}
+      - {style: mixed, metric: degree, entities: [Manchester United F.C., Manchester City F.C.], q: "Man Utd vs Man City, đội nào degree cao hơn?"}
+      - {style: nickname, metric: degree, entities: [Manchester United F.C., Liverpool F.C.], q: "MU và Liverpool đội nào nhiều liên kết hơn?", note: "'MU' dài 2 ký tự, dưới min_token_length"}
+      - {style: reorder, metric: pagerank, entities: [Neymar, Lionel Messi], q: "Giữa Neymar và Messi, ai có PageRank thấp hơn?"}
+
+  - id: analytics
+    cases:
+      - {style: standard, gold: {intent: "analytics:overview"}, q: "Đồ thị có bao nhiêu đỉnh và bao nhiêu cạnh?"}
+      - {style: no_diacritics, gold: {intent: "analytics:overview"}, q: "co bao nhieu dinh"}
+      - {style: english, gold: {intent: "analytics:overview"}, q: "How many nodes are in the graph?"}
+      - {style: synonym, gold: {intent: "analytics:overview", detail: people_and_clubs}, q: "Mạng lưới có tổng cộng bao nhiêu người và câu lạc bộ?"}
+      - {style: standard, gold: {intent: "analytics:relation_counts", detail: most_common_relation}, q: "Loại quan hệ nào xuất hiện nhiều nhất?"}
+      - {style: english, gold: {intent: "analytics:relation_counts", detail: most_common_relation}, q: "What is the most common relationship type?"}
+      - {style: standard, gold: {intent: "analytics:community", detail: largest_community}, q: "Cộng đồng lớn nhất trong đồ thị gồm những ai?"}
+      - {style: synonym, gold: {intent: "analytics:community"}, q: "Nhóm cầu thủ gắn kết chặt nhất là nhóm nào?", review: "gắn kết chặt nhất ≠ lớn nhất — community có trả lời được không?"}
+      - {style: standard, gold: {intent: "analytics:network_shape", detail: diameter}, q: "Đường kính của đồ thị là bao nhiêu?"}
+      - {style: no_keyword, gold: {intent: "analytics:network_shape"}, q: "Hai người bất kỳ trong mạng cách nhau trung bình mấy bước?", review: "detail là small_world hay diameter?"}
+
+  - id: snapshot_date
+    gold: {intent: snapshot_date}
+    cases:
+      - {style: standard, q: "Dữ liệu được cập nhật đến khi nào?"}
+      - {style: no_diacritics, q: "du lieu moi nhat la ngay nao"}
+      - {style: synonym, q: "Snapshot này được tạo lúc nào?"}
+      - {style: english, q: "How up to date is this data?"}
+      - {style: no_keyword, q: "Thông tin này có còn mới không?"}
+      - {style: trap, gold: {intent: played_for_club}, entities: [Erling Haaland], q: "Haaland hiện đang đá cho đội nào?", note: "đã chốt: played_for_club"}
+
+  # ---------------------------------------------------------------- ngoài phạm vi
+  - id: out_of_scope
+    cases:
+      - {style: standard, gold: {intent: match_statistics}, q: "Tỷ số trận chung kết Champions League 2011 là bao nhiêu?"}
+      - {style: synonym, gold: {intent: match_statistics}, entities: [Erling Haaland], q: "Haaland ghi được bao nhiêu bàn mùa trước?"}
+      - {style: english, gold: {intent: match_statistics}, entities: [Lionel Messi, FC Barcelona], q: "How many goals did Messi score for Barcelona?"}
+      - {style: trap, gold: {intent: match_statistics}, entities: [Erling Haaland, Manchester City F.C.], q: "Haaland đã đá bao nhiêu trận cho Man City?", note: "'đã đá ... cho' giống từ khoá played_for"}
+      - {style: standard, gold: {intent: unknown}, q: "Thời tiết Hà Nội hôm nay thế nào?"}
+      - {style: english, gold: {intent: unknown}, q: "Write me a poem about football."}
+      - {style: trap, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi cao bao nhiêu?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: trap, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi từng muốn chơi cho đội nào?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+
+  # ---------------------------------------------------------------- câu ghép
+  - id: compound
+    cases:
+      - {style: compound, gold: {intents: [played_for_club, teammates]}, entities: [Erling Haaland], q: "Haaland chơi cho đội nào và đồng đội là ai?"}
+      - {style: compound, gold: {intents: [managed_club, coached_players]}, entities: [Pep Guardiola], q: "Pep dẫn dắt CLB nào và huấn luyện những cầu thủ nào?"}
+      - {style: compound, gold: {intents: [transfers, loans]}, entities: [Mohamed Salah], q: "Salah được bán và cho mượn tới những đâu?"}
+      - {style: compound, gold: {intents: [played_for_club, conflicts]}, entities: [Zinedine Zidane], q: "Zidane đá cho đội nào, từng xung đột với ai?"}
+      - {style: compound, gold: {intents: [played_for_club, managed_club]}, entities: [Thierry Henry], q: "Henry vừa là cầu thủ vừa là HLV ở những CLB nào?", review: "hỏi hợp (cả hai) hay giao (CLB vừa đá vừa dẫn dắt — Monaco)?"}
+      - {style: english, gold: {intents: [played_for_club, transfers]}, entities: [Neymar], q: "Which clubs did Neymar play for and where was he transferred?"}
+
+  # ---------------------------------------------------------------- nối tiếp (1 lượt history)
+  - id: follow_up
+    cases:
+      - style: follow_up
+        gold: {intent: played_for_club, entities: [Neymar]}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "Còn Neymar thì sao?"
+      - style: follow_up
+        gold: {intent: played_for_club, entities: [Neymar]}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "Neymar thì sao?"
+      - style: follow_up
+        gold: {intent: played_for_club, entities: [Neymar]}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "What about Neymar?"
+      - style: follow_up
+        gold: {intent: transfers, entities: [Neymar]}
+        history:
+          - {role: user, content: "Neymar từng chơi cho những đội nào?"}
+          - {role: assistant, content: "Neymar từng chơi cho Santos FC, FC Barcelona, Paris Saint-Germain FC và Al Hilal SFC."}
+        q: "Anh ta chuyển nhượng đến đâu?"
+      - style: follow_up
+        gold: {intent: managed_club, entities: [Pep Guardiola]}
+        history:
+          - {role: user, content: "Pep Guardiola từng chơi cho đội nào?"}
+          - {role: assistant, content: "Pep Guardiola từng chơi cho FC Barcelona, Brescia Calcio và AS Roma."}
+        q: "Thế ông ấy làm HLV ở đâu?"
+      - style: follow_up
+        gold: {intent: teammates, entities: [Erling Haaland]}
+        history:
+          - {role: user, content: "Haaland từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Erling Haaland từng chơi cho Molde FK, FC Red Bull Salzburg, Borussia Dortmund và Manchester City F.C."}
+        q: "He played with whom?"
+      - style: follow_up
+        gold: {intent: conflicts, entities: [Alex Ferguson]}
+        history:
+          - {role: user, content: "Alex Ferguson dẫn dắt những CLB nào?"}
+          - {role: assistant, content: "Alex Ferguson từng dẫn dắt East Stirlingshire F.C., St Mirren F.C. và Manchester United F.C."}
+        q: "Ông ta từng cãi nhau với ai?"
+      - style: follow_up
+        gold: {intent: metric_ranking, metric: pagerank, entity_type: Person, limit: 5}
+        history:
+          - {role: user, content: "Top 5 cầu thủ có nhiều kết nối nhất?"}
+          - {role: assistant, content: "Năm cầu thủ có nhiều kết nối nhất là ..."}
+        q: "Còn theo PageRank thì sao?"
+      - style: follow_up
+        gold: {intent: reverse_ranking}
+        history:
+          - {role: user, content: "Top 5 cầu thủ có PageRank cao nhất?"}
+          - {role: assistant, content: "1. ... 2. ... 3. ... 4. ... 5. ..."}
+        q: "Đảo ngược lại đi."
+      - style: follow_up
+        gold: {intent: ambiguous_person}
+        note: "đã chốt: Ronaldo → ambiguous_person"
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "Còn Ronaldo?"
+
+  # ================================================================ MỞ RỘNG (đợt 2)
+
+  # ---------------------------------------------------------------- câu cực ngắn, đời thường
+  - id: short_colloquial
+    cases:
+      - {style: short, gold: {intent: relationship}, entities: [Lionel Messi], q: "Messi?", review: "chỉ một tên — relationship hay needs_clarification?"}
+      - {style: short, gold: {intent: played_for_club}, entities: [Thierry Henry], q: "clb của henry"}
+      - {style: short, gold: {intent: played_for_club}, entities: [Didier Drogba], q: "đội cũ của Drogba"}
+      - {style: short, gold: {intent: managed_club}, entities: [Jürgen Klopp], q: "Klopp dẫn đội nào"}
+      - {style: short, gold: {intent: managed_club}, entities: [Arsenal F.C.], q: "hlv của Arsenal?"}
+      - {style: short, gold: {intent: coached_players}, entities: [Frank Lampard], q: "Lampard, học trò?"}
+      - {style: short, gold: {intent: teammates}, entities: [Karim Benzema], q: "Benzema đồng đội"}
+      - {style: short, gold: {intent: loans}, entities: [Emiliano Martínez], q: "mượn: Emiliano Martínez"}
+      - {style: short, gold: {intent: metric_ranking, metric: pagerank}, q: "top pagerank"}
+      - {style: short, gold: {intent: "analytics:overview"}, q: "bao nhiêu node?"}
+      - {style: short, gold: {intent: snapshot_date}, q: "data mới chưa?"}
+      - {style: short, gold: {intent: conflicts}, entities: [Eric Cantona], q: "Cantona gây gổ ai?"}
+      - {style: short, gold: {intent: transfers}, entities: [David Beckham], q: "Beckham chuyển đi đâu"}
+      - {style: short, gold: {intent: relationship}, entities: [Steven Gerrard, Liverpool F.C.], q: "Gerrard x Liverpool"}
+      - {style: short, gold: {intent: relationship}, entities: [Frank Lampard, Didier Drogba], q: "Lampard ↔ Drogba"}
+      - {style: short, gold: {intent: teammate_count}, entities: [Karim Benzema], q: "số đồng đội Benzema"}
+      - {style: short, gold: {intent: "analytics:community"}, q: "mấy cộng đồng?"}
+      - {style: short, gold: {intent: "analytics:relation_counts", detail: most_common_relation}, q: "loại quan hệ phổ biến nhất"}
+      - {style: short, gold: {intent: relationship}, entities: [Xavi Simons], q: "Xavi Simons?"}
+      - {style: short, gold: {intent: played_for_club}, entities: [Lieke Martens], q: "Martens chơi đâu"}
+      - {style: short, gold: {intent: managed_club}, entities: [Wayne Rooney], q: "Rooney hlv"}
+      - {style: short, gold: {intent: coached_players}, entities: [Vinícius Júnior], q: "thầy của Vinícius"}
+      - {style: short, gold: {intent: relationship}, entities: [Jürgen Klopp, Pep Guardiola], q: "Pep vs Klopp", review: "'vs' có thể là so sánh → metric_unspecified"}
+      - {style: short, gold: {intent: unknown}, q: "cảm ơn nhé"}
+      - {style: short, gold: {intent: unknown}, q: "ok"}
+      - {style: short, gold: {intent: unknown}, q: "hello"}
+      - {style: short, gold: {intent: unknown}, q: "giúp tôi với", review: "unknown hay needs_clarification?"}
+      - {style: colloquial, gold: {intent: "analytics:overview"}, q: "đồ thị to cỡ nào vậy"}
+      - {style: colloquial, gold: {intent: metric_ranking, metric: degree, descending: false}, q: "ai ít liên kết nhất vậy"}
+      - {style: colloquial, gold: {intent: played_for_club}, entities: [Arsène Wenger], q: "ủa Wenger từng đá bóng hả?"}
+      - {style: colloquial, gold: {intent: managed_club}, entities: [José Mourinho], q: "ê bot, ông Mourinho cầm bao nhiêu đội rồi?", note: "đếm số đội vẫn là managed_club"}
+      - {style: colloquial, gold: {intent: played_for_club}, entities: [Bruno Fernandes], q: "cho hỏi tí, Bruno Fernandes đá ở đâu vậy"}
+      - {style: colloquial, gold: {intent: played_for_club}, entities: [Vinícius Júnior], q: "Vini Jr từng chơi cho ai thế"}
+      - {style: colloquial, gold: {intent: managed_club}, entities: [Gary Neville], q: "gary neville làm hlv ko"}
+      - {style: colloquial, gold: {intent: managed_club}, entities: [Carlo Ancelotti, Real Madrid CF], q: "Ancelotti về Real mấy lần rồi nhỉ"}
+      - {style: colloquial, gold: {intent: conflicts}, entities: [Alex Ferguson], q: "ông Ferguson hồi xưa có gây sự với ai ko"}
+      - {style: colloquial, gold: {intent: transfers}, entities: [Karim Benzema], q: "Benzema bị mua về đâu thế bạn"}
+      - {style: colloquial, gold: {intent: teammates}, entities: [Wayne Rooney], q: "hồi đó Rooney đá chung với mấy ông nào"}
+
+  # ---------------------------------------------------------------- cặp câu gần giống, khác intent
+  - id: near_pairs
+    cases:
+      - {style: near_pair, pair: p01, gold: {intent: coached_players}, entities: [Pep Guardiola], q: "Pep dẫn dắt ai?"}
+      - {style: near_pair, pair: p01, gold: {intent: managed_club}, entities: [Pep Guardiola], q: "Pep dẫn dắt đội nào?"}
+      - {style: near_pair, pair: p01, gold: {intent: coached_players}, entities: [Pep Guardiola], q: "Ai dẫn dắt Pep?", note: "chiều ngược: HLV của Pep"}
+      - {style: near_pair, pair: p02, gold: {intent: coached_players}, entities: [Erling Haaland], q: "Ai dẫn dắt Haaland?"}
+      - {style: near_pair, pair: p02, gold: {intent: managed_club}, entities: [Arsenal F.C.], q: "Ai dẫn dắt Arsenal?"}
+      - {style: near_pair, pair: p03, gold: {intent: transfers}, entities: [Mohamed Salah], q: "Salah chuyển tới đâu?"}
+      - {style: near_pair, pair: p03, gold: {intent: loans}, entities: [Mohamed Salah], q: "Salah được mượn tới đâu?"}
+      - {style: near_pair, pair: p03, gold: {intent: played_for_club}, entities: [Mohamed Salah], q: "Salah chơi ở đâu?"}
+      - {style: near_pair, pair: p04, gold: {intent: teammate_count}, entities: [Karim Benzema], q: "Benzema có bao nhiêu đồng đội?"}
+      - {style: near_pair, pair: p04, gold: {intent: teammates}, entities: [Karim Benzema], q: "Đồng đội của Benzema là ai?"}
+      - {style: near_pair, pair: p04, gold: {intent: compare_metric, metric: degree}, entities: [Karim Benzema], q: "Benzema có bao nhiêu kết nối?", note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"}
+      - {style: near_pair, pair: p04, gold: {intent: played_for_club}, entities: [Karim Benzema], q: "Benzema có bao nhiêu CLB?"}
+      - {style: near_pair, pair: p05, gold: {intent: metric_ranking, metric: pagerank}, q: "Ai có PageRank cao nhất?"}
+      - {style: near_pair, pair: p05, gold: {intent: compare_metric, metric: pagerank}, entities: [Lionel Messi], q: "PageRank của Messi là bao nhiêu?", note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"}
+      - {style: near_pair, pair: p05, gold: {intent: unknown}, q: "PageRank là gì?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: near_pair, pair: p06, gold: {intent: "analytics:overview"}, q: "Đồ thị có bao nhiêu cạnh?"}
+      - {style: near_pair, pair: p06, gold: {intent: "analytics:relation_counts", detail: most_common_relation}, q: "Loại cạnh nào nhiều nhất?"}
+      - {style: near_pair, pair: p06, gold: {intent: "analytics:community"}, q: "Đồ thị có bao nhiêu cộng đồng?"}
+      - {style: near_pair, pair: p07, gold: {intent: shared_club}, entities: [Karim Benzema, Vinícius Júnior], q: "Benzema và Vinícius chung đội nào?"}
+      - {style: near_pair, pair: p07, gold: {intent: teammates}, entities: [Karim Benzema, Vinícius Júnior], q: "Benzema và Vinícius có phải đồng đội không?"}
+      - {style: near_pair, pair: p07, gold: {intent: path}, entities: [Karim Benzema, Vinícius Júnior], q: "Benzema và Vinícius nối với nhau thế nào?"}
+      - {style: near_pair, pair: p07, gold: {intent: compare_metric, metric: degree}, entities: [Karim Benzema, Vinícius Júnior], q: "So sánh Benzema và Vinícius theo số kết nối."}
+      - {style: near_pair, pair: p08, gold: {intent: played_for_club, time_question: true}, entities: [Zinedine Zidane, Real Madrid CF], q: "Zidane đá cho Real năm nào?"}
+      - {style: near_pair, pair: p08, gold: {intent: managed_club, time_question: true}, entities: [Zinedine Zidane, Real Madrid CF], q: "Zidane dẫn dắt Real năm nào?"}
+      - {style: near_pair, pair: p08, gold: {intent: transfers, time_question: true}, entities: [Zinedine Zidane, Real Madrid CF], q: "Zidane chuyển tới Real năm nào?"}
+      - {style: near_pair, pair: p09, gold: {intent: match_statistics}, entities: [Erling Haaland], q: "Haaland ghi bao nhiêu bàn?"}
+      - {style: near_pair, pair: p09, gold: {intent: played_for_club}, entities: [Erling Haaland], q: "Haaland có bao nhiêu CLB cũ?"}
+      - {style: near_pair, pair: p10, gold: {intent: metric_ranking, metric: degree, entity_type: Club, limit: 5}, q: "Top 5 CLB nhiều kết nối nhất"}
+      - {style: near_pair, pair: p10, gold: {intent: played_for_club, limit: 5}, entities: [Rivaldo], q: "5 CLB Rivaldo từng chơi"}
+      - {style: near_pair, pair: p11, gold: {intent: played_for_club}, entities: [Atlético Madrid], q: "Ai đã đá cho Atlético Madrid?"}
+      - {style: near_pair, pair: p11, gold: {intent: managed_club}, entities: [Atlético Madrid], q: "Ai đã dẫn dắt Atlético Madrid?"}
+      - {style: near_pair, pair: p11, gold: {intent: transfers}, entities: [Atlético Madrid], q: "Atlético Madrid đã mua những ai?"}
+      - {style: near_pair, pair: p11, gold: {intent: loans}, entities: [Atlético Madrid], q: "Atlético Madrid từng mượn những cầu thủ nào?", review: "đồ thị chỉ có chiều cầu thủ → CLB nhận mượn"}
+      - {style: near_pair, pair: p12, gold: {intent: conflicts}, entities: [Alex Ferguson, David Beckham], q: "Ferguson và Beckham có mâu thuẫn không?"}
+      - {style: near_pair, pair: p12, gold: {intent: relationship}, entities: [Alex Ferguson, David Beckham], q: "Ferguson và Beckham có liên hệ gì?"}
+      - {style: near_pair, pair: p12, gold: {intent: coached_players}, entities: [Alex Ferguson, David Beckham], q: "Ferguson có huấn luyện Beckham không?"}
+      - {style: near_pair, pair: p13, gold: {intent: snapshot_date}, entities: [Erling Haaland], q: "Dữ liệu về Haaland cập nhật đến bao giờ?", review: "snapshot_date áp cho cả đồ thị, có entity thì sao?"}
+      - {style: near_pair, pair: p13, gold: {intent: transfers, time_question: true}, entities: [Erling Haaland, Manchester City F.C.], q: "Haaland gia nhập Man City khi nào?", review: "transfers hay played_for_club?"}
+      - {style: near_pair, pair: p14, gold: {intent: managed_club, wants_list: true}, entities: [José Mourinho], q: "Liệt kê các đội Mourinho dẫn dắt."}
+      - {style: near_pair, pair: p14, gold: {intent: managed_club}, entities: [José Mourinho], q: "Mourinho dẫn dắt bao nhiêu đội?"}
+      - {style: near_pair, pair: p14, gold: {intent: managed_club, time_question: true}, entities: [José Mourinho], q: "Mourinho dẫn dắt đội nào lâu nhất?", review: "cần so thời gian — hệ thống có hỗ trợ không?"}
+      - {style: near_pair, pair: p15, gold: {intent: relationship}, entities: [Frank Lampard, Didier Drogba], q: "Lampard và Drogba có quan hệ gì?"}
+      - {style: near_pair, pair: p15, gold: {intent: path}, entities: [Frank Lampard, Didier Drogba], q: "Lampard đến Drogba qua mấy bước?"}
+      - {style: near_pair, pair: p15, gold: {intent: shared_club}, entities: [Frank Lampard, Didier Drogba], q: "Lampard và Drogba từng chung CLB nào?"}
+      - {style: near_pair, pair: p16, gold: {intent: conflicts}, entities: [Eric Cantona, Manchester United F.C.], q: "Cantona từng gây chuyện với ai ở MU?"}
+      - {style: near_pair, pair: p16, gold: {intent: teammates}, entities: [Eric Cantona, Manchester United F.C.], q: "Cantona từng chơi cùng ai ở MU?"}
+      - {style: near_pair, pair: p17, gold: {intent: played_for_club}, entities: [FC Bayern Munich], q: "Ai từng chơi ở Bayern?"}
+      - {style: near_pair, pair: p17, gold: {intent: played_for_club}, entities: [Pep Guardiola, FC Bayern Munich], q: "Pep từng chơi ở Bayern?", note: "đồ thị có PLAYED_FOR Pep → Bayern"}
+      - {style: near_pair, pair: p17, gold: {intent: managed_club}, entities: [Pep Guardiola, FC Bayern Munich], q: "Pep từng làm việc ở Bayern?", review: "'làm việc' — managed_club hay relationship?"}
+
+  # ---------------------------------------------------------------- từ khoá gây nhiễu
+  - id: noisy_keywords
+    cases:
+      - {style: noisy, gold: {intent: unknown}, q: "Đường đi đến sân Camp Nou thế nào?", note: "'đường đi' là chỉ đường thật"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi có liên hệ với nhãn hàng nào?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: noisy, gold: {intent: match_statistics}, entities: [Lionel Messi], q: "Top 5 bàn thắng đẹp nhất của Messi?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Karim Benzema, Vinícius Júnior], q: "So sánh lối chơi của Benzema và Vinícius.", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Manchester City F.C.], q: "Mạng lưới tuyển trạch của Man City mạnh không?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Liverpool F.C.], q: "Cộng đồng fan Liverpool ở Việt Nam đông không?"}
+      - {style: noisy, gold: {intent: match_statistics}, entities: [Chelsea F.C.], q: "Ai đã đá phạt đền cho Chelsea trong chung kết 2012?"}
+      - {style: noisy, gold: {intent: coached_players}, entities: [Pep Guardiola], q: "Pep đã cho bao nhiêu cầu thủ trẻ ra mắt?", review: "ra mắt ≈ huấn luyện?"}
+      - {style: noisy, gold: {intent: relationship}, entities: [Jürgen Klopp, Pep Guardiola], q: "Klopp có chơi thân với Pep không?", review: "'chơi' ≠ thi đấu; relationship?"}
+      - {style: noisy, gold: {intent: match_statistics}, entities: [Frank Lampard, Chelsea F.C.], q: "Lampard có bao nhiêu bàn cho Chelsea?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Thierry Henry], q: "Henry chơi đàn guitar không?"}
+      - {style: noisy, gold: {intent: relationship}, entities: [Mikel Arteta, Pep Guardiola], q: "Arteta từng làm việc cùng Pep không?", note: "đồ thị có ASSISTANT_TO"}
+      - {style: noisy, gold: {intent: compare_metric, metric: degree}, entities: [Lionel Messi], q: "Bậc của Messi trong đồ thị là bao nhiêu?", note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"}
+      - {style: noisy, gold: {intent: played_for_club}, entities: [Thierry Henry], q: "Đỉnh cao sự nghiệp của Henry là ở CLB nào?", review: "câu chủ quan; 'đỉnh' trùng từ chỉ node"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Real Madrid CF, FC Barcelona], q: "Cạnh tranh giữa Real và Barcelona gay gắt cỡ nào?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Manchester City F.C.], q: "Ai là người kết nối hàng tiền vệ Man City?"}
+      - {style: noisy, gold: {intent: loans}, entities: [Liverpool F.C., Chelsea F.C.], q: "Liverpool mượn ai từ Chelsea?", review: "đồ thị không ghi CLB cho mượn"}
+      - {style: noisy, gold: {intent: unknown}, entities: [José Mourinho, Rafael Benítez], q: "Mourinho nói gì về Benítez?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: noisy, gold: {intent: compare_metric, metric: degree}, entities: [Real Madrid CF], q: "Real Madrid có bao nhiêu đỉnh nối tới?", note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"}
+      - {style: noisy, gold: {intent: match_statistics}, q: "Ai đang đứng đầu bảng xếp hạng Premier League?"}
+      - {style: noisy, gold: {intent: transfers}, entities: [Mohamed Salah, Liverpool F.C.], q: "Đội nào đã bán Salah cho Liverpool?"}
+      - {style: noisy, gold: {intent: unknown}, q: "Vụ chuyển nhượng kỷ lục thế giới là của ai?", note: "đồ thị không có phí chuyển nhượng"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi có cho ai mượn tiền không?"}
+      - {style: noisy, gold: {intent: teammates}, entities: [Karim Benzema, Real Madrid CF], q: "Ai đá cặp tiền đạo với Benzema ở Real?"}
+      - {style: noisy, gold: {intent: conflicts}, entities: [Zinedine Zidane], q: "Zidane có đá ai không?", review: "'đá' = hành vi; conflicts?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [FC Barcelona], q: "Ai mặc áo số 10 ở Barcelona?"}
+      - {style: noisy, gold: {intent: match_statistics}, q: "Trận derby Manchester gần nhất tỷ số mấy?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [Carlo Ancelotti], q: "Ancelotti có đứng đầu bảng xếp hạng HLV xuất sắc không?"}
+      - {style: noisy, gold: {intent: unknown}, q: "Liệt kê các bước để trở thành HLV bóng đá."}
+      - {style: noisy, gold: {intent: played_for_club}, entities: [Manchester United F.C., Real Madrid CF], q: "Cầu thủ nào từng đá cho cả MU và Real?", review: "giao 2 CLB — hệ thống có hỗ trợ?"}
+      - {style: noisy, gold: {intent: unknown}, q: "Top 10 sân vận động lớn nhất thế giới?"}
+      - {style: noisy, gold: {intent: unknown}, entities: [José Mourinho], q: "Mourinho có bao nhiêu danh hiệu?"}
+
+  # ---------------------------------------------------------------- điều kiện thời gian
+  - id: temporal
+    cases:
+      - {style: temporal, gold: {intent: played_for_club, years: [2009, 2018]}, entities: [Cristiano Ronaldo], q: "Cristiano Ronaldo chơi cho đội nào từ 2009 đến 2018?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2004, 2007]}, entities: [José Mourinho], q: "Giai đoạn 2004–2007 Mourinho dẫn dắt ai?", review: "'dẫn dắt ai' + giai đoạn: managed_club hay coached_players?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2015, null]}, entities: [Carlo Ancelotti], q: "Sau năm 2015, Ancelotti cầm quân những đội nào?"}
+      - {style: temporal, gold: {intent: played_for_club, years: [null, 2000]}, entities: [Zinedine Zidane], q: "Trước 2000 Zidane đá cho đâu?"}
+      - {style: temporal, gold: {intent: played_for_club, years: [2010, 2010]}, entities: [Thierry Henry], q: "Năm 2010 Henry ở CLB nào?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2013, 2016]}, entities: [Pep Guardiola], q: "Between 2013 and 2016, which club did Pep manage?"}
+      - {style: temporal, gold: {intent: played_for_club, years: [1990, 1999]}, entities: [Rivaldo], q: "Thập niên 90 Rivaldo khoác áo những đội nào?", review: "'thập niên 90' → [1990, 1999]?"}
+      - {style: temporal, gold: {intent: played_for_club, time_question: true}, entities: [Mohamed Salah], q: "Đầu sự nghiệp Salah chơi ở đâu?", review: "không có năm — chỉ time_question?"}
+      - {style: temporal, gold: {intent: managed_club, time_question: true}, entities: [José Mourinho], q: "Lần gần nhất Mourinho dẫn dắt đội nào?"}
+      - {style: temporal, gold: {intent: managed_club, time_question: true}, entities: [Carlo Ancelotti, Real Madrid CF], q: "Ancelotti dẫn dắt Real Madrid những năm nào?"}
+      - {style: temporal, gold: {intent: played_for_club, time_question: true}, entities: [Cristiano Ronaldo, Manchester United F.C.], q: "Cristiano Ronaldo rời MU năm nào?"}
+      - {style: temporal, gold: {intent: played_for_club, years: [2017, null]}, entities: [Mohamed Salah], q: "Từ 2017 tới nay Salah ở đâu?"}
+      - {style: temporal, gold: {intent: played_for_club, time_question: true}, entities: [Thierry Henry, Arsenal F.C.], q: "Henry ở Arsenal bao lâu?"}
+      - {style: temporal, gold: {intent: managed_club, time_question: true}, entities: [Jürgen Klopp, Liverpool F.C.], q: "Klopp đến Liverpool khi nào?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2005, 2005]}, entities: [Chelsea F.C.], q: "Ai dẫn dắt Chelsea năm 2005?"}
+      - {style: temporal, gold: {intent: played_for_club, years: [2003, 2009]}, entities: [Manchester United F.C.], q: "Những ai chơi cho MU trong khoảng 2003-2009?"}
+      - {style: temporal, gold: {intent: played_for_club}, entities: [Kevin De Bruyne], q: "Trong 5 năm gần đây De Bruyne thuộc biên chế đội nào?", review: "năm tương đối — years phụ thuộc ngày snapshot"}
+      - {style: temporal, gold: {intent: played_for_club, years: [null, 2012]}, entities: [Kevin De Bruyne], q: "Before 2012, where did De Bruyne play?"}
+      - {style: temporal, gold: {intent: transfers, years: [2018, 2018]}, entities: [Juventus FC], q: "Juventus mua ai năm 2018?"}
+      - {style: temporal, gold: {intent: managed_club, years: [2016, null]}, entities: [Manchester City F.C.], q: "Kể từ 2016, ai là HLV Man City?"}
+
+  # ---------------------------------------------------------------- mùa giải
+  - id: season
+    cases:
+      - {style: season, gold: {intent: teammates, seasons: ["2022/23"]}, entities: [Kevin De Bruyne, Manchester City F.C.], q: "Đồng đội của De Bruyne ở Man City mùa 2022/23?"}
+      - {style: season, gold: {intent: teammates, seasons: ["2022/23"]}, entities: [Erling Haaland], q: "Mùa 22-23 Haaland đá cùng ai?"}
+      - {style: season, gold: {intent: teammates, seasons: ["2015/16"]}, entities: [Kevin De Bruyne], q: "Who were De Bruyne's teammates in the 2015-16 season?"}
+      - {style: season, gold: {intent: teammates, seasons: ["2023/24", "2024/25"]}, entities: [Kevin De Bruyne], q: "Đồng đội của De Bruyne trong hai mùa 2023/24 và 2024/25"}
+      - {style: season, gold: {intent: managed_club, seasons: ["2019/20"]}, entities: [Pep Guardiola, Manchester City F.C.], q: "Pep dẫn dắt Man City mùa 2019-2020 chứ?", review: "seasons có áp cho managed_club không, hay chỉ years?"}
+      - {style: season, gold: {intent: teammates}, entities: [Erling Haaland], q: "Mùa giải năm ngoái Haaland chơi cùng ai?", review: "mùa tương đối — phụ thuộc ngày snapshot"}
+      - {style: season, gold: {intent: teammate_count, seasons: ["2017/18"]}, entities: [Kevin De Bruyne], q: "Mùa 2017/18 De Bruyne có bao nhiêu đồng đội?"}
+
+  # ---------------------------------------------------------------- quốc gia
+  - id: country
+    cases:
+      - {style: country, gold: {intent: managed_club, country: y}, entities: [Carlo Ancelotti], q: "Ancelotti dẫn dắt những CLB Ý nào?"}
+      - {style: country, gold: {intent: played_for_club, country: my}, entities: [Thierry Henry], q: "Henry từng đá ở Mỹ cho đội nào?"}
+      - {style: country, gold: {intent: played_for_club, country: "hy lap"}, entities: [Rivaldo], q: "Rivaldo có từng chơi ở Hy Lạp không?"}
+      - {style: country, gold: {intent: played_for_club, country: "saudi arabia"}, entities: [Cristiano Ronaldo], q: "Cristiano Ronaldo chơi cho đội nào ở Ả Rập Xê Út?"}
+      - {style: country, gold: {intent: managed_club, country: duc}, entities: [Jürgen Klopp], q: "Which German clubs did Klopp manage?"}
+      - {style: country, gold: {intent: managed_club, country: duc}, entities: [Pep Guardiola], q: "Pep dẫn dắt đội Đức nào?"}
+      - {style: country, gold: {intent: managed_club, country: phap}, entities: [Arsène Wenger], q: "Ở Pháp, Wenger dẫn dắt đội nào?"}
+      - {style: country, gold: {intent: managed_club}, entities: [José Mourinho], q: "Mourinho dẫn dắt những đội Bồ Đào Nha nào?", review: "Bồ Đào Nha không có khoá trong COUNTRY_CUES — gold country là gì?"}
+      - {style: country, gold: {intent: played_for_club, country: "tay ban nha"}, entities: [Zinedine Zidane], q: "Các CLB Tây Ban Nha mà Zidane từng khoác áo?"}
+      - {style: country, gold: {intent: played_for_club, country: "saudi arabia"}, entities: [Karim Benzema], q: "Benzema có chơi ở giải Saudi không?"}
+      - {style: country, gold: {intent: played_for_club, country: my}, entities: [Frank Lampard], q: "Lampard từng chơi ở Mỹ chưa?"}
+      - {style: country, gold: {intent: played_for_club}, entities: [Didier Drogba], q: "Drogba đá cho những CLB nào ngoài nước Anh?", review: "loại trừ quốc gia — chưa có trường gold"}
+      - {style: country, gold: {intent: played_for_club, country: anh}, entities: [Emiliano Martínez], q: "Emiliano Martínez từng chơi cho những đội Anh nào?"}
+      - {style: country, gold: {intent: managed_club, country: anh}, entities: [Carlo Ancelotti], q: "Ancelotti từng làm việc ở Premier League chưa?", review: "'Premier League' → country anh?"}
+
+  # ---------------------------------------------------------------- giới hạn số lượng
+  - id: limit
+    cases:
+      - {style: limit, gold: {intent: managed_club, limit: 3}, entities: [Carlo Ancelotti], q: "Kể 3 CLB Ancelotti từng dẫn dắt."}
+      - {style: limit, gold: {intent: teammates, limit: 2}, entities: [Karim Benzema], q: "Cho tôi 2 đồng đội của Benzema."}
+      - {style: limit, gold: {intent: played_for_club, limit: 1}, entities: [Didier Drogba], q: "Một CLB mà Drogba từng chơi?"}
+      - {style: limit, gold: {intent: metric_ranking, metric: pagerank, entity_type: Person, limit: 3}, q: "Top 3 HLV có PageRank cao nhất", review: "không có bộ lọc HLV — chỉ Person?"}
+      - {style: limit, gold: {intent: metric_ranking, metric: degree, entity_type: Person, descending: false, limit: 7}, q: "7 cầu thủ ít kết nối nhất"}
+      - {style: limit, gold: {intent: coached_players, limit: 4}, entities: [Marco Silva], q: "Nêu tên bốn học trò của Marco Silva."}
+      - {style: limit, gold: {intent: metric_ranking, metric: degree, entity_type: Club, limit: 20}, q: "Show me the 20 best-connected clubs."}
+
+  # ---------------------------------------------------------------- loại trừ
+  - id: exclusion
+    cases:
+      - {style: exclusion, gold: {intent: played_for_club, excluded: [FC Barcelona]}, entities: [Thierry Henry], q: "Ngoài Barcelona, Henry còn chơi cho đội nào?"}
+      - {style: exclusion, gold: {intent: managed_club, excluded: [Real Madrid CF]}, entities: [Carlo Ancelotti], q: "Trừ Real Madrid ra, Ancelotti dẫn dắt những đâu?"}
+      - {style: exclusion, gold: {intent: teammates, excluded: [Mesut Özil]}, entities: [Karim Benzema], q: "Đồng đội của Benzema, bỏ qua Özil."}
+      - {style: exclusion, gold: {intent: path, excluded: [FC Barcelona]}, entities: [Lionel Messi, Neymar], q: "Tìm đường từ Messi đến Neymar không đi qua Barcelona."}
+      - {style: exclusion, gold: {intent: path, excluded: [FC Barcelona]}, entities: [Thierry Henry, Lionel Messi], q: "Path from Henry to Messi avoiding Barcelona"}
+      - {style: exclusion, gold: {intent: managed_club, excluded: [Zinedine Zidane, Carlo Ancelotti]}, entities: [Real Madrid CF], q: "Các HLV của Real Madrid ngoại trừ Zidane và Ancelotti"}
+      - {style: exclusion, gold: {intent: coached_players, excluded: [Alex Iwobi]}, entities: [Frank Lampard], q: "Học trò của Lampard, không tính Iwobi"}
+      - {style: exclusion, gold: {intent: managed_club, excluded: [Arsène Wenger]}, entities: [Arsenal F.C.], q: "Ai từng dẫn dắt Arsenal mà không phải Wenger?"}
+      - {style: exclusion, gold: {intent: played_for_club}, entities: [Mohamed Salah], q: "Salah chơi cho đâu, trừ những đội chỉ mượn?", review: "loại trừ theo loại quan hệ — chưa có trường gold"}
+      - {style: exclusion, gold: {intent: played_for_club}, entities: [Rivaldo], q: "Liệt kê đội của Rivaldo nhưng bỏ các đội Brazil.", review: "loại trừ quốc gia — chưa có trường gold"}
+      - {style: exclusion, gold: {intent: path, excluded: [Manchester United F.C.]}, entities: [Cristiano Ronaldo, Wayne Rooney], q: "Cristiano Ronaldo và Rooney nối với nhau ra sao nếu bỏ MU?"}
+
+  # ---------------------------------------------------------------- phủ định / có-không
+  - id: negation
+    cases:
+      - {style: negation, gold: {intent: played_for_club}, entities: [Mohamed Salah, Chelsea F.C.], q: "Salah không chơi cho Chelsea à?"}
+      - {style: negation, gold: {intent: played_for_club, country: anh}, entities: [Lionel Messi], q: "Messi chưa từng đá ở Anh đúng không?"}
+      - {style: negation, gold: {intent: managed_club}, entities: [Pep Guardiola, Liverpool F.C.], q: "Pep chưa bao giờ dẫn dắt Liverpool phải không?"}
+      - {style: negation, gold: {intent: managed_club, country: y}, entities: [Jürgen Klopp], q: "Có phải Klopp chưa từng làm HLV ở Ý?"}
+      - {style: negation, gold: {intent: conflicts, false_premise: true}, entities: [David Beckham, Alex Ferguson], q: "Beckham và Ferguson không hề mâu thuẫn, đúng chứ?"}
+      - {style: negation, gold: {intent: teammates}, entities: [Zinedine Zidane, Thierry Henry], q: "Zidane không phải đồng đội của Henry à?"}
+      - {style: negation, gold: {intent: unknown}, entities: [José Mourinho], q: "Đội nào Mourinho chưa từng dẫn dắt?", review: "phủ định trên toàn tập — không hỗ trợ → unknown?"}
+      - {style: negation, gold: {intent: unknown}, q: "Cầu thủ nào chưa từng bị cho mượn?", review: "phủ định trên toàn tập"}
+      - {style: negation, gold: {intent: played_for_club, false_premise: true}, entities: [Thierry Henry, FC Barcelona], q: "Is it true that Henry never played for Barcelona?"}
+      - {style: negation, gold: {intent: shared_club}, entities: [Lionel Messi, Cristiano Ronaldo], q: "Messi và Cristiano Ronaldo chưa từng chung CLB nào nhỉ?"}
+
+  # ---------------------------------------------------------------- so sánh thời gian (compare_tenures)
+  - id: tenure
+    cases:
+      - {style: tenure, gold: {intent: managed_club, compare_tenures: start_year}, entities: [Pep Guardiola, Carlo Ancelotti, FC Bayern Munich], q: "Pep và Ancelotti ai dẫn dắt Bayern trước?"}
+      - {style: tenure, gold: {intent: played_for_club, compare_tenures: overlap}, entities: [Thierry Henry, Gilberto Silva, Arsenal F.C.], q: "Henry và Gilberto Silva có thời gian ở Arsenal trùng nhau không?"}
+      - {style: tenure, gold: {intent: played_for_club, compare_tenures: overlap}, entities: [Wayne Rooney, Cristiano Ronaldo, Manchester United F.C.], q: "Rooney và Cristiano Ronaldo có cùng lúc ở MU không?"}
+      - {style: tenure, gold: {intent: played_for_club, compare_tenures: start_year}, entities: [Zinedine Zidane, Karim Benzema, Real Madrid CF], q: "Ai đến Real Madrid trước, Zidane hay Benzema?"}
+      - {style: tenure, gold: {intent: managed_club, compare_tenures: start_year}, entities: [José Mourinho, Carlo Ancelotti, Real Madrid CF], q: "Mourinho và Ancelotti, ai dẫn dắt Real Madrid sớm hơn?"}
+      - {style: tenure, gold: {intent: played_for_club, compare_tenures: overlap}, entities: [Frank Lampard, Didier Drogba, Chelsea F.C.], q: "Did Lampard and Drogba overlap at Chelsea?"}
+
+  # ---------------------------------------------------------------- thực thể mơ hồ
+  - id: ambiguous_entity
+    cases:
+      - {style: ambiguous_entity, gold: {intent: ambiguous_person}, q: "Ronaldo từng chơi cho những CLB nào?", note: "đã chốt"}
+      - {style: ambiguous_entity, gold: {intent: ambiguous_person}, q: "Martínez từng được cho mượn ở đâu?", review: "áp quyết định Ronaldo cho họ trùng khác (3 Martínez)?"}
+      - {style: ambiguous_entity, gold: {intent: managed_club}, entities: [Marco Silva], q: "Silva đã dẫn dắt đội nào?", review: "5 người họ Silva nhưng chỉ Marco Silva là HLV — chọn theo ngữ cảnh hay hỏi lại?"}
+      - {style: ambiguous_entity, gold: {intent: played_for_club}, entities: [Bruno Fernandes, Manchester United F.C.], q: "Fernandes của MU từng chơi cho đâu?", review: "4 người họ Fernandes; 'của MU' định danh Bruno"}
+      - {style: ambiguous_entity, gold: {intent: managed_club, time_question: true}, entities: ["Xavi (footballer, born 1980)", FC Barcelona], q: "Xavi dẫn dắt Barcelona năm nào?", review: "Xavi vs Xavi Simons; ngữ cảnh 'dẫn dắt' định danh"}
+      - {style: ambiguous_entity, gold: {intent: managed_club}, entities: [Gary Neville], q: "Neville làm HLV ở đâu?", note: "chỉ một Neville trong đồ thị"}
+      - {style: ambiguous_entity, gold: {intent: played_for_club}, entities: [Ronaldo (Brazilian footballer)], q: "Ronaldo béo từng chơi cho đâu?", review: "'béo' là biệt danh định danh — chấp nhận hay ambiguous_person?"}
+      - {style: ambiguous_entity, gold: {intent: played_for_club}, entities: [Cristiano Ronaldo], q: "Ronaldo người Bồ Đào Nha chơi cho ai?", note: "quốc tịch định danh"}
+      - {style: ambiguous_entity, gold: {intent: played_for_club}, entities: [Ronaldo (Brazilian footballer)], q: "Ronaldo người Brazil đá cho những đội nào?", note: "quốc tịch định danh"}
+      - {style: ambiguous_entity, gold: {intent: shared_club}, entities: [Emiliano Martínez, Lisandro Martínez], q: "Emiliano Martínez và Lisandro Martínez có chung CLB nào?"}
+      - {style: ambiguous_entity, gold: {intent: ambiguous_club}, q: "Ai từng dẫn dắt Milan?", review: "AC Milan vs Inter Milan — ambiguous_club hay mặc định AC Milan?"}
+      - {style: ambiguous_entity, gold: {intent: ambiguous_club}, q: "Cầu thủ nào từng chơi cho Manchester?"}
+      - {style: ambiguous_entity, gold: {intent: managed_club, time_question: true}, entities: [Carlo Ancelotti, Real Madrid CF], q: "Ancelotti dẫn dắt Madrid khi nào?", review: "Real vs Atlético; Ancelotti chỉ dẫn Real"}
+      - {style: ambiguous_entity, gold: {intent: ambiguous_club}, q: "Real có bao nhiêu kết nối?", review: "13 CLB 'Real'; người Việt thường hiểu Real Madrid"}
+      - {style: ambiguous_entity, gold: {intent: played_for_club}, entities: [Cristiano Ronaldo, Sporting CP], q: "Sporting từng có Cristiano Ronaldo không?", review: "Sporting CP vs Sporting CP B vs Sporting Gijón"}
+      - {style: ambiguous_entity, gold: {intent: managed_club}, entities: [José Mourinho, Inter Milan], q: "Inter từng do Mourinho dẫn dắt?"}
+
+  # ---------------------------------------------------------------- thực thể không tồn tại
+  - id: nonexistent_entity
+    cases:
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Mbappé]}, q: "Mbappé từng chơi cho những CLB nào?"}
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Harry Kane]}, entities: [FC Bayern Munich], q: "Harry Kane đá cho Bayern từ bao giờ?", review: "có Kane Wilson, Herbie Kane — không được fuzzy sang họ"}
+      - {style: nonexistent_entity, gold: {intent: teammates, unresolved: [Modrić]}, q: "Đồng đội của Modrić là ai?"}
+      - {style: nonexistent_entity, gold: {intent: shared_club, unresolved: [Iniesta]}, entities: ["Xavi (footballer, born 1980)"], q: "Iniesta và Xavi chung đội nào?", review: "Xavi mơ hồ (Xavi Simons)"}
+      - {style: nonexistent_entity, gold: {intent: transfers, unresolved: [Lewandowski]}, entities: [FC Barcelona], q: "Lewandowski chuyển tới Barcelona năm nào?"}
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Nguyễn Quang Hải]}, q: "Nguyễn Quang Hải từng chơi cho đội nào?"}
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Hà Nội FC]}, q: "Câu lạc bộ Hà Nội FC có ai từng đá?"}
+      - {style: nonexistent_entity, gold: {intent: compare_metric, metric: degree, unresolved: [Kroos]}, q: "Kroos có bao nhiêu kết nối?", note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"}
+      - {style: nonexistent_entity, gold: {intent: relationship, unresolved: [Mbappé]}, entities: [Pep Guardiola], q: "Pep Guardiola và Mbappé có liên hệ gì?"}
+      - {style: nonexistent_entity, gold: {intent: managed_club, unresolved: [John Smith]}, q: "John Smith dẫn dắt đội nào?"}
+      - {style: nonexistent_entity, gold: {intent: played_for_club, unresolved: [Bellingham]}, entities: [Real Madrid CF], q: "Bellingham gia nhập Real Madrid khi nào?"}
+      - {style: nonexistent_entity, gold: {intent: path, unresolved: [Sergio Ramos]}, entities: [Lionel Messi], q: "Đường đi từ Messi tới Sergio Ramos?"}
+      - {style: typo, gold: {intent: played_for_club}, entities: [Lionel Messi], q: "Messy chơi cho đội nào"}
+      - {style: typo, gold: {intent: played_for_club}, entities: [Mesut Özil, Arsenal F.C.], q: "Mesut Ozil chơi cho Arsenal à?"}
+      - {style: typo, gold: {intent: managed_club}, entities: [Jürgen Klopp], q: "Jurgen Klop dẫn dắt đội nào?"}
+
+  # ---------------------------------------------------------------- biệt danh (ưu tiên thấp)
+  - id: nickname
+    cases:
+      - {style: nickname, gold: {intent: conflicts}, entities: [Zlatan Ibrahimović, Pep Guardiola], q: "Ibra từng xung đột với Pep à?"}
+      - {style: nickname, gold: {intent: managed_club}, entities: [FC Barcelona], q: "Barca từng có những HLV nào?"}
+      - {style: nickname, gold: {intent: transfers}, entities: [Neymar, Paris Saint-Germain FC], q: "PSG đã mua Neymar à?"}
+      - {style: nickname, gold: {intent: played_for_club}, entities: [Juventus FC], q: "Bà đầm già có những ai từng khoác áo?"}
+      - {style: nickname, gold: {intent: managed_club}, entities: [Zinedine Zidane], q: "Zizou dẫn dắt đội nào?"}
+      - {style: nickname, gold: {intent: teammates}, entities: [Vinícius Júnior], q: "Vini đá cặp với ai?"}
+      - {style: nickname, gold: {intent: played_for_club}, entities: [Ronaldo (Brazilian footballer)], q: "R9 chơi cho đâu?"}
+      - {style: nickname, gold: {intent: managed_club}, entities: [José Mourinho], q: "The Special One từng dẫn dắt đội nào?"}
+
+  # ---------------------------------------------------------------- thiếu thông tin (không có history)
+  - id: missing_info
+    cases:
+      - {style: missing_info, gold: {intent: played_for_club, needs_clarification: true}, q: "Anh ấy chơi cho đội nào?"}
+      - {style: missing_info, gold: {intent: managed_club, needs_clarification: true}, q: "Đội đó có những HLV nào?"}
+      - {style: missing_info, gold: {intent: shared_club, needs_clarification: true}, q: "Hai người đó từng chung CLB không?"}
+      - {style: missing_info, gold: {intent: metric_unspecified, needs_clarification: true}, q: "So sánh hai đội này."}
+      - {style: missing_info, gold: {intent: teammates, needs_clarification: true}, q: "Còn đồng đội thì sao?"}
+      - {style: missing_info, gold: {intent: unknown, needs_clarification: true}, q: "Năm nào?"}
+      - {style: missing_info, gold: {intent: metric_unspecified}, q: "Cho tôi top.", note: "không nêu chỉ số → hỏi lại"}
+      - {style: missing_info, gold: {intent: metric_unspecified}, q: "Xếp hạng giúp mình"}
+      - {style: missing_info, gold: {intent: path, needs_clarification: true}, q: "Đường đi giữa hai cầu thủ này"}
+      - {style: missing_info, gold: {intent: transfers, needs_clarification: true, years: [2018, 2018]}, q: "Ai chuyển tới đây năm 2018?"}
+      - {style: missing_info, gold: {intent: teammate_count, needs_clarification: true}, q: "Cầu thủ đó có bao nhiêu đồng đội?"}
+      - {style: missing_info, gold: {intent: loans, needs_clarification: true}, q: "Mượn ở đâu?"}
+      - {style: missing_info, gold: {intent: managed_club, needs_clarification: true}, q: "Ông ta dẫn dắt đội nào?"}
+      - {style: missing_info, gold: {intent: reverse_ranking, needs_clarification: true}, q: "Đảo ngược danh sách đi", review: "không có danh sách trước — reverse_ranking hay unknown?"}
+
+  # ---------------------------------------------------------------- giả định sai
+  - id: false_premise
+    gold: {false_premise: true}
+    cases:
+      - {style: false_premise, gold: {intent: played_for_club, time_question: true}, entities: [Lionel Messi, Real Madrid CF], q: "Messi chơi cho Real Madrid năm nào?"}
+      - {style: false_premise, gold: {intent: managed_club, time_question: true}, entities: [Pep Guardiola, Liverpool F.C.], q: "Pep dẫn dắt Liverpool giai đoạn nào?"}
+      - {style: false_premise, gold: {intent: loans}, entities: [Mohamed Salah, Chelsea F.C., Liverpool F.C.], q: "Vì sao Chelsea cho Liverpool mượn Salah?"}
+      - {style: false_premise, gold: {intent: teammates}, entities: [Thierry Henry, Zinedine Zidane, Arsenal F.C.], q: "Henry và Zidane từng là đồng đội ở Arsenal đúng không?"}
+      - {style: false_premise, gold: {intent: managed_club}, entities: [Jürgen Klopp, FC Barcelona], q: "Sau khi rời Barcelona, Klopp dẫn dắt đội nào?"}
+      - {style: false_premise, gold: {intent: managed_club, time_question: true}, entities: [Wayne Rooney, Manchester United F.C.], q: "Rooney dẫn dắt MU trong bao lâu?"}
+      - {style: false_premise, gold: {intent: transfers, years: [2015, 2015]}, entities: [Kevin De Bruyne, Real Madrid CF], q: "De Bruyne được Real Madrid mua năm 2015 phải không?"}
+      - {style: false_premise, gold: {intent: conflicts}, entities: [David Beckham, José Mourinho], q: "Beckham xung đột với Mourinho vì chuyện gì?"}
+      - {style: false_premise, gold: {intent: teammates}, entities: [Erling Haaland, Liverpool F.C.], q: "Đồng đội của Haaland ở Liverpool là ai?"}
+      - {style: false_premise, gold: {intent: played_for_club, time_question: true}, entities: [Carlo Ancelotti, Juventus FC], q: "Ancelotti từng chơi cho Juventus mấy năm?", note: "Ancelotti dẫn dắt Juventus, không thi đấu"}
+      - {style: false_premise, gold: {intent: managed_club}, entities: [Xavi Simons, Paris Saint-Germain FC], q: "Xavi Simons đã dẫn dắt PSG à?"}
+      - {style: false_premise, gold: {intent: transfers, time_question: true}, entities: [Neymar, Paris Saint-Germain FC, Santos FC], q: "PSG đã bán Neymar cho Santos năm nào?"}
+      - {style: false_premise, gold: {intent: shared_club}, entities: [Didier Drogba, Lionel Messi, Chelsea F.C.], q: "Drogba và Messi đá chung ở Chelsea mấy mùa?"}
+      - {style: false_premise, gold: {intent: unknown}, entities: [Arsène Wenger, Cristiano Ronaldo], q: "Wenger đã dạy Cristiano Ronaldo những gì?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: false_premise, gold: {intent: managed_club, years: [2010, 2015]}, entities: [Arsène Wenger, Arsenal F.C.], q: "Wenger dẫn dắt Arsenal từ 2010 đến 2015 nhỉ?", review: "đồ thị không có năm cho Wenger–Arsenal; có phải false_premise?"}
+
+  # ---------------------------------------------------------------- quan hệ không có intent riêng
+  - id: uncovered_relation
+    gold: {intent: relationship}
+    cases:
+      - {style: uncovered_relation, entities: [Mikel Arteta], q: "Arteta từng làm trợ lý cho ai?", review: "ASSISTANT_TO không có intent riêng"}
+      - {style: uncovered_relation, entities: [Jürgen Klopp], q: "Klopp chịu ảnh hưởng chiến thuật từ ai?", review: "TACTICALLY_INFLUENCED_BY"}
+      - {style: uncovered_relation, entities: [Xavi Simons], q: "Người đại diện của Xavi Simons là ai?", review: "REPRESENTED_BY"}
+      - {style: uncovered_relation, entities: [José Mourinho], q: "Mourinho từng môi giới vụ chuyển nhượng nào?", review: "BROKERED_TRANSFER"}
+      - {style: uncovered_relation, entities: [Inter Milan], q: "Ai rời Inter Milan vì mâu thuẫn?", review: "LEFT_CLUB_DUE_TO_CONFLICT"}
+      - {style: uncovered_relation, entities: [Pep Guardiola], q: "Pep học hỏi triết lý của ai?", review: "TACTICALLY_INFLUENCED_BY"}
+      - {style: uncovered_relation, entities: [Mikel Arteta], q: "Who influenced Arteta tactically?", review: "TACTICALLY_INFLUENCED_BY"}
+      - {style: uncovered_relation, entities: [Mino Raiola], q: "Mino Raiola đại diện cho những cầu thủ nào?", review: "REPRESENTED_BY"}
+      - {style: uncovered_relation, entities: [Steven Gerrard], q: "Gerrard từng là trợ lý của ai?", review: "ASSISTANT_TO"}
+
+  # ---------------------------------------------------------------- hội thoại 2–5 lượt
+  # Số lượt = số câu của user, tính cả câu hỏi cuối.
+  - id: multi_turn
+    cases:
+      - style: multi_turn
+        gold: {intent: shared_club, entities: [Lionel Messi, Neymar]}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+          - {role: user, content: "Còn Neymar?"}
+          - {role: assistant, content: "Neymar từng chơi cho Santos FC, FC Barcelona, Paris Saint-Germain FC và Al Hilal SFC."}
+        q: "Hai người chung đội nào?"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Cristiano Ronaldo]}
+        history:
+          - {role: user, content: "Ronaldo chơi cho đâu?"}
+          - {role: assistant, content: "Bạn muốn hỏi Cristiano Ronaldo hay Ronaldo (Brazilian footballer)?"}
+        q: "Cristiano"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Ronaldo (Brazilian footballer)]}
+        history:
+          - {role: user, content: "Ronaldo chơi cho đâu?"}
+          - {role: assistant, content: "Bạn muốn hỏi Cristiano Ronaldo hay Ronaldo (Brazilian footballer)?"}
+        q: "ông người Brazil ấy"
+      - style: multi_turn
+        gold: {intent: coached_players, entities: [Pep Guardiola, Chelsea F.C.]}
+        review: "lọc danh sách trước theo CLB — hệ thống chưa hỗ trợ; gold đúng chưa?"
+        history:
+          - {role: user, content: "Pep dẫn dắt đội nào?"}
+          - {role: assistant, content: "Pep Guardiola từng dẫn dắt FC Barcelona, FC Bayern Munich và Manchester City F.C."}
+          - {role: user, content: "Ông ấy huấn luyện những ai?"}
+          - {role: assistant, content: "Pep Guardiola từng huấn luyện Liam Delap, Tosin Adarabioyo, Jérémy Doku, ..."}
+        q: "Trong số đó ai từng đá cho Chelsea?"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Thierry Henry], excluded: [Arsenal F.C.]}
+        history:
+          - {role: user, content: "Henry chơi cho những đội nào?"}
+          - {role: assistant, content: "Thierry Henry từng chơi cho AS Monaco FC, Juventus FC, Arsenal F.C., FC Barcelona và New York Red Bulls."}
+        q: "bỏ Arsenal ra"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [Carlo Ancelotti], limit: 3}
+        history:
+          - {role: user, content: "Ancelotti dẫn dắt những đội nào?"}
+          - {role: assistant, content: "Carlo Ancelotti từng dẫn dắt AC Milan, Chelsea F.C., Real Madrid CF, FC Bayern Munich, ..."}
+        q: "chỉ kể 3 đội thôi"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [José Mourinho], years: [null, 2010]}
+        history:
+          - {role: user, content: "Mourinho dẫn dắt những CLB nào?"}
+          - {role: assistant, content: "José Mourinho từng dẫn dắt FC Porto, Chelsea F.C., Inter Milan, Real Madrid CF, ..."}
+        q: "trước 2010 thôi"
+      - style: multi_turn
+        gold: {intent: metric_ranking, metric: pagerank, entity_type: Person, limit: 5}
+        review: "thứ tự đảo ngược ở lượt 2 có được giữ khi đổi chỉ số không?"
+        history:
+          - {role: user, content: "Top 5 cầu thủ nhiều kết nối nhất?"}
+          - {role: assistant, content: "1. ... 2. ... 3. ... 4. ... 5. ..."}
+          - {role: user, content: "Đảo ngược đi"}
+          - {role: assistant, content: "5. ... 4. ... 3. ... 2. ... 1. ..."}
+        q: "Giờ xếp theo PageRank"
+      - style: multi_turn
+        gold: {intent: "analytics:overview"}
+        history:
+          - {role: user, content: "Top 5 CLB có PageRank cao nhất?"}
+          - {role: assistant, content: "1. ... 2. ... 3. ... 4. ... 5. ..."}
+        q: "thế còn số đỉnh?"
+      - style: multi_turn
+        gold: {intent: "analytics:relation_counts", detail: most_common_relation}
+        history:
+          - {role: user, content: "Đồ thị có bao nhiêu cạnh?"}
+          - {role: assistant, content: "Đồ thị có 26541 cạnh."}
+        q: "loại nào nhiều nhất?"
+      - style: multi_turn
+        gold: {intent: transfers, entities: [Lieke Martens]}
+        history:
+          - {role: user, content: "Lieke Martens từng chơi cho đâu?"}
+          - {role: assistant, content: "Lieke Martens từng chơi cho Standard Liège và FC Barcelona Femení."}
+        q: "Cô ấy chuyển tới đâu?"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Vinícius Júnior]}
+        history:
+          - {role: user, content: "Benzema chơi cho những đội nào?"}
+          - {role: assistant, content: "Karim Benzema từng chơi cho Olympique Lyonnais, Real Madrid CF, Al-Ittihad Club (Jeddah) và Al Hilal SFC."}
+        q: "và Vinícius?"
+      - style: multi_turn
+        gold: {intent: conflicts, entities: [Jürgen Klopp, Mikel Arteta]}
+        history:
+          - {role: user, content: "Klopp dẫn dắt đội nào?"}
+          - {role: assistant, content: "Jürgen Klopp từng dẫn dắt 1. FSV Mainz 05, Borussia Dortmund và Liverpool F.C."}
+          - {role: user, content: "Còn Arteta?"}
+          - {role: assistant, content: "Mikel Arteta dẫn dắt Arsenal F.C."}
+        q: "Hai người có mâu thuẫn gì không?"
+      - style: multi_turn
+        gold: {intent: shared_club, entities: [Karim Benzema, Vinícius Júnior]}
+        history:
+          - {role: user, content: "Đồng đội của Benzema?"}
+          - {role: assistant, content: "Karim Benzema từng chơi cùng Mesut Özil, Lassana Diarra, Emmanuel Adebayor, ..."}
+          - {role: user, content: "Kể 2 người thôi"}
+          - {role: assistant, content: "Mesut Özil và Lassana Diarra."}
+          - {role: user, content: "Còn Vinícius chơi cho đâu?"}
+          - {role: assistant, content: "Vinícius Júnior từng chơi cho CR Flamengo, Real Madrid Castilla và Real Madrid CF."}
+        q: "hai người này chung đội nào"
+      - style: multi_turn
+        gold: {intent: loans, entities: [Mohamed Salah]}
+        history:
+          - {role: user, content: "Salah từng chơi cho đâu?"}
+          - {role: assistant, content: "Mohamed Salah từng chơi cho FC Basel, Chelsea F.C., AS Roma và Liverpool F.C."}
+        q: "Còn được mượn?"
+      - style: multi_turn
+        gold: {intent: teammate_count, entities: [Erling Haaland]}
+        history:
+          - {role: user, content: "Haaland chơi cho đâu?"}
+          - {role: assistant, content: "Erling Haaland từng chơi cho Molde FK, FC Red Bull Salzburg, Borussia Dortmund và Manchester City F.C."}
+        q: "Anh ta có bao nhiêu đồng đội?"
+      - style: multi_turn
+        gold: {intents: [played_for_club, managed_club], entities: [Zinedine Zidane]}
+        review: "hỏi giao của 2 danh sách trước — gold đúng chưa?"
+        history:
+          - {role: user, content: "Zidane đá cho đội nào?"}
+          - {role: assistant, content: "Zinedine Zidane từng chơi cho FC Girondins de Bordeaux, Juventus FC và Real Madrid CF."}
+          - {role: user, content: "Ông ấy dẫn dắt đội nào?"}
+          - {role: assistant, content: "Zinedine Zidane từng dẫn dắt Real Madrid Castilla và Real Madrid CF."}
+        q: "Đội nào trùng nhau?"
+      - style: multi_turn
+        gold: {intent: snapshot_date}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "Dữ liệu này cập nhật khi nào?"
+      - style: multi_turn
+        gold: {intent: unknown}
+        history:
+          - {role: user, content: "Messi từng chơi cho CLB nào?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+        q: "Thời tiết hôm nay thế nào?"
+      - style: multi_turn
+        gold: {intent: compare_metric, metric: pagerank, entities: [Lionel Messi]}
+        note: "đã chốt: tra chỉ số 1 thực thể → compare_metric"
+        history:
+          - {role: user, content: "Top 5 cầu thủ có PageRank cao nhất?"}
+          - {role: assistant, content: "1. ... 2. ... 3. ... 4. ... 5. ..."}
+        q: "Messi đứng thứ mấy?"
+      - style: multi_turn
+        gold: {intent: coached_players, entities: [Alex Ferguson]}
+        history:
+          - {role: user, content: "Ferguson dẫn dắt những đội nào?"}
+          - {role: assistant, content: "Alex Ferguson từng dẫn dắt East Stirlingshire F.C., St Mirren F.C., Aberdeen F.C. và Manchester United F.C."}
+        q: "Ông ta từng có học trò nào?"
+      - style: multi_turn
+        gold: {intent: path, entities: [Lionel Messi, Thierry Henry]}
+        review: "điều kiện 'không qua Barcelona' có được giữ sang câu sau không?"
+        history:
+          - {role: user, content: "Tìm đường từ Messi đến Neymar"}
+          - {role: assistant, content: "Lionel Messi — FC Barcelona — Neymar."}
+          - {role: user, content: "Không qua Barcelona"}
+          - {role: assistant, content: "Không tìm thấy đường đi trong giới hạn 4 bước."}
+        q: "Thế từ Messi đến Henry?"
+      - style: multi_turn
+        gold: {intent: relationship, entities: [Steven Gerrard]}
+        review: "ASSISTANT_TO không có intent riêng"
+        history:
+          - {role: user, content: "Gerrard chơi cho đâu?"}
+          - {role: assistant, content: "Steven Gerrard từng chơi cho Liverpool F.C. và LA Galaxy."}
+        q: "Ông ấy có từng làm trợ lý cho ai?"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [José Mourinho], country: anh, excluded: [Chelsea F.C.]}
+        review: "5 lượt; thực thể lấy từ câu trả lời của trợ lý"
+        history:
+          - {role: user, content: "Ai dẫn dắt Chelsea?"}
+          - {role: assistant, content: "Các HLV của Chelsea F.C. gồm Frank Lampard, Gianluca Vialli, Rafael Benítez, José Mourinho, ..."}
+          - {role: user, content: "Năm 2005 thì ai?"}
+          - {role: assistant, content: "Năm 2005, José Mourinho dẫn dắt Chelsea F.C."}
+          - {role: user, content: "Ông ta còn dẫn dắt đội nào?"}
+          - {role: assistant, content: "José Mourinho còn dẫn dắt FC Porto, Inter Milan, Real Madrid CF, Manchester United F.C., ..."}
+          - {role: user, content: "bỏ Chelsea ra"}
+          - {role: assistant, content: "FC Porto, Inter Milan, Real Madrid CF, Manchester United F.C., Tottenham Hotspur F.C., ..."}
+        q: "chỉ các đội ở Anh"
+      - style: multi_turn
+        gold: {intent: compare_metric, metric: degree, entities: [Lionel Messi, Neymar]}
+        history:
+          - {role: user, content: "So sánh PageRank của Messi và Neymar"}
+          - {role: assistant, content: "Lionel Messi có PageRank ..., Neymar có PageRank ..."}
+        q: "còn degree?"
+      - style: multi_turn
+        gold: {intent: teammates, entities: [Wayne Rooney], wants_list: true}
+        history:
+          - {role: user, content: "Rooney có bao nhiêu đồng đội?"}
+          - {role: assistant, content: "Wayne Rooney có 16 đồng đội trong đồ thị."}
+        q: "liệt kê họ ra"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Thierry Henry, FC Barcelona], time_question: true}
+        history:
+          - {role: user, content: "Henry có chơi cho Barcelona không?"}
+          - {role: assistant, content: "Có, Thierry Henry từng chơi cho FC Barcelona."}
+        q: "từ năm nào?"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Cristiano Ronaldo]}
+        review: "'Ronaldo kia' sau khi đã nói Ronaldo béo — định danh được?"
+        history:
+          - {role: user, content: "Ronaldo béo chơi cho đâu?"}
+          - {role: assistant, content: "Ronaldo (Brazilian footballer) từng chơi cho SC Corinthians Paulista, PSV Eindhoven, AC Milan, ..."}
+        q: "Còn Ronaldo kia?"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [Carlo Ancelotti]}
+        history:
+          - {role: user, content: "Ancelotti dẫn dắt ai?"}
+          - {role: assistant, content: "Carlo Ancelotti từng huấn luyện Jordan Pickford, Leighton Baines, Mason Holgate, ..."}
+        q: "Không, ý tôi là CLB cơ"
+      - style: multi_turn
+        gold: {intent: metric_ranking, metric: pagerank, entity_type: Person, limit: 10}
+        history:
+          - {role: user, content: "Top 3 cầu thủ PageRank cao nhất"}
+          - {role: assistant, content: "1. ... 2. ... 3. ..."}
+        q: "mở rộng lên 10"
+      - style: multi_turn
+        gold: {intent: unknown}
+        history:
+          - {role: user, content: "Neymar chuyển tới đâu?"}
+          - {role: assistant, content: "Neymar chuyển tới Paris Saint-Germain FC."}
+        q: "Cảm ơn!"
+      - style: multi_turn
+        gold: {intent: compare_metric, metric: pagerank, entities: [Lionel Messi, Neymar]}
+        history:
+          - {role: user, content: "Messi chơi cho đâu?"}
+          - {role: assistant, content: "Lionel Messi từng chơi cho FC Barcelona và Newell's Old Boys."}
+          - {role: user, content: "Neymar?"}
+          - {role: assistant, content: "Neymar từng chơi cho Santos FC, FC Barcelona, Paris Saint-Germain FC và Al Hilal SFC."}
+        q: "Ai có PageRank cao hơn?"
+      - style: multi_turn
+        gold: {intent: managed_club, entities: [Pep Guardiola], country: duc}
+        history:
+          - {role: user, content: "Pep dẫn dắt đội nào?"}
+          - {role: assistant, content: "Pep Guardiola từng dẫn dắt FC Barcelona, FC Bayern Munich và Manchester City F.C."}
+          - {role: user, content: "Ở Tây Ban Nha thì sao?"}
+          - {role: assistant, content: "Ở Tây Ban Nha, Pep Guardiola dẫn dắt FC Barcelona."}
+        q: "Còn Đức?"
+      - style: multi_turn
+        gold: {intent: teammates, entities: [Kevin De Bruyne, Manchester City F.C.], seasons: ["2022/23"]}
+        history:
+          - {role: user, content: "De Bruyne chơi cho đâu?"}
+          - {role: assistant, content: "Kevin De Bruyne từng chơi cho KRC Genk, Chelsea F.C., VfL Wolfsburg và Manchester City F.C."}
+          - {role: user, content: "Đồng đội ở Man City?"}
+          - {role: assistant, content: "Ở Manchester City F.C., Kevin De Bruyne chơi cùng Kyle Walker, Nathan Aké, Jack Grealish, ..."}
+        q: "riêng mùa 2022/23"
+      - style: multi_turn
+        gold: {intent: ambiguous_person}
+        history:
+          - {role: user, content: "Messi và Neymar chung đội nào?"}
+          - {role: assistant, content: "Lionel Messi và Neymar cùng chơi cho FC Barcelona."}
+        q: "Anh ấy còn chơi cho đội nào nữa?"
+        note: "'anh ấy' có thể là Messi hoặc Neymar"
+      - style: multi_turn
+        gold: {intent: played_for_club, entities: [Cristiano Ronaldo], excluded: [Manchester United F.C., Real Madrid CF]}
+        history:
+          - {role: user, content: "Cristiano Ronaldo chơi cho những đội nào?"}
+          - {role: assistant, content: "Cristiano Ronaldo từng chơi cho Sporting CP, Manchester United F.C., Real Madrid CF, Juventus FC và Al-Nassr FC."}
+          - {role: user, content: "Bỏ MU"}
+          - {role: assistant, content: "Sporting CP, Real Madrid CF, Juventus FC và Al-Nassr FC."}
+        q: "Bỏ luôn Real"
+
+  # ---------------------------------------------------------------- cách diễn đạt mới
+  - id: phrasing
+    cases:
+      - {style: phrasing, gold: {intent: played_for_club, wants_list: true}, entities: [Rivaldo], q: "Liệt kê đầy đủ các CLB của Rivaldo."}
+      - {style: phrasing, gold: {intent: played_for_club}, entities: [Didier Drogba], q: "Bạn có thể cho mình biết trong suốt sự nghiệp thi đấu chuyên nghiệp, Didier Drogba đã từng thuộc biên chế những câu lạc bộ nào không ạ?"}
+      - {style: phrasing, gold: {intent: played_for_club, excluded: [Chelsea F.C.]}, entities: [Didier Drogba], q: "Drogba, Chelsea, rồi những đội nào nữa?", review: "'rồi những đội nào nữa' = loại trừ Chelsea?"}
+      - {style: phrasing, gold: {intent: managed_club}, entities: [Jürgen Klopp], q: "Những CLB nào đã được Klopp dẫn dắt?"}
+      - {style: phrasing, gold: {intent: managed_club}, entities: [Liverpool F.C.], q: "Liverpool từng có những HLV nào?"}
+      - {style: phrasing, gold: {intent: played_for_club}, entities: [Arsenal F.C.], q: "Arsenal từng sở hữu những cầu thủ nào?"}
+      - {style: phrasing, gold: {intent: managed_club}, entities: [FC Bayern Munich], q: "Bayern có bao nhiêu HLV trong dữ liệu?"}
+      - {style: phrasing, gold: {intent: coached_players}, entities: [Marco Silva], q: "Danh sách học trò của Marco Silva"}
+      - {style: phrasing, gold: {intent: transfers}, entities: [Tottenham Hotspur F.C.], q: "Tottenham đã chiêu mộ ai?"}
+      - {style: phrasing, gold: {intent: managed_club}, entities: [Inter Milan], q: "Who managed Inter Milan?"}
+      - {style: phrasing, gold: {intent: played_for_club}, entities: [Juventus FC], q: "List Juventus players"}
+      - {style: phrasing, gold: {intent: managed_club}, entities: [Frank Lampard], q: "Lampard từng làm việc ở những CLB nào với vai trò HLV?"}
+      - {style: phrasing, gold: {intents: [played_for_club, managed_club]}, entities: [Real Madrid CF], q: "Có ai từng vừa đá cho vừa dẫn dắt Real Madrid không?", review: "giao 2 quan hệ trên 1 CLB"}
+      - {style: phrasing, gold: {intent: played_for_club}, entities: [David Beckham], q: "Hành trình sự nghiệp của Beckham", review: "played_for_club hay relationship?"}
+      - {style: phrasing, gold: {intent: relationship}, entities: [Steven Gerrard], q: "Kể về Gerrard"}
+      - {style: phrasing, gold: {intent: relationship}, entities: [Steven Gerrard], q: "Gerrard là ai?"}
+      - {style: phrasing, gold: {intent: relationship}, entities: [Atlético Madrid], q: "Thông tin về Atlético Madrid"}
+      - {style: phrasing, gold: {intent: relationship}, entities: [Arsène Wenger], q: "Wenger gắn liền với CLB nào?", review: "relationship hay managed_club?"}
+      - {style: phrasing, gold: {intent: transfers}, entities: [Bruno Fernandes], q: "Bruno Fernandes đã ký với những đội nào?", review: "'ký' — transfers hay played_for_club?"}
+      - {style: phrasing, gold: {intent: played_for_club, time_question: true}, entities: [Didier Drogba], q: "Drogba khởi nghiệp ở đâu?"}
+      - {style: phrasing, gold: {intent: played_for_club, time_question: true}, entities: [Didier Drogba], q: "Drogba kết thúc sự nghiệp ở đâu?"}
+      - {style: phrasing, gold: {intent: played_for_club}, entities: [Eric Cantona, Leeds United F.C.], q: "Cantona từng đầu quân Leeds không?"}
+      - {style: phrasing, gold: {intent: path}, entities: [Eric Cantona, David Beckham], q: "Khoảng cách giữa Cantona và Beckham trong đồ thị là bao nhiêu bước?"}
+      - {style: phrasing, gold: {intent: path}, entities: [Steven Gerrard, Jürgen Klopp], q: "Từ Gerrard có đi tới được Klopp không?"}
+      - {style: phrasing, gold: {intent: metric_unspecified}, entities: [Jürgen Klopp, Mikel Arteta], q: "Mức độ ảnh hưởng của Klopp so với Arteta?", note: "đã chốt: không nêu chỉ số"}
+      - {style: phrasing, gold: {intent: metric_ranking, metric: pagerank, entity_type: Club}, q: "Xếp hạng CLB theo PageRank, cao nhất trước"}
+      - {style: phrasing, gold: {intent: metric_ranking, metric: degree, descending: false, limit: 10}, q: "Danh sách 10 node có degree thấp nhất"}
+      - {style: phrasing, gold: {intent: metric_ranking, metric: degree, exact_degree: 1}, q: "Có node nào chỉ có đúng 1 kết nối không?"}
+      - {style: phrasing, gold: {intent: "analytics:overview", detail: people_and_clubs}, q: "Tổng số cầu thủ và CLB?"}
+      - {style: phrasing, gold: {intent: "analytics:network_shape", detail: small_world}, q: "Đồ thị có tính thế giới nhỏ không?"}
+      - {style: phrasing, gold: {intent: "analytics:community"}, entities: [Lionel Messi], q: "Messi thuộc cộng đồng nào?", review: "community của 1 thực thể — có hỗ trợ?"}
+      - {style: phrasing, gold: {intent: snapshot_date}, q: "Phiên bản dữ liệu đang dùng là bản nào?", review: "phiên bản ≠ ngày"}
+      - {style: phrasing, gold: {intent: match_statistics}, entities: [Wayne Rooney, Manchester United F.C.], q: "Rooney ghi bao nhiêu bàn cho MU?"}
+      - {style: phrasing, gold: {intent: teammates}, entities: [Karim Benzema], q: "Những người đã từng chia sẻ phòng thay đồ với Benzema"}
+      - {style: phrasing, gold: {intent: conflicts}, entities: [Eric Cantona], q: "Cantona và những lần nóng nảy với người khác"}
+      - {style: phrasing, gold: {intent: loans}, entities: [Emiliano Martínez], q: "Emiliano Martínez trải qua bao nhiêu bản hợp đồng cho mượn?"}
+      - {style: phrasing, gold: {intent: transfers}, entities: [Rivaldo, AC Milan], q: "Milan có chiêu mộ Rivaldo không?"}
+      - {style: phrasing, gold: {intent: coached_players}, entities: [Frank Lampard, Chelsea F.C.], q: "Dưới thời Lampard ở Chelsea có những cầu thủ nào?"}

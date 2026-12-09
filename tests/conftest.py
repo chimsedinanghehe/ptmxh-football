@@ -1,9 +1,13 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
 
 from football_kg.models.entity import Entity
+
+# Model giả trong test không được ghi vào log LLM thật.
+os.environ.setdefault("CHAT_LLM_LOG", "")
 
 
 @pytest.fixture()

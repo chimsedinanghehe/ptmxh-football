@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from football_kg.api.schemas import ChatCitation, EntitySummary, PathResult
 from football_kg.chat.club_teammates import (
+    ClubAnswer,
     answer_club_teammates,
     answer_dated_teammates,
     answer_shared_club,
@@ -15,54 +16,21 @@ from football_kg.chat.entity_resolution import contains_phrase as _contains_phra
 from football_kg.chat.entity_resolution import is_season_title
 from football_kg.chat.entity_resolution import normalize as _normalize
 from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository, RetrievedEntity
-from football_kg.chat.relation_scope import supports_country
+from football_kg.chat.question_terms import (
+    _analytics_categories,
+    _expanded_question,
+    _relation_types_for_question,
+)
+from football_kg.chat.retrieval_analytics import retrieve_analytics
+from football_kg.chat.retrieval_facts import (
+    INCOMING_RELATION_LABELS as INCOMING_RELATION_LABELS,
+)
+from football_kg.chat.retrieval_facts import RELATION_LABELS, EdgeFacts, collect_edge_facts
 from football_kg.config import ChatRetrievalSection
 
 if TYPE_CHECKING:
-    from football_kg.chat.understanding import QuestionPlan
-
-
-RELATION_LABELS = {
-    "PLAYED_FOR": "từng thi đấu cho",
-    "LOANED_TO": "từng được cho mượn đến",
-    "MANAGED_CLUB": "từng dẫn dắt",
-    "TEAMMATE_OF": "từng là đồng đội của",
-    "COACHED_PLAYER": "từng huấn luyện",
-    "TRANSFERRED_TO": "từng chuyển đến",
-    "ASSISTANT_TO": "từng làm trợ lý cho",
-    "TACTICALLY_INFLUENCED_BY": "chịu ảnh hưởng chiến thuật từ",
-    "REPRESENTED_BY": "được đại diện bởi",
-    "BROKERED_TRANSFER": "từng môi giới chuyển nhượng cho",
-    "CONFLICTED_WITH": "từng có mâu thuẫn với",
-    "LEFT_CLUB_DUE_TO_CONFLICT": "từng rời CLB",
-}
-# Nhãn khi thực thể được hỏi nằm ở đầu cuối của cạnh (Haaland ← COACHED_PLAYER ← Pep).
-INCOMING_RELATION_LABELS = {
-    "PLAYED_FOR": "có cầu thủ",
-    "LOANED_TO": "từng nhận cho mượn",
-    "MANAGED_CLUB": "từng được dẫn dắt bởi",
-    "TEAMMATE_OF": "từng là đồng đội của",
-    "COACHED_PLAYER": "từng được huấn luyện bởi",
-    "TRANSFERRED_TO": "từng chiêu mộ",
-    "ASSISTANT_TO": "từng có trợ lý",
-    "TACTICALLY_INFLUENCED_BY": "từng ảnh hưởng chiến thuật đến",
-    "REPRESENTED_BY": "từng là người đại diện của",
-    "BROKERED_TRANSFER": "từng được môi giới chuyển nhượng bởi",
-    "CONFLICTED_WITH": "từng có mâu thuẫn với",
-    "LEFT_CLUB_DUE_TO_CONFLICT": "từng có người rời CLB vì mâu thuẫn",
-}
-
-
-def _expanded_question(question: str, settings: ChatRetrievalSection) -> str:
-    normalized = _normalize(question)
-    expansions = {
-        _normalize(key): _normalize(value)
-        for key, value in settings.query_expansions.items()
-    }
-    return " ".join(
-        expansions.get(token, token)
-        for token in normalized.split()
-    )
+    from football_kg.chat.question_plan import QuestionPlan
+    from football_kg.chat.relation_scope import RelationScope
 
 
 @dataclass
@@ -137,49 +105,6 @@ def _mentioned_entities(
     if exact:
         return [item[2] for item in exact[: settings.entity_limit]]
     return candidates[: settings.entity_limit] if allow_fuzzy else []
-
-
-def _analytics_categories(
-    question: str, settings: ChatRetrievalSection
-) -> set[str]:
-    normalized = _expanded_question(question, settings)
-    requested = any(
-        _contains_phrase(normalized, term)
-        for raw_term in settings.analytics_terms
-        if (term := _normalize(raw_term))
-    )
-    if not requested:
-        return set()
-    categories = {
-        category
-        for category, terms in settings.analytics_intents.items()
-        if any(
-            _contains_phrase(normalized, term)
-            for raw_term in terms
-            if (term := _normalize(raw_term))
-        )
-    }
-    return categories or set(settings.analytics_intents)
-
-
-def _relation_types_for_question(
-    question: str, settings: ChatRetrievalSection
-) -> set[str]:
-    lead, separator, main = question.partition(",")
-    if separator and _normalize(lead).startswith(("truoc khi ", "sau khi ", "sau thoi ")):
-        main_types = _relation_types_for_question(main, settings)
-        if main_types:
-            return main_types
-    normalized = _expanded_question(question, settings)
-    relation_types: set[str] = set()
-    for intent in settings.relation_intents.values():
-        if any(
-            _contains_phrase(normalized, term)
-            for raw_term in intent.terms
-            if (term := _normalize(raw_term))
-        ):
-            relation_types.update(intent.relation_types)
-    return relation_types
 
 
 def _shortest_unique_paths(paths: list[PathResult]) -> list[PathResult]:
@@ -285,43 +210,17 @@ def retrieve_graph_context(
     analytics_requested = bool(analytics_categories)
     entities = [item.summary for item in matched]
     scope = plan.scope if plan else None
-    people = [entity for entity in entities if entity.entity_type == "Person"]
-    clubs = [entity for entity in entities if entity.entity_type == "Club"]
-    scoped = None
     semantic_intent = plan.semantic_intent if plan else None
-    shared_club = (
-        semantic_intent == "shared_club" if semantic_intent is not None
-        else asks_for_shared_club(question)
-    )
-    if not analytics_requested and len(people) == len(entities) == 2 and shared_club:
-        scoped = answer_shared_club(
-            repo, people[0], people[1], max_citations=settings.max_citations,
-            country=scope.country if scope else (),
+    if not analytics_requested:
+        scoped = _scoped_club_answer(
+            question, repo, settings, entities, relation_types,
+            scope=scope, semantic_intent=semantic_intent,
+            seasons=plan.seasons if plan and semantic_intent is not None else None,
         )
-    elif (
-        "TEAMMATE_OF" in relation_types
-        and relation_types <= {"TEAMMATE_OF", "PLAYED_FOR", "LOANED_TO"}
-        and not analytics_requested
-        and len(clubs) == 1 and len(people) in {1, 2} and len(entities) == len(people) + 1
-    ):
-        scoped = answer_club_teammates(
-            repo, question, people[0], clubs[0],
-            other=people[1] if len(people) == 2 else None,
-            max_citations=settings.max_citations,
-            requested_seasons=plan.seasons if plan and semantic_intent is not None else None,
-        )
-    if scoped is not None:
-        return GroundedContext(
-            text="\n".join(scoped.facts), entities=entities, citations=scoped.citations,
-            fact_count=len(scoped.facts), reasoning_type="direct" if scoped.facts else "none",
-            verified_answer=scoped.answer if scoped.facts else None,
-            insufficient_answer=scoped.answer if not scoped.facts else None,
-            partial_answer=scoped.partial,
-        )
+        if scoped is not None:
+            return _club_context(scoped, entities)
     entity_ids = [item.entity_id for item in entities]
-    named_ids = set(entity_ids)
     excluded_ids = plan.excluded_ids if plan else set()
-    scoped_neighbors = scope is not None and scope.needs_neighbors
 
     path_requested = semantic_intent in {"path", "relationship"} if semantic_intent is not None else any(
         _contains_phrase(_normalize(question), term) for term in ("duong di", "duong lien ket", "lien he")
@@ -341,12 +240,160 @@ def retrieve_graph_context(
             )
         )
 
+    edge_rows = [] if analytics_only else _retrieve_context_edges(
+        repo, settings, entities, paths, scope=scope, relation_types=relation_types,
+        allowed_neighbors=plan.allowed_neighbors if plan else None,
+    )
+
+    facts = collect_edge_facts(edge_rows, entities, relation_types, excluded_ids, scope, settings)
+
+    if (
+        not facts.fact_lines and relation_types == {"TEAMMATE_OF"}
+        and len(entities) in {1, 2}
+        and all(entity.entity_type == "Person" for entity in entities)
+        and not (scope and (scope.shared or scope.years or scope.country or scope.time_question))
+        and not (plan and plan.seasons)
+    ):
+        overlap = answer_dated_teammates(
+            repo, entities[0], other=entities[1] if len(entities) == 2 else None,
+            max_citations=settings.max_citations, result_limit=scope.result_limit if scope else None,
+            excluded_ids=excluded_ids,
+        )
+        return _club_context(overlap, entities)
+
+    paths = [
+        path
+        for path in paths
+        if all(edge.edge_id in facts.accepted_edge_ids for edge in path.edges)
+    ]
+
+    network_insights, analytics_lines, analytics_answer = retrieve_analytics(
+        question, repo, settings, analytics_categories=analytics_categories, matched=matched,
+        relation_types=relation_types, analytics_only=analytics_only, plan=plan,
+    )
+
+    text = _render_context(
+        repo.snapshot_id, entities, paths, network_insights, analytics_lines, facts,
+    )
+
+    if network_insights or analytics_lines:
+        reasoning_type = "network_analysis"
+    elif paths and paths[0].hops > 1:
+        reasoning_type = "multi_hop"
+    elif facts.fact_lines:
+        reasoning_type = "direct"
+    else:
+        reasoning_type = "none"
+
+    short_scope = scope is None or not scope.time_question
+    fallback_answer, listed_targets = _list_fallback(entities, scope, short_scope, facts)
+
+    verified_answer = None
+    if plan and plan.compare_tenures:
+        verified_answer = _tenure_answer(facts.timed_rows, plan.compare_tenures)
+    elif scope and scope.time_question and "TRANSFERRED_TO" in relation_types:
+        verified_answer = _transfer_year_answer(facts.timed_rows, facts.citation_numbers)
+    if not verified_answer and len(entities) == 2 and short_scope:
+        if facts.pair_facts and not analytics_requested and not relation_types:
+            verified_answer = "\n".join(dict.fromkeys(facts.pair_facts))
+        elif not facts.pair_facts and paths and paths[0].hops > 1:
+            rendered = _verified_path_answer(paths[0], facts.edge_citations)
+            if rendered:
+                metrics = []
+                for item in matched:
+                    for kind, label in (("pagerank", "PageRank"), ("degree", "bậc")):
+                        value = item.metrics.get(kind)
+                        if kind in analytics_categories and value is not None:
+                            metrics.append(f"{item.summary.name} có {label} {value}.")
+                verified_answer = "\n".join([*metrics, rendered])
+            elif not analytics_requested:
+                return GroundedContext(text="", entities=entities)
+        elif not relation_types and not facts.pair_facts and not analytics_requested:
+            # An incomplete path cannot justify a claim involving both endpoints.
+            return GroundedContext(text="", entities=entities)
+
+    return GroundedContext(
+        text=text,
+        citations=facts.citations,
+        entities=entities,
+        fact_count=len(facts.fact_lines),
+        analytics_fact_count=len(network_insights) + len(analytics_lines),
+        paths=paths,
+        network_insights=network_insights,
+        reasoning_type=reasoning_type,
+        fallback_answer=fallback_answer,
+        analytics_answer=analytics_answer,
+        listed_targets=listed_targets,
+        verified_answer=verified_answer,
+    )
+
+
+
+def _scoped_club_answer(
+    question: str,
+    repo: Neo4jChatRepository,
+    settings: ChatRetrievalSection,
+    entities: list[EntitySummary],
+    relation_types: set[str],
+    *,
+    scope: RelationScope | None,
+    semantic_intent: str | None,
+    seasons: tuple[str, ...] | None,
+) -> ClubAnswer | None:
+    people = [entity for entity in entities if entity.entity_type == "Person"]
+    clubs = [entity for entity in entities if entity.entity_type == "Club"]
+    shared_club = (
+        semantic_intent == "shared_club" if semantic_intent is not None
+        else asks_for_shared_club(question)
+    )
+    if len(people) == len(entities) == 2 and shared_club:
+        return answer_shared_club(
+            repo, people[0], people[1], max_citations=settings.max_citations,
+            country=scope.country if scope else (),
+        )
+    if (
+        "TEAMMATE_OF" in relation_types
+        and relation_types <= {"TEAMMATE_OF", "PLAYED_FOR", "LOANED_TO"}
+        and len(clubs) == 1 and len(people) in {1, 2} and len(entities) == len(people) + 1
+    ):
+        return answer_club_teammates(
+            repo, question, people[0], clubs[0],
+            other=people[1] if len(people) == 2 else None,
+            max_citations=settings.max_citations,
+            requested_seasons=seasons,
+        )
+    return None
+
+
+def _club_context(answer: ClubAnswer, entities: list[EntitySummary]) -> GroundedContext:
+    return GroundedContext(
+        text="\n".join(answer.facts),
+        entities=entities,
+        citations=answer.citations,
+        fact_count=len(answer.facts),
+        reasoning_type="direct" if answer.facts else "none",
+        verified_answer=answer.answer if answer.facts else None,
+        insufficient_answer=answer.answer if not answer.facts else None,
+        partial_answer=answer.partial,
+    )
+
+
+def _retrieve_context_edges(
+    repo: Neo4jChatRepository,
+    settings: ChatRetrievalSection,
+    entities: list[EntitySummary],
+    paths: list[PathResult],
+    *,
+    scope: RelationScope | None,
+    relation_types: set[str],
+    allowed_neighbors: set[str] | None,
+) -> list[EvidenceBackedEdge]:
+    entity_ids = [item.entity_id for item in entities]
+    scoped_neighbors = scope is not None and scope.needs_neighbors
     path_edge_ids = list(
         dict.fromkeys(edge.edge_id for path in paths for edge in path.edges)
     )
-    if analytics_only:
-        edge_rows = []
-    elif scope and scope.shared:
+    if scope and scope.shared:
         neighbors = []
         for entity_id in entity_ids:
             rows = repo.context_edges(
@@ -359,330 +406,32 @@ def retrieve_graph_context(
                 if not (is_season_title(row.source.name) or is_season_title(row.target.name))
             })
         shared_ids = neighbors[0].keys() & neighbors[1].keys()
-        if plan and plan.allowed_neighbors:
-            shared_ids &= plan.allowed_neighbors
-        edge_rows = [rows[identifier] for identifier in sorted(shared_ids) for rows in neighbors]
-    else:
-        people = [entity.entity_id for entity in entities if entity.entity_type == "Person"]
-        centers = people if scoped_neighbors and len(people) == 1 else entity_ids
-        edge_rows = repo.context_edges(
-            centers,
-            [] if scoped_neighbors else path_edge_ids,
-            limit=100 if scoped_neighbors or (scope and scope.years) else settings.max_edges,
-            require_evidence=settings.require_evidence,
-            relation_types=relation_types,
-            include_neighbors=(
-                len(centers) == 1 or scoped_neighbors or settings.include_neighbors_for_multi_entity
-            ),
-        )
+        if allowed_neighbors:
+            shared_ids &= allowed_neighbors
+        return [rows[identifier] for identifier in sorted(shared_ids) for rows in neighbors]
+    people = [entity.entity_id for entity in entities if entity.entity_type == "Person"]
+    centers = people if scoped_neighbors and len(people) == 1 else entity_ids
+    return repo.context_edges(
+        centers,
+        [] if scoped_neighbors else path_edge_ids,
+        limit=100 if scoped_neighbors or (scope and scope.years) else settings.max_edges,
+        require_evidence=settings.require_evidence,
+        relation_types=relation_types,
+        include_neighbors=(
+            len(centers) == 1 or scoped_neighbors or settings.include_neighbors_for_multi_entity
+        ),
+    )
 
-    citations: list[ChatCitation] = []
-    citation_numbers: dict[str, int] = {}
-    fact_lines: list[str] = []
-    accepted_edge_ids: set[str] = set()
-    edge_citations: dict[str, str] = {}
-    direct_targets: dict[str, tuple[EntitySummary, set[int]]] = {}
-    direct_relations: dict[str, list[str]] = {}  # nhãn quan hệ → id thực thể đích
-    pair_facts: list[str] = []
-    timed_rows: list[tuple[EvidenceBackedEdge, str]] = []
-    has_temporal_evidence = False
-    for row in edge_rows:
-        if relation_types and row.edge.relation_type not in relation_types:
-            continue
-        edge = row.edge
-        if {edge.source_id, edge.target_id} & excluded_ids:
-            continue
-        if relation_types and (is_season_title(row.source.name) or is_season_title(row.target.name)):
-            continue
-        if scope and scope.years:
-            start, end = scope.years
-            if edge.start_year is None and edge.end_year is None:
-                continue
-            if (start and (edge.end_year or edge.start_year or 0) < start) or (
-                end and (edge.start_year or edge.end_year or 0) > end
-            ):
-                continue
-        if scope and scope.country:
-            clubs = [node for node in (row.source, row.target) if node.entity_type == "Club"]
-            if not clubs or not any(
-                supports_country(
-                    node.country, [node.name, *node.aliases],
-                    [item.sentence for item in row.evidence], scope.country,
-                )
-                for node in clubs
-            ):
-                continue
-        if len(fact_lines) >= settings.max_edges:
-            break
-        markers: list[str] = []
-        for evidence in row.evidence:
-            if (
-                evidence.evidence_id not in citation_numbers
-                and len(citations) < settings.max_citations
-            ):
-                citation_numbers[evidence.evidence_id] = len(citations) + 1
-                citations.append(
-                    ChatCitation(
-                        index=len(citations) + 1,
-                        title=evidence.section or row.source.name,
-                        url=evidence.source_url,
-                        sentence=evidence.sentence,
-                    )
-                )
-            citation_number = citation_numbers.get(evidence.evidence_id)
-            if citation_number is not None:
-                markers.append(f"[{citation_number}]")
-        if settings.require_evidence and not markers:
-            continue
-        period = ""
-        if edge.start_year or edge.end_year:
-            period = f" ({edge.start_year or '?'}–{edge.end_year or '?'})"
-            has_temporal_evidence = True
-        elif edge.seasons:
-            period = f" (seasons: {', '.join(edge.seasons)})"
-            has_temporal_evidence = True
-        suffix = f" {' '.join(dict.fromkeys(markers))}" if markers else ""
-        fact_lines.append(
-            f"- {row.source.name} --{edge.relation_type}--> {row.target.name}{period}{suffix}"
-        )
-        accepted_edge_ids.add(edge.edge_id)
-        if markers:
-            edge_citations[edge.edge_id] = markers[0]
-        if markers and scope and scope.time_question:
-            timed_rows.append((row, markers[0]))
-        if (relation_types or len(entities) == 1) and (
-            len(entities) == 1 or scoped_neighbors or (scope and scope.shared)
-        ):
-            outgoing = row.source.entity_id in named_ids
-            target = row.target if outgoing else row.source
-            if len(entities) > 1 and (not scoped_neighbors or target.entity_type != "Club"):
-                if not (scope and scope.shared):
-                    continue
-            if not (scope and scope.shared) and target.entity_id in named_ids and len(entities) > 1:
-                continue
-            if target is not None:
-                current = direct_targets.setdefault(target.entity_id, (target, set()))
-                current[1].update(
-                    citation_numbers[item.evidence_id]
-                    for item in row.evidence
-                    if item.evidence_id in citation_numbers
-                )
-                labels = RELATION_LABELS if outgoing else INCOMING_RELATION_LABELS
-                listed = direct_relations.setdefault(
-                    labels.get(edge.relation_type, "có liên kết với"), [],
-                )
-                if target.entity_id not in listed:
-                    listed.append(target.entity_id)
-        elif len(entities) >= 2 and {edge.source_id, edge.target_id} <= named_ids:
-            relation = RELATION_LABELS.get(edge.relation_type)
-            if relation and markers:
-                pair_facts.append(f"{row.source.name} {relation} {row.target.name}{period} {markers[0]}.")
 
-    if (
-        not fact_lines and relation_types == {"TEAMMATE_OF"}
-        and len(entities) in {1, 2}
-        and all(entity.entity_type == "Person" for entity in entities)
-        and not (scope and (scope.shared or scope.years or scope.country or scope.time_question))
-        and not (plan and plan.seasons)
-    ):
-        overlap = answer_dated_teammates(
-            repo, entities[0], other=entities[1] if len(entities) == 2 else None,
-            max_citations=settings.max_citations, result_limit=scope.result_limit if scope else None,
-            excluded_ids=excluded_ids,
-        )
-        return GroundedContext(
-            text="\n".join(overlap.facts), entities=entities, citations=overlap.citations,
-            fact_count=len(overlap.facts), reasoning_type="direct" if overlap.facts else "none",
-            verified_answer=overlap.answer if overlap.facts else None,
-            insufficient_answer=overlap.answer if not overlap.facts else None,
-            partial_answer=overlap.partial,
-        )
-
-    paths = [
-        path
-        for path in paths
-        if all(edge.edge_id in accepted_edge_ids for edge in path.edges)
-    ]
-
-    network_insights: list[str] = []
-    if analytics_requested:
-        for item in matched:
-            metrics = item.metrics
-            if metrics.get("pagerank") is None:
-                continue
-            insight = (
-                f"{item.summary.name}: PageRank={float(metrics['pagerank']):.8f}, "
-                f"degree={metrics.get('degree')}, core={metrics.get('core_number')}, "
-                f"community={metrics.get('community_id')}, "
-                f"community_size={metrics.get('community_size')}"
-            )
-            network_insights.append(insight)
-
-    analytics_lines: list[str] = []
-    analytics_answer = None
-    if analytics_only and analytics_categories in ({"degree"}, {"pagerank"}) and matched:
-        metric = next(iter(analytics_categories))
-        if all(item.metrics.get(metric) is not None for item in matched):
-            if metric == "degree":
-                analytics_answer = "\n".join(
-                    f"{item.summary.name} có {item.metrics['degree']} kết nối." for item in matched
-                )
-            else:
-                analytics_answer = "\n".join(
-                    f"{item.summary.name} có PageRank {float(item.metrics['pagerank']):.10g}."
-                    for item in matched
-                )
-    if analytics_requested:
-        normalized_question = _normalize(question)
-        analytics = repo.graph_analytics(limit=settings.analytics_top_limit)
-        if analytics is not None:
-            snapshot = analytics.snapshot
-            if "overview" in analytics_categories:
-                overview_values = [
-                    f"nodes={snapshot.get('node_count')}",
-                    f"source_relationships={snapshot.get('edge_count')}",
-                    f"evidence={snapshot.get('evidence_count')}",
-                ]
-                analytics_lines.append("Graph overview: " + ", ".join(overview_values))
-                count_people_and_clubs = _contains_phrase(normalized_question, "bao nhieu nguoi va doi bong")
-                if plan:
-                    count_people_and_clubs = plan.requests_analytics_detail("people_and_clubs", count_people_and_clubs)
-                if analytics_categories == {"overview"} and count_people_and_clubs:
-                    nodes = [item.summary for item in repo.entity_name_index.by_id.values()]
-                    people = sum(item.entity_type == "Person" for item in nodes)
-                    clubs = sum(item.entity_type == "Club" and not is_season_title(item.name) for item in nodes)
-                    analytics_answer = f"Dữ liệu ghi nhận {people} người và {clubs} CLB."
-                elif analytics_categories == {"overview"}:
-                    counts = [
-                        f"{int(snapshot[key]):,} {label}".replace(",", ".")
-                        for key, label, asked in (
-                            ("node_count", "đỉnh", r"\b(?:so|bao nhieu)(?: \w+){0,2} (?:dinh|nut)\b"),
-                            ("edge_count", "cạnh", r"\b(?:so|bao nhieu)(?: \w+){0,2} canh\b"),
-                        )
-                        if snapshot.get(key) is not None and re.search(asked, normalized_question)
-                    ]
-                    if counts:
-                        analytics_answer = f"Đồ thị có {' và '.join(counts)}."
-
-            projection_fields = (
-                ("directed_edges", "projection_directed_edges"),
-                ("undirected_edges", "projection_undirected_edges"),
-                ("parallel_relations_collapsed", "projection_parallel_relations_collapsed"),
-                ("self_loops", "projection_self_loops"),
-            )
-            projection_values = [
-                f"{label}={snapshot[key]}"
-                for label, key in projection_fields
-                if snapshot.get(key) is not None
-            ]
-            if "overview" in analytics_categories and projection_values:
-                analytics_lines.append("Projection: " + ", ".join(projection_values))
-
-            if "relation_counts" in analytics_categories and analytics.relation_counts:
-                most_common = _contains_phrase(normalized_question, "xuat hien nhieu nhat")
-                if plan:
-                    most_common = plan.requests_analytics_detail("most_common_relation", most_common)
-                counts = ", ".join(
-                    f"{row['relation_type']}={row['edge_count']}"
-                    for row in analytics.relation_counts
-                )
-                analytics_lines.append("Relationship edge counts: " + counts)
-                if analytics_categories == {"relation_counts"} and not entities and len(relation_types) == 1:
-                    relation_type = next(iter(relation_types))
-                    label = {
-                        "TEAMMATE_OF": "quan hệ đồng đội",
-                        "MANAGED_CLUB": "quan hệ dẫn dắt CLB",
-                    }.get(relation_type, f"quan hệ {relation_type}")
-                    count = next(
-                        (row["edge_count"] for row in analytics.relation_counts if row["relation_type"] == relation_type),
-                        0,
-                    )
-                    formatted = f"{int(count):,}".replace(",", ".")
-                    analytics_answer = f"Đồ thị hiện ghi nhận {formatted} {label}."
-                elif analytics_categories == {"relation_counts"} and most_common:
-                    row = max(analytics.relation_counts, key=lambda item: item["edge_count"])
-                    label = {
-                        "PLAYED_FOR": "thi đấu cho CLB",
-                        "TEAMMATE_OF": "đồng đội",
-                        "LOANED_TO": "cho mượn",
-                        "MANAGED_CLUB": "dẫn dắt CLB",
-                    }.get(row["relation_type"], str(row["relation_type"]))
-                    analytics_answer = f"Quan hệ {label} xuất hiện nhiều nhất, với {row['edge_count']} cạnh."
-
-            if "degree" in analytics_categories and analytics.top_degree:
-                values = ", ".join(
-                    f"{item.summary.name} (degree={item.metrics.get('degree')}, "
-                    f"degree_centrality={item.metrics.get('degree_centrality')})"
-                    for item in analytics.top_degree
-                )
-                analytics_lines.append("Top nodes by degree: " + values)
-
-            if "pagerank" in analytics_categories and analytics.top_pagerank:
-                values = ", ".join(
-                    f"{item.summary.name} (pagerank={item.metrics.get('pagerank')}, "
-                    f"degree={item.metrics.get('degree')})"
-                    for item in analytics.top_pagerank
-                )
-                analytics_lines.append("Top nodes by PageRank: " + values)
-
-            community_values = [
-                f"community_count={snapshot.get('community_count')}",
-                f"modularity={snapshot.get('modularity')}",
-            ]
-            if analytics.communities:
-                largest = ", ".join(
-                    f"{row['community_id']} (size={row['size']})"
-                    for row in analytics.communities
-                )
-                community_values.append(f"largest={largest}")
-            if "community" in analytics_categories and any(
-                value.split("=", 1)[1] != "None" for value in community_values[:2]
-            ):
-                analytics_lines.append("Communities: " + ", ".join(community_values))
-                largest = "lon nhat" in normalized_question and "modularity" not in normalized_question
-                if plan:
-                    largest = plan.requests_analytics_detail("largest_community", largest)
-                if (
-                    analytics_categories == {"community"}
-                    and snapshot.get("community_count") is not None
-                    and analytics.communities
-                    and largest
-                ):
-                    largest_size = max(int(row["size"]) for row in analytics.communities)
-                    analytics_answer = (
-                        f"Đồ thị có {snapshot['community_count']} cộng đồng. "
-                        f"Cộng đồng lớn nhất có {largest_size} thành viên."
-                    )
-
-            shape_fields = (
-                "giant_component_nodes",
-                "giant_component_edges",
-                "average_shortest_path",
-                "diameter",
-                "clustering_coefficient",
-                "small_world_sigma",
-                "is_small_world",
-            )
-            shape_values = [
-                f"{key}={snapshot[key]}"
-                for key in shape_fields
-                if snapshot.get(key) is not None
-            ]
-            if "network_shape" in analytics_categories and shape_values:
-                analytics_lines.append("Network shape: " + ", ".join(shape_values))
-                diameter = _contains_phrase(normalized_question, "xa nhau nhat")
-                small_world = _contains_phrase(normalized_question, "co duoc xem la mang the gioi nho")
-                if plan:
-                    diameter = plan.requests_analytics_detail("diameter", diameter)
-                    small_world = plan.requests_analytics_detail("small_world", small_world)
-                if analytics_categories == {"network_shape"} and diameter:
-                    if snapshot.get("diameter") is not None:
-                        analytics_answer = f"Đường kính thành phần liên thông lớn nhất là {snapshot['diameter']} bước."
-                elif analytics_categories == {"network_shape"} and small_world and snapshot.get("is_small_world") is not None:
-                    result = "có" if snapshot["is_small_world"] else "không có"
-                    analytics_answer = f"Theo phép phân tích hiện tại, đồ thị {result} đặc tính mạng thế giới nhỏ."
-
-    lines = [f"SNAPSHOT: {repo.snapshot_id}", "", "MATCHED ENTITIES:"]
+def _render_context(
+    snapshot_id: str,
+    entities: list[EntitySummary],
+    paths: list[PathResult],
+    network_insights: list[str],
+    analytics_lines: list[str],
+    facts: EdgeFacts,
+) -> str:
+    lines = [f"SNAPSHOT: {snapshot_id}", "", "MATCHED ENTITIES:"]
     if entities:
         for entity in entities:
             roles = ", ".join(entity.roles) or "unknown role"
@@ -710,35 +459,34 @@ def retrieve_graph_context(
         lines.extend(f"- {line}" for line in analytics_lines)
 
     lines.extend(["", "EVIDENCE-BACKED GRAPH FACTS:"])
-    lines.extend(fact_lines or ["- none"])
+    lines.extend(facts.fact_lines or ["- none"])
     lines.extend(["", "EVIDENCE:"])
-    if citations:
-        for citation in citations:
+    if facts.citations:
+        for citation in facts.citations:
             lines.append(f"[{citation.index}] {citation.sentence}\n    Source: {citation.url}")
     else:
         lines.append("- none")
+    return "\n".join(lines)
 
-    if network_insights or analytics_lines:
-        reasoning_type = "network_analysis"
-    elif paths and paths[0].hops > 1:
-        reasoning_type = "multi_hop"
-    elif fact_lines:
-        reasoning_type = "direct"
-    else:
-        reasoning_type = "none"
 
+
+def _list_fallback(
+    entities: list[EntitySummary],
+    scope: RelationScope | None,
+    short_scope: bool,
+    facts: EdgeFacts,
+) -> tuple[str | None, list[EntitySummary]]:
     fallback_answer = None
     listed_targets = []
-    short_scope = scope is None or not scope.time_question
-    if direct_targets and short_scope:
-        selected = list(direct_targets)[: scope.result_limit if scope else None]
-        listed_targets = [direct_targets[identifier][0] for identifier in selected]
+    if facts.direct_targets and short_scope:
+        selected = list(facts.direct_targets)[: scope.result_limit if scope else None]
+        listed_targets = [facts.direct_targets[identifier][0] for identifier in selected]
         groups = []
-        for label, identifiers in direct_relations.items():
+        for label, identifiers in facts.direct_relations.items():
             values = []
             for identifier in identifiers:
                 if identifier in selected:
-                    target, indexes = direct_targets[identifier]
+                    target, indexes = facts.direct_targets[identifier]
                     values.append(f"{target.name} [{', '.join(map(str, sorted(indexes)))}]")
             if values:
                 groups.append((label, ", ".join(values)))
@@ -750,44 +498,6 @@ def retrieve_graph_context(
                 f"{subject}:",
                 *(f"- {label[0].upper()}{label[1:]}: {values}." for label, values in groups),
             ])
-    elif pair_facts and (short_scope or has_temporal_evidence):
-        fallback_answer = "\n".join(dict.fromkeys(pair_facts))
-
-    verified_answer = None
-    if plan and plan.compare_tenures:
-        verified_answer = _tenure_answer(timed_rows, plan.compare_tenures)
-    elif scope and scope.time_question and "TRANSFERRED_TO" in relation_types:
-        verified_answer = _transfer_year_answer(timed_rows, citation_numbers)
-    if not verified_answer and len(entities) == 2 and short_scope:
-        if pair_facts and not analytics_requested and not relation_types:
-            verified_answer = "\n".join(dict.fromkeys(pair_facts))
-        elif not pair_facts and paths and paths[0].hops > 1:
-            rendered = _verified_path_answer(paths[0], edge_citations)
-            if rendered:
-                metrics = []
-                for item in matched:
-                    for kind, label in (("pagerank", "PageRank"), ("degree", "bậc")):
-                        value = item.metrics.get(kind)
-                        if kind in analytics_categories and value is not None:
-                            metrics.append(f"{item.summary.name} có {label} {value}.")
-                verified_answer = "\n".join([*metrics, rendered])
-            elif not analytics_requested:
-                return GroundedContext(text="", entities=entities)
-        elif not relation_types and not pair_facts and not analytics_requested:
-            # An incomplete path cannot justify a claim involving both endpoints.
-            return GroundedContext(text="", entities=entities)
-
-    return GroundedContext(
-        text="\n".join(lines),
-        citations=citations,
-        entities=entities,
-        fact_count=len(fact_lines),
-        analytics_fact_count=len(network_insights) + len(analytics_lines),
-        paths=paths,
-        network_insights=network_insights,
-        reasoning_type=reasoning_type,
-        fallback_answer=fallback_answer,
-        analytics_answer=analytics_answer,
-        listed_targets=listed_targets,
-        verified_answer=verified_answer,
-    )
+    elif facts.pair_facts and (short_scope or facts.has_temporal_evidence):
+        fallback_answer = "\n".join(dict.fromkeys(facts.pair_facts))
+    return fallback_answer, listed_targets
