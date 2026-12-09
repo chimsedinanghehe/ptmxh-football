@@ -47,7 +47,8 @@ class QuestionPlan:
     count_relation: str | None = None
     history_source: tuple[int, str] | None = None
     snapshot_date_requested: bool = False
-    allowed_neighbors: set[str] = field(default_factory=set)
+    # Tập kết quả đã biết (find), theo thứ tự hiển thị: dẫn chứng chỉ lấy cạnh tới các nút này.
+    allowed_neighbors: tuple[str, ...] = ()
     compare_tenures: Literal["overlap", "start_year"] | None = None
     semantic_intent: str | None = None
     wants_list: bool = False

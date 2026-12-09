@@ -499,8 +499,12 @@ class Neo4jQueryService:
         limit: int,
         relation_types: set[str],
         include_neighbors: bool,
+        neighbor_ids: tuple[str, ...] = (),
     ) -> list[dict[str, Any]]:
-        """Fetch relevant relationships and their evidence in one active-snapshot query."""
+        """Fetch relevant relationships and their evidence in one active-snapshot query.
+
+        ``neighbor_ids`` limits neighbor edges to those other endpoints (evidence for a known
+        result set), so a hub with hundreds of edges is not cut by ``limit`` first."""
         if not entity_ids:
             return []
         if not 1 <= limit <= 100:
@@ -518,6 +522,8 @@ class Neo4jQueryService:
                   source.entity_id IN $entity_ids OR target.entity_id IN $entity_ids
                 ))
               )
+              AND (size($neighbor_ids) = 0
+                   OR source.entity_id IN $neighbor_ids OR target.entity_id IN $neighbor_ids)
             OPTIONAL MATCH (item:Evidence)
             WHERE item.snapshot_id = snapshot.snapshot_id
               AND item.evidence_id IN coalesce(rel.evidence_refs, [])
@@ -542,5 +548,6 @@ class Neo4jQueryService:
             path_edge_ids=path_edge_ids,
             relation_types=sorted(relation_types),
             include_neighbors=include_neighbors,
+            neighbor_ids=list(neighbor_ids),
             limit=limit,
         )

@@ -24,7 +24,8 @@ from football_kg.chat.grounding import finalize_grounding, numbers_outside_snaps
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
-from football_kg.chat.question_plan import QuestionPlan
+from football_kg.chat.question_plan import FindQuery, QuestionPlan
+from football_kg.chat.relation_scope import RelationScope
 from football_kg.config import ChatSettings
 
 
@@ -240,20 +241,52 @@ class FindHandler:
         conditions = [
             messages.FIND_CONDITION[relation].format(target) for relation, _, _, target in query.conditions
         ]
-        if rows:
-            names = [row["name"] for row in rows]
-            answer = f"{messages.find_heading(conditions)} {', '.join(names)}."
-            if len(rows) == query.limit:
-                answer += f" (hiển thị {query.limit} kết quả đầu, xếp theo PageRank)"
-        else:
-            answer = messages.find_empty(conditions)
+        if not rows:
+            return ctx.respond(
+                messages.find_empty(conditions), grounded=False,
+                grounding_status="insufficient_evidence", reasoning_type="none",
+            )
+        grounded = self._evidence(ctx, query, rows)
+        cited = [row for row in rows if row["entity_id"] in grounded.target_citations]
+        shown = cited or rows
+        names = [
+            f"{row['name']} [{', '.join(map(str, grounded.target_citations[row['entity_id']]))}]"
+            if cited else row["name"]
+            for row in shown
+        ]
+        answer = f"{messages.find_heading(conditions)} {', '.join(names)}."
+        if cited and len(cited) < len(rows):
+            answer += " " + messages.find_uncited(len(rows) - len(cited))
+        if len(rows) == query.limit:
+            answer += f" (hiển thị {query.limit} kết quả đầu, xếp theo PageRank)"
         return ctx.respond(
             answer,
-            grounded=bool(rows),
-            results=[(row["entity_id"], row["name"]) for row in rows],
-            grounding_status="partially_grounded" if rows else "insufficient_evidence",
-            reasoning_type="direct" if rows else "none",
+            grounded=True,
+            results=[(row["entity_id"], row["name"]) for row in shown],
+            grounding_status="fully_grounded" if cited else "partially_grounded",
+            reasoning_type="direct",
+            entities=grounded.entities,
+            citations=grounded.citations if cited else [],
         )
+
+    @staticmethod
+    def _evidence(ctx: ChatContext, query: FindQuery, rows: list[dict[str, Any]]) -> GroundedContext:
+        """Dẫn chứng cho tập kết quả đã biết: cạnh có nguồn giữa mỗi kết quả và mọi đích."""
+        index = ctx.repo.entity_name_index.by_id
+        plan = QuestionPlan(
+            entities=[index[target_id] for _, _, target_id, _ in query.conditions],
+            relation_types={edge for _, edges, _, _ in query.conditions for edge in edges},
+            scope=RelationScope(
+                years=None, country=(), result_limit=None, shared=True,
+                needs_neighbors=False, time_question=False,
+            ),
+            allowed_neighbors=tuple(row["entity_id"] for row in rows),
+            semantic_intent="find",
+        )
+        settings = ctx.settings.retrieval.model_copy(
+            update={"max_edges": len(rows) * len(query.conditions)},
+        )
+        return retrieve_graph_context(ctx.payload.message, ctx.repo, settings, plan=plan)
 
 
 class ClarificationHandler:

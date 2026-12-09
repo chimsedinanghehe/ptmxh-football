@@ -8,10 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 import football_kg.api  # noqa: F401  (khởi tạo package api trước chat để tránh import vòng)
-from football_kg.api.schemas import ChatRequest, ChatState, ChatStateEntity, ChatTurn, EntitySummary
+from football_kg.api.schemas import (
+    ChatRequest, ChatState, ChatStateEntity, ChatTurn, EntitySummary, EvidenceItem, GraphEdge,
+)
 from football_kg.chat import handlers, messages
 from football_kg.chat.entity_resolution import EntityNameIndex
-from football_kg.chat.neo4j_repository import RetrievedEntity
+from football_kg.chat.neo4j_repository import EvidenceBackedEdge, RetrievedEntity
 from football_kg.chat.planner import SCHEMA, plan_turn
 from football_kg.config import load_chat_settings
 
@@ -112,11 +114,48 @@ def test_find_requires_every_condition() -> None:
     )
     targets = [condition[2] for condition in planned.plan.find.conditions]
     assert targets == ["barca", "real"]
-    repo = SimpleNamespace(snapshot_id="s", entities_matching_all=lambda query: [
-        {"entity_id": "eto", "name": "Samuel Eto'o"},
-    ])
+    repo = SimpleNamespace(
+        snapshot_id="s", entity_name_index=INDEX,
+        entities_matching_all=lambda query: [{"entity_id": "eto", "name": "Samuel Eto'o"}],
+        context_edges=lambda *args, **kwargs: [],
+    )
     answer = _answer(planned.plan, repo).answer
     assert "FC Barcelona" in answer and "Real Madrid CF" in answer and "Samuel Eto'o" in answer
+
+
+def test_find_cites_the_edges_of_each_result_and_counts_the_uncited_rest() -> None:
+    planned, _, _ = _plan(
+        [{"turn": "new", "query": {"op": "find", "node_type": "Person", "conditions": [
+            {"relation": "played_for", "target": "Barcelona"}, {"relation": "played_for", "target": "Real Madrid"},
+        ]}}],
+        "cầu thủ nào chơi cho cả Barcelona và Real Madrid",
+    )
+    eto = EntitySummary(entity_id="eto", entity_type="Person", name="Samuel Eto'o")
+    requested = []
+
+    def context_edges(entity_ids, path_edge_ids, *, neighbor_ids, **_kwargs):
+        requested.append(neighbor_ids)
+        club = INDEX.by_id[entity_ids[0]].summary
+        evidence = EvidenceItem(
+            evidence_id=f"ev:{club.entity_id}", source_url="https://example.test/eto", sentence="Career table",
+            retrieved_at="2026-12-01T00:00:00+00:00",
+        )
+        edge = GraphEdge(
+            edge_id=f"e:{club.entity_id}", source_id="eto", target_id=club.entity_id, relation_type="PLAYED_FOR",
+        )
+        return [EvidenceBackedEdge(eto, edge, club, [evidence])]
+
+    repo = SimpleNamespace(
+        snapshot_id="s", entity_name_index=INDEX, context_edges=context_edges,
+        entities_matching_all=lambda query: [
+            {"entity_id": "eto", "name": "Samuel Eto'o"}, {"entity_id": "figo", "name": "Luís Figo"},
+        ],
+    )
+    response = _answer(planned.plan, repo)
+    assert requested == [("eto", "figo"), ("eto", "figo")]  # chỉ cạnh tới chính tập kết quả
+    assert "Samuel Eto'o [1, 2]" in response.answer
+    assert "Luís Figo" not in response.answer and "còn 1 thực thể khác" in response.answer
+    assert response.grounding_status == "fully_grounded" and len(response.citations) == 2
 
 
 def test_broken_json_is_retried_with_the_error() -> None:

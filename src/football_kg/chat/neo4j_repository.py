@@ -268,6 +268,7 @@ class Neo4jChatRepository:
         require_evidence: bool,
         relation_types: set[str],
         include_neighbors: bool,
+        neighbor_ids: tuple[str, ...] = (),
     ) -> list[EvidenceBackedEdge]:
         rows = self.queries.context_edges(
             entity_ids,
@@ -275,5 +276,6 @@ class Neo4jChatRepository:
             limit=limit,
             relation_types=relation_types,
             include_neighbors=include_neighbors,
+            neighbor_ids=neighbor_ids,
         )
         return _evidence_backed_edges(rows, require_evidence=require_evidence)

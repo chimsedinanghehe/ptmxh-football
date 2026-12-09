@@ -41,6 +41,8 @@ class GroundedContext:
     fallback_answer: str | None = None
     analytics_answer: str | None = None
     listed_targets: list[EntitySummary] = field(default_factory=list)
+    # Số citation dẫn chứng quan hệ giữa thực thể được hỏi và từng mục trong danh sách.
+    target_citations: dict[str, tuple[int, ...]] = field(default_factory=dict)
     verified_answer: str | None = None
     insufficient_answer: str | None = None
     partial_answer: bool = False
@@ -276,6 +278,9 @@ def retrieve_graph_context(
         fallback_answer=fallback_answer,
         analytics_answer=analytics_answer,
         listed_targets=listed_targets,
+        target_citations={
+            identifier: tuple(sorted(numbers)) for identifier, (_, numbers) in facts.direct_targets.items()
+        },
         verified_answer=verified_answer,
     )
 
@@ -338,7 +343,7 @@ def _retrieve_context_edges(
     *,
     scope: RelationScope | None,
     relation_types: set[str],
-    allowed_neighbors: set[str] | None,
+    allowed_neighbors: tuple[str, ...],
 ) -> list[EvidenceBackedEdge]:
     entity_ids = [item.entity_id for item in entities]
     scoped_neighbors = scope is not None and scope.needs_neighbors
@@ -350,17 +355,16 @@ def _retrieve_context_edges(
         for entity_id in entity_ids:
             rows = repo.context_edges(
                 [entity_id], [], limit=100, require_evidence=settings.require_evidence,
-                relation_types=relation_types, include_neighbors=True,
+                relation_types=relation_types, include_neighbors=True, neighbor_ids=allowed_neighbors,
             )
             neighbors.append({
                 row.target.entity_id if row.source.entity_id == entity_id else row.source.entity_id: row
                 for row in rows
                 if not (is_season_title(row.source.name) or is_season_title(row.target.name))
             })
-        shared_ids = neighbors[0].keys() & neighbors[1].keys()
-        if allowed_neighbors:
-            shared_ids &= allowed_neighbors
-        return [rows[identifier] for identifier in sorted(shared_ids) for rows in neighbors]
+        shared_ids = set.intersection(*(set(rows) for rows in neighbors))
+        order = allowed_neighbors or tuple(sorted(shared_ids))
+        return [rows[identifier] for identifier in order if identifier in shared_ids for rows in neighbors]
     people = [entity.entity_id for entity in entities if entity.entity_type == "Person"]
     centers = people if scoped_neighbors and len(people) == 1 else entity_ids
     return repo.context_edges(

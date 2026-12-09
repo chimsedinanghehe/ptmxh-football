@@ -154,6 +154,10 @@ def find_heading(conditions: Sequence[str]) -> str:
     return "Thực thể thỏa cả " + " và ".join(conditions) + ":"
 
 
+def find_uncited(count: int) -> str:
+    return f"Đồ thị còn {count} thực thể khác thỏa điều kiện nhưng chưa có câu nguồn để trích dẫn."
+
+
 def find_empty(conditions: Sequence[str]) -> str:
     return "Đồ thị không ghi nhận thực thể nào thỏa cả " + " và ".join(conditions) + "."
 
