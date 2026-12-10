@@ -7,7 +7,7 @@ from football_kg.preprocessing.text_cleaner import clean_text
 from football_kg.preprocessing.time_normalizer import normalize_season
 
 
-YEAR_RANGE = re.compile(r"^(\d{4})(?:\s*[–—-]\s*(\d{2,4}|present))?$")
+YEAR_RANGE = re.compile(r"^(\d{4})(\s*[–—-]\s*(\d{2,4}|present)?)?$")
 
 
 def parse_career_tables(
@@ -48,7 +48,9 @@ def parse_career_tables(
         row_data: dict[str, Any] = {
             "years": values[0],
             "start_year": int(year_match.group(1)),
-            "end_year": _end_year(year_match.group(1), year_match.group(2)),
+            "end_year": _end_year(
+                year_match.group(1), open_range=bool(year_match.group(2)), end=year_match.group(3)
+            ),
             "club": club,
             "club_title": anchor.get("title") if anchor else None,
             "is_loan": loan,
@@ -128,9 +130,10 @@ def infer_person_roles(
     return sorted(roles)
 
 
-def _end_year(start: str, end: str | None) -> int | None:
-    if not end or end == "present":
-        return None if end == "present" else int(start) + 1
+def _end_year(start: str, *, open_range: bool, end: str | None) -> int | None:
+    """"2019" spans one season; "2019–" and "2019–present" are still running."""
+    if end is None or end == "present":
+        return None if open_range else int(start) + 1
     if len(end) == 2:
         value = (int(start) // 100) * 100 + int(end)
         return value + 100 if value < int(start) else value

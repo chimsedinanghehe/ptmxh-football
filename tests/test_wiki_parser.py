@@ -53,3 +53,20 @@ def test_entity_type_inference_recognizes_person_without_career_rows() -> None:
     """
 
     assert infer_entity_type(html) == "Person"
+
+
+def test_infobox_parser_keeps_the_current_club_row() -> None:
+    html = """
+    <table class="infobox">
+      <tr><th colspan="2">Senior career*</th></tr>
+      <tr><th>2021</th><td><a title="Arsenal F.C.">Arsenal</a> (loan)</td><td>14</td></tr>
+      <tr><th>2021–</th><td><a title="Arsenal F.C.">Arsenal</a></td><td>150</td></tr>
+    </table>
+    """
+
+    rows = parse_career_tables(html)["senior_career"]
+
+    assert [(row["years"], row["is_loan"], row["end_year"]) for row in rows] == [
+        ("2021", True, 2022),
+        ("2021–", False, None),
+    ]
