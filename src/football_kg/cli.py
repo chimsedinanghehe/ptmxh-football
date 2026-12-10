@@ -677,7 +677,7 @@ def evaluate_metrics(
 
 @demo_app.command("fixture")
 def demo_fixture(
-    fixture: Path = typer.Option(Path("tests/fixtures/offline_demo.json"), exists=True),
+    fixture: Path = typer.Option(Path("config/fixtures/offline_demo.json"), exists=True),
     output: Path = typer.Option(Path("outputs/demo")),
 ) -> None:
     summary = run_fixture_demo(fixture, output)

@@ -34,7 +34,7 @@ def _fixture_evidence(sentence: str, section: str) -> Evidence:
 
 
 def run_fixture_demo(
-    fixture_path: str | Path = "tests/fixtures/offline_demo.json",
+    fixture_path: str | Path = "config/fixtures/offline_demo.json",
     output_dir: str | Path = "outputs/demo",
 ) -> dict[str, object]:
     fixture_path = Path(fixture_path)

@@ -103,8 +103,7 @@ không giữ chuỗi `YOUR_CONTACT_EMAIL` của file mẫu.
 
 ```powershell
 python -m football_kg.cli --help
-python -m pytest -q
-python -m ruff check src tests
+python -m ruff check src
 ```
 
 Nếu chưa cài `ruff`, chạy `python -m pip install ruff==0.14.3` hoặc cài nhóm dependency
@@ -112,7 +111,7 @@ development từ `pyproject.toml`.
 
 ## 4. Chạy nhanh demo offline
 
-Demo dùng dữ liệu hư cấu trong `tests/fixtures/`, không cần Internet hoặc Neo4j.
+Demo dùng dữ liệu hư cấu trong `config/fixtures/offline_demo.json`, không cần Internet hoặc Neo4j.
 
 PowerShell:
 
@@ -626,20 +625,15 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 | `stop_patterns.yaml` | Từ phủ định, modal, hypothetical và rumour |
 | `rules/*.yaml` | 10 relation rule groups, pattern IDs, validation và publication policy |
 
-### 10.2 `tests/`
+### 10.2 Dữ liệu demo và bộ đánh giá
+
+Test tự động nằm trên nhánh `test/pipeline-components`, không nằm trên `main`.
 
 | Thành phần | Vai trò |
 |---|---|
-| `fixtures/offline_demo.json` | Dữ liệu hư cấu duy nhất cho demo/test |
-| `test_wiki_parser.py` | Infobox, Unicode, loan và sections |
-| `test_entity_linker.py` | Longest alias và tên trùng |
-| `test_rule_matcher.py` | Hướng quan hệ, chủ ngữ tiểu sử, career context và publication policy |
-| `test_negation.py` | Negation, hypothetical và speculative news |
-| `test_temporal_inference.py` | Cùng/khác mùa và manager overlap |
-| `test_deduplication.py` | Gộp evidence và idempotency |
-| `test_storage.py` | Round-trip CSV/Parquet |
-| `test_graph_integrity.py` | Orphan endpoint và quality report |
-| `test_pipeline_smoke.py` | Chạy end-to-end offline hai lần |
+| `config/fixtures/offline_demo.json` | Dữ liệu hư cấu cho demo offline |
+| `config/eval/paraphrase_cases.yaml` | Bộ câu hỏi dev cho `scripts/eval_understanding.py` |
+| `config/eval/holdout_cases.yaml` | Bộ câu hỏi holdout, không dùng khi phát triển |
 
 ### 10.3 `scripts/`
 
@@ -667,10 +661,10 @@ Evaluation đo chất lượng; nó không tự sửa nhãn hoặc nâng candida
 
 ### 11.1 Thêm cách diễn đạt cho relation hiện có
 
-1. Thêm positive và negative fixture vào test.
+1. Thêm positive và negative fixture vào test trên nhánh `test/pipeline-components`.
 2. Bổ sung phrase/pattern với `rule_id` versioned trong `config/rules/*.yaml`.
 3. Nếu cần, cập nhật argument/context validator thay vì chọn hai entity đầu tiên.
-4. Chạy `pytest -q`.
+4. Chạy bộ test trên nhánh `test/pipeline-components`.
 5. Chạy error analysis trên sample thật.
 6. Chỉ nâng candidate sau khi precision không giảm nghiêm trọng.
 
@@ -750,7 +744,7 @@ thường là endpoint chưa được crawl, thiếu role/context hoặc câu b�
 
 ## 13. Checklist trước khi nộp hoặc bàn giao
 
-- [ ] `python -m pytest -q` thành công.
+- [ ] Bộ test trên nhánh `test/pipeline-components` thành công.
 - [ ] Demo chạy hai lần không đổi IDs/counts.
 - [ ] `.env` và raw copyrighted data không nằm trong Git.
 - [ ] Live crawl có revision/source metadata.

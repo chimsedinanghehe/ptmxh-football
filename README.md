@@ -75,7 +75,6 @@ English tokenizer deterministic; production extraction nên cài model để có
 ## Chạy demo offline
 
 ```powershell
-python -m pytest -q
 powershell -ExecutionPolicy Bypass -File scripts/run_fixture_demo.ps1
 ```
 

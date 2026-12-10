@@ -1,4 +1,4 @@
-"""Đo tầng hiểu câu hỏi của chatbot trên tests/eval/paraphrase_cases.yaml.
+"""Đo tầng hiểu câu hỏi của chatbot trên config/eval/paraphrase_cases.yaml.
 
 Mỗi câu chạy qua ChatService.plan() (fast path + planner LLM có ép schema + retry) và được
 chấm theo nhãn gold. Số liệu của planner legacy (nhánh R/L/P cũ) nằm ở các báo cáo đã lưu
@@ -7,7 +7,7 @@ trong .audit/eval_understanding/ trước khi planner legacy bị xóa.
 Output LLM được cache theo (provider, model, prompt, input, schema): chạy lại sau khi sửa
 binding không gọi lại model. Cần Neo4j (để dựng index thực thể) và provider trong .env.
 
-    python scripts/eval_understanding.py [--cases tests/eval/holdout_cases.yaml] [--out holdout]
+    python scripts/eval_understanding.py [--cases config/eval/holdout_cases.yaml] [--out holdout]
                                          [--limit N] [--cached-only] [--offline]
 
 --offline dựng index thực thể từ data/snapshots/<snapshot>/*.parquet thay vì Neo4j
@@ -46,7 +46,7 @@ from football_kg.chat.question_plan import QuestionPlan  # noqa: E402
 from football_kg.storage.neo4j_client import driver_from_env  # noqa: E402
 from football_kg.storage.neo4j_queries import Neo4jQueryService  # noqa: E402
 
-CASES = ROOT / "tests/eval/paraphrase_cases.yaml"
+CASES = ROOT / "config/eval/paraphrase_cases.yaml"
 OUT = ROOT / ".audit/eval_understanding"
 CASE_GOLD_KEYS = ("metric", "entity_type", "limit", "descending", "exact_degree")
 FIELDS = ("years", "country", "limit", "excluded", "seasons", "compare_tenures", "metric",

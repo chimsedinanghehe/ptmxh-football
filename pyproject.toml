@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest==9.1.1", "pytest-cov==7.0.0", "ruff==0.14.3"]
+dev = ["ruff==0.14.3"]
 
 [project.scripts]
 football-kg = "football_kg.cli:app"
@@ -43,11 +43,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 football_kg = ["storage/*.cypher", "console/static/*"]
-
-[tool.pytest.ini_options]
-addopts = "-ra"
-testpaths = ["tests"]
-pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100
