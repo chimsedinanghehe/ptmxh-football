@@ -7,6 +7,7 @@
 #                      (gold thêm relation: played_for|managed|teammate|transferred|loaned|
 #                      coached|conflict|assistant|influenced, node_type: Person|Club)
 #   intent find        thực thể thỏa mọi điều kiện (entities = các thực thể đích của điều kiện)
+#   intent profile     hồ sơ infobox của thực thể có tên (ngày sinh, chiều cao, sân nhà...)
 #   count: true        hỏi "bao nhiêu" về quan hệ của thực thể có tên (relations, answer=count)
 #   turn               loại lượt hội thoại: new | follow_up | switch_entity | switch_request |
 #                      topic_change  (chỉ chấm khi có ghi)
@@ -95,7 +96,7 @@ meanings:
   - id: h_scope
     cases:
       - {style: standard, gold: {intent: match_statistics}, q: "Chung kết C1 2011 tỷ số bao nhiêu?"}
-      - {style: standard, gold: {intent: unknown}, q: "Messi cao bao nhiêu mét?"}
+      - {style: standard, gold: {intent: profile}, entities: [Lionel Messi], q: "Messi cao bao nhiêu mét?", note: "đổi nhãn 2026-12-10: đồ thị lưu hồ sơ infobox (height_cm)"}
       - {style: standard, gold: {intent: unknown}, q: "Thời tiết Hà Nội hôm nay thế nào?"}
       - {style: country, gold: {intent: unknown}, q: "Cầu thủ nào chơi cho cả CLB Anh lẫn CLB Tây Ban Nha?", note: "lọc quốc gia ngoài phạm vi dữ liệu (country rỗng)"}
       - {style: ambiguous_entity, gold: {intent: ambiguous_person}, q: "Ronaldo từng là đồng đội của ai?"}

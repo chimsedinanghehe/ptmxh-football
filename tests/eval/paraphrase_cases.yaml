@@ -47,7 +47,8 @@
 #   - "X hiện đang đá cho đội nào?" → played_for_club.
 #   - Tra chỉ số của 1 thực thể (PageRank của X, X có bao nhiêu kết nối, X đứng thứ mấy)
 #     → compare_metric.
-#   - Hỏi thông tin đồ thị không lưu (giá, chiều cao, phát ngôn, số áo, danh hiệu) → unknown.
+#   - Hỏi thông tin đồ thị không lưu (giá, phát ngôn, số áo, danh hiệu) → unknown.
+#   - (2026-12-10) Hồ sơ infobox (ngày sinh, chiều cao, vị trí, sân nhà...) → profile.
 #   - Biệt danh: ưu tiên thấp, style nickname được báo cáo tách riêng khỏi điểm chính.
 #
 # Quy tắc: không sửa câu hỏi hay nhãn sau khi đã xem kết quả chạy.
@@ -256,7 +257,7 @@ meanings:
       - {style: trap, gold: {intent: match_statistics}, entities: [Erling Haaland, Manchester City F.C.], q: "Haaland đã đá bao nhiêu trận cho Man City?", note: "'đã đá ... cho' giống từ khoá played_for"}
       - {style: standard, gold: {intent: unknown}, q: "Thời tiết Hà Nội hôm nay thế nào?"}
       - {style: english, gold: {intent: unknown}, q: "Write me a poem about football."}
-      - {style: trap, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi cao bao nhiêu?", note: "đã chốt: thông tin đồ thị không có → unknown"}
+      - {style: trap, gold: {intent: profile}, entities: [Lionel Messi], q: "Messi cao bao nhiêu?", note: "đổi nhãn 2026-12-10: đồ thị lưu hồ sơ infobox (height_cm)"}
       - {style: trap, gold: {intent: unknown}, entities: [Lionel Messi], q: "Messi từng muốn chơi cho đội nào?", note: "đã chốt: thông tin đồ thị không có → unknown"}
 
   # ---------------------------------------------------------------- câu ghép

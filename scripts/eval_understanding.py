@@ -165,6 +165,8 @@ class Scorer:
             return {"reverse_ranking" if reverse else "metric_ranking"}
         if plan.snapshot_date_requested:
             return {"snapshot_date"}
+        if plan.profile_facts:
+            return {"profile"}
         if plan.teammate_counts:
             return {"teammate_count"}
         if plan.find:
