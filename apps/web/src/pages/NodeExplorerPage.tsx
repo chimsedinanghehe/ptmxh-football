@@ -7,6 +7,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { GraphCanvas } from "../components/GraphCanvas";
+import { ProfileFacts } from "../components/ProfileFacts";
 import { SearchBox } from "../components/SearchBox";
 import { entityTypeLabel, relationLabel, roleLabel } from "../displayLabels";
 import {
@@ -141,6 +142,8 @@ export function NodeExplorerPage() {
               </a>
             )}
           </section>
+
+          {portrait.profile && <ProfileFacts profile={portrait.profile} />}
 
           <section className="portrait-metrics">
             <article className="metric-card compact">

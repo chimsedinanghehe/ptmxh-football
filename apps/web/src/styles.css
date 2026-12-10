@@ -130,6 +130,11 @@ main { min-width: 0; padding: 36px clamp(24px, 4vw, 64px) 64px; }
 .profile-copy p { margin: 0; color: #7e929f; font-size: 13px; }
 .profile-meta { display: flex; flex-wrap: wrap; gap: 5px; }
 .profile-strip > a { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.profile-facts { padding: 14px 22px; border: 1px solid #1d2d39; border-radius: 14px; background: #0d1822; }
+.profile-facts dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 18px; margin: 0; }
+.profile-facts dt { color: #7e929f; font-size: 12px; }
+.profile-facts dd { margin: 2px 0 0; color: #eef6f7; font-size: 14px; }
+.profile-facts > a { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; }
 .portrait-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #1d2d39; border-radius: 14px; overflow: hidden; }
 .explorer-layout, .path-layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(290px, .65fr); gap: 20px; align-items: start; }
 .graph-panel { min-width: 0; overflow: hidden; }

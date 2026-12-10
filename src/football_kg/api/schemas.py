@@ -2,6 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from football_kg.models.entity import PROFILE_FIELDS, Entity
+
 
 class EntitySummary(BaseModel):
     entity_id: str
@@ -13,6 +15,29 @@ class EntitySummary(BaseModel):
     roles: list[str] = Field(default_factory=list)
     country: str | None = None
     team_level: str | None = None
+
+
+class EntityProfile(BaseModel):
+    """Infobox facts as stated in one Wikipedia revision (source_url)."""
+
+    full_name: str | None = None
+    birth_date: str | None = None
+    birth_place: str | None = None
+    death_date: str | None = None
+    death_place: str | None = None
+    height_cm: int | None = None
+    positions: list[str] = Field(default_factory=list)
+    nicknames: list[str] = Field(default_factory=list)
+    founded: str | None = None
+    ground: str | None = None
+    capacity: int | None = None
+    source_url: str
+
+    @classmethod
+    def from_entity(cls, entity: Entity) -> "EntityProfile | None":
+        if not entity.has_profile():
+            return None
+        return cls(**entity.model_dump(include=set(PROFILE_FIELDS)), source_url=entity.profile_source_url)
 
 
 class SearchResponse(BaseModel):
@@ -86,6 +111,7 @@ class NeighborSummary(BaseModel):
 
 class NodePortraitResponse(BaseModel):
     entity: EntitySummary
+    profile: EntityProfile | None = None
     description: str | None = None
     image_url: str | None = None
     direct_connections: int

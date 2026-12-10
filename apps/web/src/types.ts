@@ -71,8 +71,24 @@ export type NeighborSummary = {
   relation_types: string[];
 };
 
+export type EntityProfile = {
+  full_name: string | null;
+  birth_date: string | null;
+  birth_place: string | null;
+  death_date: string | null;
+  death_place: string | null;
+  height_cm: number | null;
+  positions: string[];
+  nicknames: string[];
+  founded: string | null;
+  ground: string | null;
+  capacity: number | null;
+  source_url: string;
+};
+
 export type NodePortrait = {
   entity: EntitySummary;
+  profile: EntityProfile | null;
   description: string | null;
   image_url: string | null;
   direct_connections: number;

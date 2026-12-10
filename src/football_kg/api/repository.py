@@ -18,6 +18,7 @@ from football_kg.api.schemas import (
     CommunitySummary,
     DataStatus,
     EdgeDetailResponse,
+    EntityProfile,
     EntitySummary,
     EvidenceItem,
     GraphEdge,
@@ -360,8 +361,10 @@ class GraphRepository:
             )
             for neighbor_id, neighbor_edges in ranked
         ]
+        profile = EntityProfile.from_entity(self.entities[entity_id])
         return NodePortraitResponse(
             entity=self.entity_summary(entity_id),
+            profile=profile,
             direct_connections=len(neighbors),
             edge_count=len(edge_ids),
             relation_distribution=dict(sorted(relation_distribution.items())),
@@ -370,6 +373,7 @@ class GraphRepository:
             data_gaps=[
                 "description",
                 "image_url",
+                *([] if profile else ["profile"]),
                 *([] if entity_id in self.node_metrics else ["analytics"]),
             ],
         )

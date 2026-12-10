@@ -44,6 +44,10 @@ def _write_graph(root: Path) -> tuple[str, str]:
             roles=["club"],
             team_level="senior",
             wikipedia_url="https://en.wikipedia.org/wiki/Northbridge_FC",
+            founded="1890-08-26",
+            capacity=6669,
+            profile_page_id="77",
+            profile_revision_id="123",
         ),
         Entity(
             entity_id="wd:coach",
@@ -188,6 +192,19 @@ def test_api_exposes_only_accepted_graph_and_placeholder_analytics(tmp_path: Pat
     assert hidden["results"] == []
     assert portrait["direct_connections"] == 1
     assert portrait["analytics"]["available_metrics"] == []
+    assert portrait["profile"] is None
+    assert "profile" in portrait["data_gaps"]
+
+
+def test_api_portrait_returns_infobox_profile_with_revision_link(tmp_path: Path) -> None:
+    _write_graph(tmp_path)
+    with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
+        portrait = client.get("/api/nodes/wd:club").json()
+
+    assert portrait["profile"]["founded"] == "1890-08-26"
+    assert portrait["profile"]["capacity"] == 6669
+    assert portrait["profile"]["source_url"] == "https://en.wikipedia.org/w/index.php?oldid=123"
+    assert "profile" not in portrait["data_gaps"]
 
 
 def test_api_exposes_automatic_quality_without_claiming_manual_scores(
