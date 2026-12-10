@@ -149,6 +149,9 @@ class Scorer:
             messages.ASK_WHICH_CLUB: "ambiguous_club",
             messages.NO_MATCH_STATISTICS: "match_statistics",
             messages.UNSUPPORTED_REQUEST: "unknown",
+            messages.GREETING: "unknown",
+            messages.NO_OPINIONS: "unknown",
+            messages.OFF_TOPIC: "unknown",
         }
         if note in by_note:
             return {by_note[note]}

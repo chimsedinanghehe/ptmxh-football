@@ -22,6 +22,7 @@ from football_kg.api.schemas import (
     EntitySummary,
 )
 from football_kg.chat import messages
+from football_kg.chat.claims import check_claims
 from football_kg.chat.errors import ChatProviderError
 from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot, years_outside
 from football_kg.chat.metric_queries import MetricQuery
@@ -371,6 +372,34 @@ class ClarificationHandler:
         return ctx.respond(answer, grounded=False, clarification=plan.clarification)
 
 
+class ClaimHandler:
+    """Mệnh đề người dùng hỏi, khẳng định hay ngầm định: code kết luận từ đồ thị, viết theo mẫu."""
+
+    name = "claim"
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        return bool(plan.claims) and not (plan.clarification or plan.missing_mention)
+
+    def handle(self, ctx: ChatContext) -> ChatResponse | None:
+        claims = ctx.plan.claims
+        checked = check_claims(ctx.repo, claims, max_citations=ctx.settings.retrieval.max_citations)
+        if checked is None:
+            return None  # Tiền đề đúng: handler sau trả lời câu hỏi.
+        named = list({
+            item.entity_id: item
+            for claim in claims for item in (claim.subject, claim.object, claim.club) if item
+        }.values())
+        return ctx.respond(
+            checked.answer,
+            grounded=checked.status != "insufficient_evidence",
+            results=[(item.entity_id, item.name) for item in named],
+            grounding_status=checked.status,
+            reasoning_type="none" if checked.status == "insufficient_evidence" else "direct",
+            entities=named,
+            citations=checked.citations,
+        )
+
+
 class CountComparisonHandler:
     """"A và B ai ... nhiều hơn": truy xuất và đếm riêng từng người, rồi mới so.
 
@@ -552,6 +581,7 @@ HANDLERS: Sequence[IntentHandler] = (
     AggregateHandler(),
     FindHandler(),
     ClarificationHandler(),
+    ClaimHandler(),
     CountComparisonHandler(),
     GraphRagHandler(),
 )

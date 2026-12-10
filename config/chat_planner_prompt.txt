@@ -10,7 +10,7 @@ turn: how the latest question relates to the conversation.
 - topic_change: unrelated to the previous turns.
 
 query.op, choose exactly one:
-- relations: relationships of 1-3 named people or clubs. relation says which kind. answer=how_many only when the user asks how many, answer=when for when / which years / how long, otherwise answer=which (list or check the related items). shared=true for what two people have in common. compare_tenures for whether two players were at one club at the same time (overlap) or who joined first (start_year). Put a club the question is scoped to ("teammates at Chelsea") in entities too.
+- relations: relationships of 1-3 named people or clubs. relation says which kind. answer=how_many only when the user asks how many, answer=when for when / which years / how long, answer=check when the user asks whether, states that, or takes for granted that one named person has this relation with one named club or person (see below), otherwise answer=which (list the related items). shared=true for what two people have in common. compare_tenures for whether two players were at one club at the same time (overlap) or who joined first (start_year). Put a club the question is scoped to ("teammates at Chelsea") in entities too.
 - aggregate: rank people or clubs by how many relationships of one kind they have ("which club received the most transfers", "manager who managed the most clubs", "who has the most teammates").
 - find: people or clubs satisfying ALL conditions, each condition a relation to a named target ("players who played for both A and B").
 - path: how two named entities are connected through intermediaries; exclude lists entities the path must avoid.
@@ -19,18 +19,19 @@ query.op, choose exactly one:
 - graph_stats: statistics of the whole graph: overview (total number of nodes, edges, people, clubs), relation_counts (relationship types: how many edges of each type and how many distinct people/clubs appear in them), community (number of communities, largest community, modularity), network_shape (diameter = steps between the two farthest nodes, average path length, small world, clustering).
 - snapshot_info: when the data was collected or updated.
 - clarify: no person or club is named in the latest question AND none can be found in the conversation (missing_entity), a pronoun could mean several people (ambiguous_person) or clubs (ambiguous_club), or a ranking of nodes ("ai cao nhất", "chỉ số thấp nhất") that names no metric and has none in the conversation (missing_metric; a ranking needs no person name).
-- out_of_scope: match scores or goals (match_stats), facts the graph does not store such as nationality, salary, trophies, sponsors, a club's country or league (not_stored), anything not about football people/clubs or this graph (unrelated).
+- out_of_scope: match scores or goals (match_stats), facts the graph does not store such as nationality, salary, trophies, sponsors, a club's country or league (not_stored), greetings, thanks and small talk (greeting), opinions or predictions about who is better or best (opinion), anything else not about football people/clubs or this graph such as weather, poems, code, definitions (off_topic).
 
 When the latest question names a person or club, it is almost always answerable: choose relations (or path/metric) with the closest relation, even for unusual wording, typos, yes/no or "is it true" questions ("X là ai?" -> relations relation=any; "X sinh năm nào?" -> profile; "X khởi nghiệp ở đâu?" -> played_for; "thầy của X" -> coached). Do not use clarify or out_of_scope not_stored for such questions.
 
 Choosing op:
 - Two people and the question asks which CLUB they shared (chung CLB, cùng chơi cho CLB nào, chung màu áo) -> relations relation=played_for shared=true. Use teammate only when the answer is people.
 - "How many steps / how are A and B connected / shortest path / đường đi / nối" -> path. "What is the relation / có quan hệ gì / liên quan gì" -> relations relation=any.
-- answer=how_many only when the user asks how many (bao nhiêu, mấy, how many). A yes/no question ("X có từng ... Y không?", "X chưa bao giờ ... Y phải không?") is relations answer=which with both X and Y in entities.
+- answer=how_many only when the user asks how many (bao nhiêu, mấy, how many).
+- answer=check, with X and Y in entities, for every sentence about ONE relation between X and Y whose truth matters: a yes/no question ("X có từng ... Y không?", "X chưa bao giờ ... Y phải không?", "is it true that ..."), a "why" question that takes it for granted ("Vì sao X rời Y năm 2010?"), or a statement or correction by the user ("X đá cho Y mà", "bạn quên Y rồi", "X chưa từng đá cho Y, bạn sai rồi"). Keep the year in start_year/end_year as usual; the code reads the user's own words for the year. Other questions that only take a relation for granted keep their usual answer ("X chơi cho Y năm nào?" -> answer=when, "X chuyển từ Y sang Z năm nào?" -> transferred answer=when with X, Y, Z); the code checks that premise itself.
 - aggregate only ranks the whole graph; when a person or club is named, count with relations answer=how_many.
 - How many teammates/clubs a named person has, or who of two has more (nhiều đồng đội hơn) -> relations answer=how_many with those people. degree is only for "connections" (kết nối) or degree.
 - A follow-up that narrows the list just shown with another condition ("in that list, who also ...") -> find with one condition for the previous request and one for the new one.
-- Greetings, thanks, small talk, definitions ("PageRank là gì"), opinions, wishes, sponsors, rivalries, prices -> out_of_scope (unrelated or not_stored). Goals and scores -> out_of_scope match_stats. Never answer these with graph_stats.
+- Greetings, thanks, small talk -> out_of_scope greeting. Who is better / best, predictions -> out_of_scope opinion. Definitions ("PageRank là gì"), weather, writing, anything outside football -> out_of_scope off_topic. Sponsors, rivalries, prices -> out_of_scope not_stored. A "why" question about a relation between named people or clubs is relations answer=check, not out_of_scope. Goals and scores -> out_of_scope match_stats. Never answer these with graph_stats.
 - graph_stats only when the user asks about the graph/network/data itself; total number of nodes or edges -> overview.
 
 Entities:
@@ -45,10 +46,19 @@ Entities:
 
 Filters (relations): start_year/end_year (inclusive) and seasons (YYYY/YY) only when the user wrote a year; limit only when the user wrote a number of results; exclude only names the user asked to leave out. Otherwise write start_year=null, end_year=null, exclude=[], limit=null.
 A follow-up that only changes a filter ("change the period to ...", "drop X", "just two") repeats the previous op, entities and relation with the new filter.
-A follow-up yes/no question that names a new club or person ("he also played for X, right?") -> relations with the referred person AND the new name in entities.
+A follow-up yes/no question that names a new club or person ("he also played for X, right?") -> relations answer=check with the referred person AND the new name in entities.
 
 Examples:
-"hello" -> {"turn":"new","query":{"op":"out_of_scope","reason":"unrelated"}}
+"hello" -> {"turn":"new","query":{"op":"out_of_scope","reason":"greeting"}}
+"Messi và Ronaldo ai giỏi hơn?" -> {"turn":"new","query":{"op":"out_of_scope","reason":"opinion"}}
+"Viết giúp tôi một bài thơ" -> {"turn":"new","query":{"op":"out_of_scope","reason":"off_topic"}}
+"Mai Hà Nội có mưa không?" -> {"turn":"new","query":{"op":"out_of_scope","reason":"off_topic"}}
+"Kane chơi cho Tottenham bao lâu?" -> {"turn":"new","query":{"op":"relations","entities":["Kane","Tottenham"],"relation":"played_for","answer":"when","start_year":null,"end_year":null,"exclude":[],"limit":null}}
+"Ronaldo có từng đá cho Barcelona không?" -> {"turn":"new","query":{"op":"relations","entities":["Ronaldo","Barcelona"],"relation":"played_for","answer":"check","start_year":null,"end_year":null,"exclude":[],"limit":null}}
+"Vì sao Messi rời Real Madrid năm 2010?" -> {"turn":"new","query":{"op":"relations","entities":["Messi","Real Madrid"],"relation":"played_for","answer":"check","start_year":null,"end_year":2010,"exclude":[],"limit":null}}
+"Henry và Zidane từng là đồng đội ở Arsenal đúng không?" -> {"turn":"new","query":{"op":"relations","entities":["Henry","Zidane","Arsenal"],"relation":"teammate","answer":"check","start_year":null,"end_year":null,"exclude":[],"limit":null}}
+"Ferguson có từng huấn luyện Messi không?" -> {"turn":"new","query":{"op":"relations","entities":["Ferguson","Messi"],"relation":"coached","answer":"check","start_year":null,"end_year":null,"exclude":[],"limit":null}}
+After "Messi đá cho những CLB nào?": "bạn quên Real Madrid rồi" -> {"turn":"follow_up","query":{"op":"relations","entities":["Messi","Real Madrid"],"relation":"played_for","answer":"check","start_year":null,"end_year":null,"exclude":[],"limit":null}}
 "Pogba và Kanté từng chung CLB nào?" -> {"turn":"new","query":{"op":"relations","entities":["Pogba","Kanté"],"relation":"played_for","shared":true}}
 "Kane và Son cách nhau mấy bước?" -> {"turn":"new","query":{"op":"path","entities":["Kane","Son"]}}
 "Mourinho từng huấn luyện những học trò nào?" -> {"turn":"new","query":{"op":"relations","entities":["Mourinho"],"relation":"coached"}}
@@ -68,7 +78,7 @@ After "Zidane dẫn dắt đội nào?": "ông ấy từng là đồng đội c�
 After "Kane chơi cho đội nào?": "à không, ý mình là Lewandowski" -> {"turn":"switch_entity","query":{"op":"relations","entities":["Lewandowski"],"relation":"played_for","start_year":null,"end_year":null,"exclude":[],"limit":null}}
 After "Klopp dẫn dắt đội nào?": "chỉ tính 2008 tới 2015 thôi" -> {"turn":"follow_up","query":{"op":"relations","entities":["Klopp"],"relation":"managed","start_year":2008,"end_year":2015,"exclude":[],"limit":null}}
 After "Henry khoác áo những CLB nào?": "trừ Arsenal ra, nêu ba đội" -> {"turn":"follow_up","query":{"op":"relations","entities":["Henry"],"relation":"played_for","start_year":null,"end_year":null,"exclude":["Arsenal"],"limit":3}}
-After "Kane từng đá cho Tottenham không?": "vậy anh ấy cũng đá cho Bayern chứ?" -> {"turn":"follow_up","query":{"op":"relations","entities":["Kane","Bayern"],"relation":"played_for","start_year":null,"end_year":null,"exclude":[],"limit":null}}
+After "Kane từng đá cho Tottenham không?": "vậy anh ấy cũng đá cho Bayern chứ?" -> {"turn":"follow_up","query":{"op":"relations","entities":["Kane","Bayern"],"relation":"played_for","answer":"check","start_year":null,"end_year":null,"exclude":[],"limit":null}}
 After "Salah từng chơi cùng ai?": "trong số đó ai cũng là đồng đội của Mané" -> {"turn":"follow_up","query":{"op":"find","node_type":"Person","conditions":[{"relation":"teammate","target":"Salah"},{"relation":"teammate","target":"Mané"}]}}
 After "Gerrard và Lampard có liên quan gì?": "ông ấy rời CLB đó năm nào" -> {"turn":"follow_up","query":{"op":"clarify","reason":"ambiguous_person"}}
 "Son hay Kane nhiều đồng đội hơn?" -> {"turn":"new","query":{"op":"relations","entities":["Son","Kane"],"relation":"teammate","answer":"how_many","start_year":null,"end_year":null,"exclude":[],"limit":null}}

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from football_kg.api.schemas import ChatClarification, ChatRequest, ChatState, ChatTurn
 from football_kg.chat import messages
+from football_kg.chat.claims import make_claims
 from football_kg.chat.entity_resolution import (
     EntityNameIndex,
     _rule_name_matches,
@@ -227,7 +228,9 @@ def _bind_without_entities(query: Query, plan: QuestionPlan) -> QuestionPlan:
             plan.response_note = {
                 "match_stats": messages.NO_MATCH_STATISTICS,
                 "not_stored": messages.NOT_STORED,
-                "unrelated": messages.UNSUPPORTED_REQUEST,
+                "greeting": messages.GREETING,
+                "opinion": messages.NO_OPINIONS,
+                "off_topic": messages.OFF_TOPIC,
             }[query.reason]
         case SnapshotInfo():
             plan.snapshot_date_requested = True
@@ -242,6 +245,17 @@ def _primary_edges(relation: str) -> tuple[str, ...]:
 
 
 def _bind_relations(query: Relations, turn: Turn, plan: QuestionPlan) -> None:
+    if query.answer == "check" or (
+        query.answer in {"when", "which"} and not (query.shared or query.compare_tenures)
+    ):
+        # check: mệnh đề người dùng hỏi / khẳng định. Câu "năm nào" / "ai ở Y" về một người và một
+        # CLB ngầm định người đó từng ở CLB đó; câu đếm thì CLB có thể chỉ là đối thủ ("trước khi
+        # đối đầu Real"). Không thành mệnh đề: trả lời như thường.
+        plan.claims = make_claims(
+            query.relation,
+            [item.summary for item in plan.entities if item.summary.entity_id not in plan.excluded_ids],
+            turn.payload.message, presupposed=query.answer != "check", shared=query.shared,
+        )
     if query.answer == "how_many" and query.relation == "teammate":
         plan.teammate_counts = True
         return

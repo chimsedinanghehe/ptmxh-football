@@ -45,6 +45,19 @@ NOT_STORED = (
     "đồng đội...) cùng hồ sơ infobox (ngày sinh, chiều cao, vị trí, năm thành lập, sân nhà...), "
     "nhưng không lưu thông tin này (ví dụ danh hiệu, quốc tịch, quốc gia hay giải đấu của CLB)."
 )
+_EXAMPLE = "Ví dụ: “Rooney từng đá cho những CLB nào?” hoặc “Zidane có từng huấn luyện Ronaldo không?”"
+GREETING = (
+    "Chào bạn! Mình trả lời câu hỏi về cầu thủ, HLV và CLB trong đồ thị bóng đá: từng đá cho đội nào, "
+    f"dẫn dắt đội nào, là đồng đội của ai, hai người liên quan thế nào. {_EXAMPLE}"
+)
+NO_OPINIONS = (
+    "Mình không đưa ra nhận định ai giỏi hơn hay ai hay nhất. Mình có thể so sánh bằng dữ liệu đồ thị, "
+    "ví dụ “So sánh PageRank của Messi và Ronaldo” hoặc “Messi hay Ronaldo đá cho nhiều CLB hơn?”."
+)
+OFF_TOPIC = (
+    "Câu này nằm ngoài phạm vi của mình: mình chỉ tra cứu cầu thủ, HLV và CLB trong đồ thị bóng đá. "
+    f"{_EXAMPLE}"
+)
 NO_MATCH_STATISTICS = "Dữ liệu hiện tại không có tỷ số hoặc thống kê bàn thắng để trả lời."
 NO_CLUB_COUNTRY_EVIDENCE = "Snapshot hiện tại chưa có đủ dẫn chứng về quốc gia của các CLB này."
 

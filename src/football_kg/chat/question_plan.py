@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from football_kg.api.schemas import ChatClarification
 from football_kg.chat.metric_queries import Metric, MetricClarification, MetricQuery
 from football_kg.chat.neo4j_repository import RetrievedEntity
 from football_kg.chat.relation_scope import RelationScope
+
+if TYPE_CHECKING:
+    from football_kg.chat.claims import Claim
 
 
 @dataclass(frozen=True)
@@ -58,4 +61,6 @@ class QuestionPlan:
     find: FindQuery | None = None
     # Trường hồ sơ infobox được hỏi về ``entities``, theo thứ tự người dùng hỏi.
     profile_facts: tuple[str, ...] = ()
+    # Mệnh đề người dùng hỏi / khẳng định / ngầm định: code kết luận đúng sai từ đồ thị.
+    claims: tuple[Claim, ...] = ()
 

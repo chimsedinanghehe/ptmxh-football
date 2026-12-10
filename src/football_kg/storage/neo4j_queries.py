@@ -448,12 +448,14 @@ class Neo4jQueryService:
             player_id=player_id, club_id=club_id, other_id=other_id, seasons=list(seasons),
         )
 
-    def playing_club_edges(self, player_ids: list[str]) -> list[dict[str, Any]]:
+    def club_edges(self, person_ids: list[str], relation_types: tuple[str, ...]) -> list[dict[str, Any]]:
+        """Mọi cạnh có dẫn chứng từ những người này tới CLB, thuộc các loại ``relation_types``."""
         return self._run(
             """
             MATCH (snapshot:GraphSnapshot {active:true})
-            MATCH (source:Entity)-[rel:PLAYED_FOR|LOANED_TO]->(target:Entity)
-            WHERE source.entity_id IN $player_ids AND target.entity_type = 'Club'
+            MATCH (source:Entity)-[rel]->(target:Entity)
+            WHERE source.entity_id IN $person_ids AND target.entity_type = 'Club'
+              AND type(rel) IN $relation_types
               AND source.snapshot_id = snapshot.snapshot_id
               AND target.snapshot_id = snapshot.snapshot_id
               AND rel.snapshot_id = snapshot.snapshot_id
@@ -467,7 +469,7 @@ class Neo4jQueryService:
                    } AS edge, target{.*} AS target, evidence
             ORDER BY source.name, target.name, rel.edge_id
             """,
-            player_ids=player_ids,
+            person_ids=person_ids, relation_types=list(relation_types),
         )
 
     def dated_club_memberships(

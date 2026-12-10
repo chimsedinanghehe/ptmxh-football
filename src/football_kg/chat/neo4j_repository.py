@@ -268,8 +268,11 @@ class Neo4jChatRepository:
         rows = self.queries.dated_club_memberships(player_id, club_id, other_id=other_id)
         return _evidence_backed_edges(rows, require_evidence=True)
 
-    def playing_club_edges(self, player_ids: list[str]) -> list[EvidenceBackedEdge]:
-        return _evidence_backed_edges(self.queries.playing_club_edges(player_ids), require_evidence=True)
+    def club_edges(
+        self, person_ids: list[str], relation_types: tuple[str, ...] = ("PLAYED_FOR", "LOANED_TO"),
+    ) -> list[EvidenceBackedEdge]:
+        rows = self.queries.club_edges(person_ids, relation_types)
+        return _evidence_backed_edges(rows, require_evidence=True)
 
     def context_edges(
         self,

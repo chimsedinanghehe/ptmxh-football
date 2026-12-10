@@ -67,7 +67,8 @@ class Relations(_Op):
     entities: list[Name] = Field(min_length=1, max_length=3)
     relation: Relation
     # Tên giá trị tự giải thích: model nhỏ chọn "count" cho cả câu liệt kê lẫn câu hỏi năm.
-    answer: Literal["which", "how_many", "when"] = Field(default="which", json_schema_extra=STATED)
+    # check: người dùng hỏi, khẳng định hay ngầm định một quan hệ giữa hai thực thể; code kiểm chứng.
+    answer: Literal["which", "how_many", "when", "check"] = Field(default="which", json_schema_extra=STATED)
     shared: bool = Field(default=False, json_schema_extra=STATED)
     compare_tenures: Literal["overlap", "start_year"] | None = Field(default=None, json_schema_extra=STATED)
     start_year: int | None = Field(default=None, ge=1850, le=2100, json_schema_extra=STATED)
@@ -156,7 +157,7 @@ class Clarify(_Op):
 
 class OutOfScope(_Op):
     op: Literal["out_of_scope"]
-    reason: Literal["match_stats", "not_stored", "unrelated"]
+    reason: Literal["match_stats", "not_stored", "greeting", "opinion", "off_topic"]
 
 
 Query = Annotated[

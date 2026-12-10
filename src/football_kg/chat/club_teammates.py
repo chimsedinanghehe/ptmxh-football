@@ -18,7 +18,7 @@ class ClubAnswer:
     partial: bool = False
 
 
-class _Citations:
+class Citations:
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self.indexes: dict[str, int] = {}
@@ -129,7 +129,7 @@ def answer_club_teammates(
         other_id=other_id,
         seasons=_season_labels(seasons),
     )
-    citations = _Citations(max_citations)
+    citations = Citations(max_citations)
     listed: dict[str, tuple[str, set[str], set[int]]] = {}
     facts: list[str] = []
     for row in rows:
@@ -212,7 +212,7 @@ def answer_dated_teammates(
     subject = f"{player.name} và {other.name}" if other else player.name
     location = f" tại {club.name.rstrip('.')}" if club else ""
     missing = f"Snapshot chưa có quan hệ đồng đội đã kiểm chứng cho {subject}{location}."
-    citations = _Citations(max_citations)
+    citations = Citations(max_citations)
     listings = []
     facts = []
     listed_ids: set[str] = set()
@@ -235,7 +235,7 @@ def answer_dated_teammates(
         refs = ", ".join(str(number) for number in sorted({left, right}))
         overlap_club = f" tại {peer.target.name.rstrip('.')}" if club is None else ""
         listings.append(
-            f"- {peer.source.name}: các mốc năm giao nhau trong khoảng {start}–{end}{overlap_club} [{refs}]"
+            f"- {peer.source.name}: {start}–{end}{overlap_club} [{refs}]"
         )
         for row, number in ((own, left), (peer, right)):
             fact = f"- {row.source.name} --PLAYED_FOR--> {row.target.name} [{number}]"
@@ -243,13 +243,12 @@ def answer_dated_teammates(
                 facts.append(fact)
     if not listings:
         return ClubAnswer(missing)
-    answer = "\n".join(
-        [
-            f"{missing} Hồ sơ CLB ghi nhận một số giai đoạn trùng nhau:",
-            "Các mốc này chưa xác nhận họ cùng đội hình hoặc cùng ra sân.",
-            *listings,
-        ]
+    # Không có cạnh đồng đội nhưng cùng thi đấu cho một CLB hơn một năm: là đồng đội trong giai đoạn đó.
+    header = (
+        f"{subject} là đồng đội{location} trong giai đoạn cùng thi đấu (suy ra từ thời gian ở CLB):"
+        if other else f"Đồng đội của {player.name}{location}, suy ra từ thời gian cùng thi đấu ở CLB:"
     )
+    answer = "\n".join([header, *listings])
     return ClubAnswer(answer, facts, citations.items, partial=True)
 
 
@@ -277,10 +276,10 @@ def answer_shared_club(
     country: tuple[str, ...] = (),
 ) -> ClubAnswer:
     player_ids = [left.entity_id, right.entity_id]
-    citations = _Citations(max_citations)
+    citations = Citations(max_citations)
     confirmed: dict[str, str] = {}
     facts: list[str] = []
-    playing_rows = repo.playing_club_edges(player_ids) if country else None
+    playing_rows = repo.club_edges(player_ids) if country else None
 
     def locate(club: EntitySummary, rows: list[EvidenceBackedEdge]) -> tuple[bool, int | None]:
         names = [club.name, *club.aliases]
@@ -348,7 +347,7 @@ def answer_shared_club(
     clubs_by_player: dict[str, dict[str, list[EvidenceBackedEdge]]] = {
         identifier: {} for identifier in player_ids
     }
-    for row in playing_rows if playing_rows is not None else repo.playing_club_edges(player_ids):
+    for row in playing_rows if playing_rows is not None else repo.club_edges(player_ids):
         if not is_season_title(row.target.name):
             clubs_by_player[row.source.entity_id].setdefault(row.target.entity_id, []).append(row)
     left_clubs, right_clubs = (clubs_by_player[identifier] for identifier in player_ids)
