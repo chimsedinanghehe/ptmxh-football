@@ -15,8 +15,9 @@ PERSON_PROFILE_FIELDS = (
     "death_place",
     "height_cm",
     "positions",
+    "nationality",
 )
-CLUB_PROFILE_FIELDS = ("nicknames", "founded", "ground", "capacity")
+CLUB_PROFILE_FIELDS = ("nicknames", "founded", "ground", "capacity", "league")
 PROFILE_FIELDS = ("full_name", *PERSON_PROFILE_FIELDS, *CLUB_PROFILE_FIELDS)
 
 
@@ -43,10 +44,13 @@ class Entity(BaseModel):
     death_place: str | None = None
     height_cm: int | None = Field(default=None, ge=140, le=230)
     positions: list[str] = Field(default_factory=list)
+    # The national team the player represents: most-capped senior side, else latest youth side.
+    nationality: str | None = None
     nicknames: list[str] = Field(default_factory=list)
     founded: PartialDate | None = None
     ground: str | None = None
     capacity: int | None = Field(default=None, ge=0)
+    league: str | None = None
     profile_page_id: str | None = None
     profile_revision_id: str | None = None
 

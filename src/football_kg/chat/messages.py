@@ -215,10 +215,12 @@ PROFILE_LABELS = {
     "death_place": "nơi mất",
     "height_cm": "chiều cao",
     "positions": "vị trí",
+    "nationality": "đội tuyển quốc gia",
     "nicknames": "biệt danh",
     "founded": "năm thành lập",
     "ground": "sân nhà",
     "capacity": "sức chứa",
+    "league": "giải đấu",
 }
 
 

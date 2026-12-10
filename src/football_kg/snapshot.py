@@ -16,7 +16,7 @@ from football_kg.models.relation import Relation
 from football_kg.storage.parquet_store import read_table, write_table
 
 
-CONTRACT_VERSION = "1.1.0"
+CONTRACT_VERSION = "1.2.0"
 SNAPSHOT_TABLES: dict[str, type[BaseModel]] = {
     "nodes.parquet": Entity,
     "edges.parquet": Relation,
@@ -31,7 +31,7 @@ class NodeContract(BaseModel):
     schema_sha256: str
 
 
-# 1.1.0 added the infobox profile columns. Older snapshots stay readable so they can be
+# 1.1.0 added the infobox profile columns; 1.2.0 added nationality and league. Older snapshots stay readable so they can be
 # re-activated for rollback; they are verified and hashed against their own columns.
 LEGACY_NODE_CONTRACTS: dict[str, NodeContract] = {
     "1.0.0": NodeContract(
@@ -41,6 +41,16 @@ LEGACY_NODE_CONTRACTS: dict[str, NodeContract] = {
             "team_level", "verification_status",
         ),
         schema_sha256="478e609abf18cfcb746c28efa9050a2b0593d3ca01ab1d49d529df07a2ecf8fb",
+    ),
+    "1.1.0": NodeContract(
+        fields=(
+            "entity_id", "entity_type", "name", "canonical_title", "wikidata_id",
+            "wikipedia_url", "aliases", "roles", "first_seen_source", "country",
+            "team_level", "verification_status", "full_name", "birth_date", "birth_place",
+            "death_date", "death_place", "height_cm", "positions", "nicknames", "founded",
+            "ground", "capacity", "profile_page_id", "profile_revision_id",
+        ),
+        schema_sha256="52f86ff8f625627b7ed1ee8fc9cf1108866dcb3a817811c08986b660a6756185",
     ),
 }
 

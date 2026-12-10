@@ -277,6 +277,61 @@ def _parse_ground(cell: Any) -> str | None:
     return None if several else lines[0].rstrip(",; ") or None
 
 
+def _parse_league(cell: Any) -> str | None:
+    """The linked league's article title ("Eredivisie"), not its display text or season notes."""
+    anchor = cell.find("a", title=True)
+    return anchor["title"] if anchor else _parse_text(cell)
+
+
+_NATIONAL_TEAM = re.compile(r"\b(?:national|olympic)\b.*\b(?:team|squad)$", re.I)
+# Everything from the first qualifier on is not part of the country's name.
+_TEAM_QUALIFIER = re.compile(
+    r"\s+(?:men's|national|olympic|under-?\d+|U-?\d+|B|amateur|youth|semi-professional)\b", re.I
+)
+_NOT_SENIOR = re.compile(r"\b(?:olympic|under-?\d+|U-?\d+|B|amateur|youth|semi-professional)\b", re.I)
+_CAREER_HEADINGS = ("career", "medal record", "honours")
+
+
+def _parse_nationality(table: Any) -> str | None:
+    """Country of the most-capped senior national team (latest on a tie), else the latest youth one.
+
+    Rows come from the infobox's "International career" block: years | linked team | caps | (goals).
+    Only linked team titles are read, so an unlinked or club row never counts.
+    """
+    senior: dict[str, tuple[int, int]] = {}
+    youth: list[tuple[int, str]] = []
+    inside = False
+    for row in table.find_all("tr"):
+        if row.find_parent("table") is not table:
+            continue
+        heading = clean_text(row.get_text(" ", strip=True)).casefold()
+        if "international career" in heading:
+            inside = True
+            continue
+        cells = row.find_all(["th", "td"], recursive=False)
+        if inside and len(cells) == 1 and any(cue in heading for cue in _CAREER_HEADINGS):
+            break
+        if not inside or len(cells) < 2:
+            continue
+        year = YEAR_RANGE.match(clean_text(cells[0].get_text(" ", strip=True)))
+        anchor = cells[1].find("a", title=True)
+        if not year or not anchor:
+            continue
+        start, title = int(year.group(1)), anchor["title"]
+        if not _NATIONAL_TEAM.search(title):
+            continue
+        country = _TEAM_QUALIFIER.split(title, maxsplit=1)[0]
+        if _NOT_SENIOR.search(title):
+            youth.append((start, country))
+        else:
+            caps = re.search(r"\d+", cells[2].get_text()) if len(cells) > 2 else None
+            total, latest = senior.get(country, (0, 0))
+            senior[country] = (total + (int(caps[0]) if caps else 0), max(latest, start))
+    if senior:
+        return max(senior, key=lambda country: senior[country])
+    return max(youth)[1] if youth else None
+
+
 def _parse_list(cell: Any) -> list[str]:
     return [item for item in _LIST_SEPARATORS.split(_visible(cell)) if item]
 
@@ -314,6 +369,7 @@ PROFILE_LABELS: dict[str, dict[str, ProfileParser]] = {
         "ground": ("ground", _parse_ground),
         "stadium": ("ground", _parse_ground),
         "capacity": ("capacity", _parse_capacity),
+        "league": ("league", _parse_league),
     },
 }
 
@@ -342,4 +398,6 @@ def parse_infobox_profile(soup: BeautifulSoup, entity_type: str | None) -> dict[
         value = parse(cell)
         if value:
             profile[field] = value
+    if entity_type == "Person" and (nationality := _parse_nationality(table)):
+        profile["nationality"] = nationality
     return profile

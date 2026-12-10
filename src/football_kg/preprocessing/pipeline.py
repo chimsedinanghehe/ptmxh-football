@@ -20,7 +20,7 @@ from football_kg.preprocessing.roster_parser import parse_squad_tables, season_p
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
 
 
-PREPROCESS_VERSION = 3
+PREPROCESS_VERSION = 5
 _PREPROCESS_VERSION_FIELD = "_preprocess_version"
 
 
