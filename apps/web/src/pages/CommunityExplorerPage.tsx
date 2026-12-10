@@ -1,10 +1,13 @@
-import { ArrowLeft, ArrowRight, CirclesThreePlus, Diamond, MagnifyingGlass } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, CaretRight, ChartBar, CirclesThreePlus, Diamond, Globe, Graph, MagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
+import { CommunityFocusView, NetworkFlowView, type OpenTarget } from "../components/CommunityInsights";
+import { FlowDetailView } from "../components/FlowDetail";
 import { GraphCanvas } from "../components/GraphCanvas";
 import { EmptyBlock, ErrorBlock, LoadingBlock } from "../components/States";
 import { entityTypeLabel, roleLabel } from "../displayLabels";
-import type { CommunitiesResponse, CommunityGraphResponse, CommunitySummary, EntitySummary } from "../types";
+import { buildFlowNetwork } from "../lib/communityFlows";
+import type { CommunitiesResponse, CommunityFlowsResponse, CommunityGraphResponse, CommunitySummary, EntitySummary } from "../types";
 import "./CommunityExplorerPage.css";
 
 const number = new Intl.NumberFormat("vi-VN");
@@ -20,6 +23,13 @@ const searchText = (value: string) => value
   .replace(/đ/g, "d");
 
 type LoadResult<T> = { data: T; error?: never } | { data?: never; error: string };
+type PageData = { catalog: CommunitiesResponse; flows: CommunityFlowsResponse };
+
+/** Where the reader is: the whole network, one community, or one flow between two communities. */
+type View =
+  | { level: "network" }
+  | { level: "community"; id: string; tab: "insight" | "graph" }
+  | { level: "flow"; source: string; target: string; via: string | null; player: EntitySummary | null };
 
 function entityRole(entity: EntitySummary) {
   const role = entity.roles[0];
@@ -27,76 +37,100 @@ function entityRole(entity: EntitySummary) {
 }
 
 export function CommunityExplorerPage() {
-  const [catalogResult, setCatalogResult] = useState<LoadResult<CommunitiesResponse> | null>(null);
-  const [catalogRetry, setCatalogRetry] = useState(0);
-  const [selectedId, setSelectedId] = useState("");
+  const [result, setResult] = useState<LoadResult<PageData> | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [view, setView] = useState<View>({ level: "network" });
   const [query, setQuery] = useState("");
   const [nucleusOnly, setNucleusOnly] = useState(false);
   const graphCache = useRef(new Map<string, CommunityGraphResponse>());
 
   useEffect(() => {
     const controller = new AbortController();
-    api.communities(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setCatalogResult({ data });
+    Promise.all([api.communities(controller.signal), api.communityFlows(controller.signal)])
+      .then(([catalog, flows]) => {
+        if (controller.signal.aborted) return;
+        if (catalog.snapshot_id !== flows.snapshot_id) {
+          setResult({ error: "Danh sách nhóm và bảng luồng thuộc hai snapshot khác nhau. Hãy tải lại trang." });
+          return;
+        }
+        setResult({ data: { catalog, flows } });
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return;
-        setCatalogResult({ error: cause instanceof Error ? cause.message : "Không thể tải cộng đồng." });
+        setResult({ error: cause instanceof Error ? cause.message : "Không thể tải cộng đồng." });
       });
     return () => controller.abort();
-  }, [catalogRetry]);
+  }, [retry]);
 
-  const catalog = catalogResult?.data;
-  const searchIndex = useMemo(() => catalog?.communities.map((community) => ({
+  const catalog = result?.data?.catalog;
+  const flows = result?.data?.flows;
+  const network = useMemo(() => (catalog && flows ? buildFlowNetwork(catalog.communities, flows) : null), [catalog, flows]);
+  const mainCommunities = useMemo(() => catalog?.communities.filter((item) => item.is_main) ?? [], [catalog]);
+  const searchIndex = useMemo(() => mainCommunities.map((community) => ({
     community,
     text: searchText([
       community.community_id,
+      community.label,
+      community.description,
       communityLabel(community.community_id),
       ...community.top_nodes.flatMap((node) => [node.name, ...node.aliases]),
     ].join(" ")),
-  })) ?? [], [catalog]);
+  })), [mainCommunities]);
   const terms = searchText(query.trim()).split(/\s+/).filter(Boolean);
   const visibleCommunities = searchIndex.filter((item) => terms.every((term) => item.text.includes(term)));
-  const summary = catalog?.communities.find((item) => item.community_id === selectedId) ?? catalog?.communities[0];
+  const byId = (id: string | null) => catalog?.communities.find((item) => item.community_id === id);
+  const activeId = view.level === "community" ? view.id : view.level === "flow" ? view.via : null;
+  const go = (next: View) => {
+    setView(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const open: OpenTarget = (target) => {
+    if (target.kind === "community") go({ level: "community", id: target.id, tab: "insight" });
+    else go({ level: "flow", source: target.source, target: target.target, via: activeId, player: null });
+  };
+
+  const summary = view.level === "community" ? byId(view.id) : undefined;
+  const flowSource = view.level === "flow" ? byId(view.source) : undefined;
+  const flowTarget = view.level === "flow" ? byId(view.target) : undefined;
+  const via = view.level === "flow" ? byId(view.via) : undefined;
 
   return (
     <div className="page-stack community-page">
       <header className="page-header">
         <div>
-          <h1>Khám phá cộng đồng</h1>
-          <p>Tìm các nhóm cầu thủ, CLB và xem những liên kết tạo nên hạt nhân của mỗi nhóm.</p>
+          <h1>Cộng đồng và insight</h1>
+          <p>Mạng bóng đá tự chia thành những nhóm nào, cầu thủ chảy giữa các nhóm theo hướng nào, và ai tạo nên những dòng chảy đó.</p>
         </div>
       </header>
 
-      {!catalogResult && <LoadingBlock label="Đang tải danh sách cộng đồng" />}
-      {catalogResult?.error && (
+      {!result && <LoadingBlock label="Đang tải cộng đồng và luồng di chuyển" />}
+      {result?.error && (
         <div className="community-feedback">
-          <ErrorBlock message={catalogResult.error} />
+          <ErrorBlock message={result.error} />
           <button type="button" className="community-button" onClick={() => {
-            setCatalogResult(null);
-            setCatalogRetry((attempt) => attempt + 1);
-          }}>Tải lại danh sách</button>
+            setResult(null);
+            setRetry((attempt) => attempt + 1);
+          }}>Tải lại</button>
         </div>
       )}
-      {catalog && !summary && (
+      {catalog && mainCommunities.length === 0 && (
         <EmptyBlock title="Chưa có cộng đồng" message="Dữ liệu hiện tại chưa có kết quả phân cụm." />
       )}
 
-      {catalog && summary && (
+      {catalog && flows && network && mainCommunities.length > 0 && (
         <div className="community-layout">
           <aside className="panel community-catalog" aria-labelledby="community-catalog-title">
             <div className="community-catalog-heading">
               <div className="community-title-row">
-                <h2 id="community-catalog-title">Danh sách nhóm</h2>
-                <span title="Tổng số cộng đồng">{number.format(catalog.count)}</span>
+                <h2 id="community-catalog-title">Nhóm chính</h2>
+                <span title="Số nhóm chính">{number.format(catalog.main_count)}</span>
               </div>
               <label className="community-search">
                 <MagnifyingGlass size={17} aria-hidden="true" />
                 <input
                   type="search"
-                  aria-label="Tìm theo mã nhóm hoặc tên thực thể nổi bật"
-                  placeholder="Mã nhóm hoặc tên"
+                  aria-label="Tìm theo tên CLB, quốc tịch hoặc mã nhóm"
+                  placeholder="CLB, quốc tịch, mã nhóm"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
@@ -105,22 +139,33 @@ export function CommunityExplorerPage() {
 
             {visibleCommunities.length > 0 ? (
               <ul className="community-list" aria-label="Các cộng đồng" tabIndex={0}>
+                {!query && (
+                  <li>
+                    <button type="button" aria-current={view.level === "network" || undefined} onClick={() => go({ level: "network" })}>
+                      <span className="community-row-heading">
+                        <strong><Globe size={14} aria-hidden="true" /> Toàn mạng</strong>
+                        {view.level === "network" && <ArrowRight size={15} aria-hidden="true" />}
+                      </span>
+                      <span className="community-row-counts">Luồng cầu thủ giữa các nhóm</span>
+                    </button>
+                  </li>
+                )}
                 {visibleCommunities.map(({ community }) => {
-                  const active = community.community_id === summary.community_id;
+                  const active = community.community_id === activeId;
                   return (
                     <li key={community.community_id}>
                       <button
                         type="button"
                         aria-current={active || undefined}
-                        onClick={() => setSelectedId(community.community_id)}
+                        onClick={() => open({ kind: "community", id: community.community_id })}
                       >
                         <span className="community-row-heading">
-                          <strong>{communityLabel(community.community_id)}</strong>
+                          <strong>{community.label}</strong>
                           {active && <ArrowRight size={15} aria-hidden="true" />}
                         </span>
-                        {community.top_nodes[0] && <span className="community-row-name">{community.top_nodes[0].name}</span>}
+                        <span className="community-row-name">{community.description}</span>
                         <span className="community-row-counts">
-                          {number.format(community.node_count)} thực thể · {number.format(community.edge_count)} liên kết
+                          {communityLabel(community.community_id)} · {number.format(community.node_count)} thực thể
                         </span>
                       </button>
                     </li>
@@ -134,18 +179,98 @@ export function CommunityExplorerPage() {
               </div>
             )}
             <div className="community-catalog-footer">
-              <span>Modularity toàn mạng</span>
-              <strong>{decimal.format(catalog.modularity)}</strong>
+              <span>Ẩn {number.format(catalog.count - catalog.main_count)} nhóm nhỏ ({number.format(catalog.node_count - catalog.main_node_count)} node)</span>
+              <strong title="Modularity toàn mạng">Q = {decimal.format(catalog.modularity)}</strong>
             </div>
           </aside>
 
-          <CommunityWorkspace
-            key={summary.community_id}
-            summary={summary}
-            nucleusOnly={nucleusOnly}
-            onModeChange={setNucleusOnly}
-            graphCache={graphCache}
-          />
+          <div className="community-main">
+            <nav className="community-breadcrumb" aria-label="Vị trí">
+              <button type="button" onClick={() => go({ level: "network" })} aria-current={view.level === "network" ? "page" : undefined}>Toàn mạng</button>
+              {(summary ?? via) && (
+                <>
+                  <CaretRight size={12} aria-hidden="true" />
+                  <button type="button" aria-current={view.level === "community" ? "page" : undefined}
+                    onClick={() => open({ kind: "community", id: (summary ?? via)!.community_id })}>
+                    {(summary ?? via)!.label}
+                  </button>
+                </>
+              )}
+              {view.level === "flow" && (
+                <>
+                  <CaretRight size={12} aria-hidden="true" />
+                  <button type="button" aria-current={view.player ? undefined : "page"} onClick={() => setView({ ...view, player: null })}>
+                    Luồng {flowSource?.label ?? view.source} → {flowTarget?.label ?? view.target}
+                  </button>
+                  {view.player && (
+                    <>
+                      <CaretRight size={12} aria-hidden="true" />
+                      <span aria-current="page">{view.player.name}</span>
+                    </>
+                  )}
+                </>
+              )}
+            </nav>
+
+            {view.level === "network" && (
+              <NetworkFlowView catalog={catalog} flows={flows} network={network} onOpen={open} />
+            )}
+
+            {view.level === "community" && summary && (
+              <>
+                <div className="community-main-heading">
+                  <div>
+                    <p>{communityLabel(summary.community_id)} · {number.format(summary.node_count)} thực thể{!summary.is_main && " · nhóm nhỏ"}</p>
+                    <h2>{summary.label}</h2>
+                    <p>{summary.description}</p>
+                  </div>
+                  <div className="segmented-control community-mode" role="tablist" aria-label="Chế độ xem">
+                    <button type="button" role="tab" className={view.tab === "insight" ? "active" : ""} aria-selected={view.tab === "insight"} onClick={() => setView({ ...view, tab: "insight" })}>
+                      <ChartBar size={16} aria-hidden="true" /> Luồng và insight
+                    </button>
+                    <button type="button" role="tab" className={view.tab === "graph" ? "active" : ""} aria-selected={view.tab === "graph"} onClick={() => setView({ ...view, tab: "graph" })}>
+                      <Graph size={16} aria-hidden="true" /> Đồ thị KG gốc
+                    </button>
+                  </div>
+                </div>
+                {view.tab === "insight" ? (
+                  <CommunityFocusView summary={summary} network={network} onOpen={open} />
+                ) : (
+                  <div className="community-graph-grid">
+                    <CommunityWorkspace
+                      key={summary.community_id}
+                      summary={summary}
+                      nucleusOnly={nucleusOnly}
+                      onModeChange={setNucleusOnly}
+                      graphCache={graphCache}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+
+            {view.level === "flow" && (
+              <>
+                <div className="community-main-heading">
+                  <div>
+                    <p>Dòng dịch chuyển</p>
+                    <h2>{flowSource?.label ?? view.source} → {flowTarget?.label ?? view.target}</h2>
+                    <p>Những cầu thủ nào tạo nên luồng này, họ rời CLB nào và gia nhập CLB nào?</p>
+                  </div>
+                  <button type="button" className="community-button" onClick={() => open({ kind: "flow", source: view.target, target: view.source })}>
+                    Xem chiều ngược lại
+                  </button>
+                </div>
+                <FlowDetailView
+                  source={view.source}
+                  target={view.target}
+                  player={view.player?.entity_id ?? null}
+                  onPlayer={(player) => setView({ ...view, player })}
+                  onOpen={open}
+                />
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -247,6 +372,7 @@ function CommunityWorkspace({
             <GraphCanvas
               graph={graph}
               onNodeSelect={setSelectedNodeId}
+              onExpand={api.expand}
               selectedNodeId={selectedNode?.data.entity_id ?? null}
               footerAction={!nucleusOnly && (expanded || graph.truncated) && (
                 <button type="button" className="community-button" onClick={changeGraphLimit}>

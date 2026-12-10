@@ -27,10 +27,12 @@ class EntityProfile(BaseModel):
     death_place: str | None = None
     height_cm: int | None = None
     positions: list[str] = Field(default_factory=list)
+    nationality: str | None = None
     nicknames: list[str] = Field(default_factory=list)
     founded: str | None = None
     ground: str | None = None
     capacity: int | None = None
+    league: str | None = None
     source_url: str
 
     @classmethod
@@ -147,8 +149,26 @@ class GraphResponse(BaseModel):
     truncated: bool = False
 
 
+class ExpandRequest(BaseModel):
+    visible_ids: list[str] = Field(default_factory=list, max_length=5000)
+    limit: int = Field(15, ge=1, le=50)
+    relation_types: list[str] = Field(default_factory=list)
+
+
+class ExpandResponse(BaseModel):
+    """Neighbors of one node that are not on the client's canvas yet."""
+
+    entity_id: str
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    remaining: int
+
+
 class CommunitySummary(BaseModel):
     community_id: str
+    label: str
+    description: str
+    is_main: bool
     node_count: int
     edge_count: int
     density: float
@@ -161,6 +181,9 @@ class CommunitiesResponse(BaseModel):
     snapshot_id: str
     modularity: float
     count: int
+    node_count: int
+    main_count: int
+    main_node_count: int
     communities: list[CommunitySummary]
 
 
@@ -364,3 +387,127 @@ class RecruitmentAgeResponse(BaseModel):
     method_note: str
     youngest_clubs: list[ClubAgeInsight]
     oldest_clubs: list[ClubAgeInsight]
+
+
+class ValueCount(BaseModel):
+    value: str
+    count: int
+
+
+class CompositionInsight(BaseModel):
+    """Values stated by `known` of the `total` members; the rest have no such infobox row."""
+
+    counts: list[ValueCount]
+    known: int
+    total: int
+
+
+class CommunityRef(BaseModel):
+    community_id: str
+    label: str
+
+
+class CommunityFlowLink(BaseModel):
+    community: CommunityRef
+    moves: int
+    players: int
+    median_age: float | None = None
+    examples: list[EntitySummary]
+
+
+class BridgePlayer(BaseModel):
+    player: EntitySummary
+    communities: list[CommunityRef]
+
+
+class CommunityLinkCount(BaseModel):
+    community: CommunityRef
+    links: int
+
+
+class StructuralBridge(BaseModel):
+    """A member whose graph links spread over several communities, whatever the relation."""
+
+    entity: EntitySummary
+    degree: int
+    participation: float
+    links: list[CommunityLinkCount]
+
+
+class CommunityInsightsResponse(BaseModel):
+    snapshot_id: str
+    community_id: str
+    label: str
+    description: str
+    nationalities: CompositionInsight
+    leagues: CompositionInsight
+    era: tuple[int, int, int] | None = None
+    moves_in: int
+    moves_out: int
+    moves_internal: int
+    median_age_in: float | None = None
+    median_age_out: float | None = None
+    sources: list[CommunityFlowLink]
+    destinations: list[CommunityFlowLink]
+    bridges: list[BridgePlayer]
+    structural_bridges: list[StructuralBridge]
+    relation_types: list[ValueCount]
+    method_note: str
+
+
+class CommunityFlowPair(BaseModel):
+    source: CommunityRef
+    target: CommunityRef
+    moves: int
+    players: int
+    median_age: float | None = None
+
+
+class CommunityFlowsResponse(BaseModel):
+    snapshot_id: str
+    moves_total: int
+    moves_internal: int
+    internal: dict[str, int]
+    pairs: list[CommunityFlowPair]
+    method_note: str
+
+
+class ClubFlow(BaseModel):
+    from_club: EntitySummary
+    to_club: EntitySummary
+    moves: int
+
+
+class FlowMove(BaseModel):
+    player: EntitySummary
+    from_club: EntitySummary
+    to_club: EntitySummary
+    year: int
+    age: int | None = None
+    left: CareerStint
+    joined: CareerStint
+
+
+class CareerStep(BaseModel):
+    club: EntitySummary
+    community: CommunityRef | None = None
+    stint: CareerStint
+
+
+class CommunityFlowDetailResponse(BaseModel):
+    """The moves from one community to another, newest first, one page at a time."""
+
+    snapshot_id: str
+    source: CommunityRef
+    target: CommunityRef
+    moves_total: int
+    players_total: int
+    median_age: float | None = None
+    reverse_moves: int
+    reverse_median_age: float | None = None
+    club_pairs: list[ClubFlow]
+    offset: int
+    limit: int
+    moves: list[FlowMove]
+    careers: dict[str, list[CareerStep]]
+    method_note: str

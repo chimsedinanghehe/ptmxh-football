@@ -79,10 +79,12 @@ export type EntityProfile = {
   death_place: string | null;
   height_cm: number | null;
   positions: string[];
+  nationality: string | null;
   nicknames: string[];
   founded: string | null;
   ground: string | null;
   capacity: number | null;
+  league: string | null;
   source_url: string;
 };
 
@@ -119,8 +121,21 @@ export type GraphResponse = {
   truncated: boolean;
 };
 
+export type ExpandResponse = {
+  entity_id: string;
+  nodes: Array<{ data: EntitySummary; is_center: boolean }>;
+  edges: GraphEdge[];
+  remaining: number;
+};
+
 export type CommunitySummary = {
   community_id: string;
+  /** The three most central clubs, e.g. "Chelsea · Watford · Barcelona". */
+  label: string;
+  /** Leading nationalities, dominant league and decade; descriptive, not a border. */
+  description: string;
+  /** Holds at least 1% of all nodes. The rest are mostly isolated nodes. */
+  is_main: boolean;
   node_count: number;
   edge_count: number;
   density: number;
@@ -133,6 +148,9 @@ export type CommunitiesResponse = {
   snapshot_id: string;
   modularity: number;
   count: number;
+  node_count: number;
+  main_count: number;
+  main_node_count: number;
   communities: CommunitySummary[];
 };
 
@@ -302,4 +320,98 @@ export type RecruitmentAgeResponse = {
   method_note: string;
   youngest_clubs: ClubAgeInsight[];
   oldest_clubs: ClubAgeInsight[];
+};
+
+export type ValueCount = { value: string; count: number };
+
+export type CompositionInsight = { counts: ValueCount[]; known: number; total: number };
+
+export type CommunityRef = { community_id: string; label: string };
+
+export type CommunityFlowLink = {
+  community: CommunityRef;
+  moves: number;
+  players: number;
+  median_age: number | null;
+  examples: EntitySummary[];
+};
+
+export type BridgePlayer = { player: EntitySummary; communities: CommunityRef[] };
+
+export type StructuralBridge = {
+  entity: EntitySummary;
+  degree: number;
+  /** Participation coefficient: 0 when all links stay in one community, near 1 when spread evenly. */
+  participation: number;
+  links: Array<{ community: CommunityRef; links: number }>;
+};
+
+export type CommunityInsightsResponse = {
+  snapshot_id: string;
+  community_id: string;
+  label: string;
+  description: string;
+  nationalities: CompositionInsight;
+  leagues: CompositionInsight;
+  era: [number, number, number] | null;
+  moves_in: number;
+  moves_out: number;
+  moves_internal: number;
+  median_age_in: number | null;
+  median_age_out: number | null;
+  sources: CommunityFlowLink[];
+  destinations: CommunityFlowLink[];
+  bridges: BridgePlayer[];
+  structural_bridges: StructuralBridge[];
+  relation_types: ValueCount[];
+  method_note: string;
+};
+
+export type CommunityFlowPair = {
+  source: CommunityRef;
+  target: CommunityRef;
+  moves: number;
+  players: number;
+  median_age: number | null;
+};
+
+export type CommunityFlowsResponse = {
+  snapshot_id: string;
+  moves_total: number;
+  moves_internal: number;
+  /** Moves that stay inside each community, by community id. */
+  internal: Record<string, number>;
+  pairs: CommunityFlowPair[];
+  method_note: string;
+};
+
+export type ClubFlow = { from_club: EntitySummary; to_club: EntitySummary; moves: number };
+
+export type FlowMove = {
+  player: EntitySummary;
+  from_club: EntitySummary;
+  to_club: EntitySummary;
+  year: number;
+  age: number | null;
+  left: CareerStint;
+  joined: CareerStint;
+};
+
+export type CareerStep = { club: EntitySummary; community: CommunityRef | null; stint: CareerStint };
+
+export type CommunityFlowDetailResponse = {
+  snapshot_id: string;
+  source: CommunityRef;
+  target: CommunityRef;
+  moves_total: number;
+  players_total: number;
+  median_age: number | null;
+  reverse_moves: number;
+  reverse_median_age: number | null;
+  club_pairs: ClubFlow[];
+  offset: number;
+  limit: number;
+  moves: FlowMove[];
+  careers: Record<string, CareerStep[]>;
+  method_note: string;
 };

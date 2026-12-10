@@ -9,6 +9,18 @@ from pathlib import Path
 import networkx as nx
 
 from football_kg.analysis.batch import AnalyticsManifest, NodeMetrics, load_node_metrics
+from football_kg.analysis.community_insights import (
+    CommunityProfile,
+    Composition,
+    Move,
+    bridge_players,
+    career_moves,
+    community_profile,
+    flows_between,
+    main_communities,
+    median_age,
+    participation,
+)
 from football_kg.analysis.insights import (
     ClubAgeProfile,
     Signing,
@@ -20,10 +32,21 @@ from football_kg.analysis.insights import (
 from football_kg.api.schemas import (
     AnalyticsPlaceholder,
     AnalyticsReady,
+    CareerStep,
     CareerStint,
     ClubAgeInsight,
+    ClubFlow,
     ClubPairInsight,
+    BridgePlayer,
     CommunitiesResponse,
+    CommunityFlowDetailResponse,
+    CommunityFlowLink,
+    CommunityFlowPair,
+    CommunityFlowsResponse,
+    CommunityInsightsResponse,
+    CommunityLinkCount,
+    CommunityRef,
+    CompositionInsight,
     CommunityGraphNode,
     CommunityGraphResponse,
     CommunitySummary,
@@ -32,6 +55,8 @@ from football_kg.api.schemas import (
     EntityProfile,
     EntitySummary,
     EvidenceItem,
+    ExpandResponse,
+    FlowMove,
     GraphEdge,
     GraphNode,
     GraphResponse,
@@ -46,11 +71,33 @@ from football_kg.api.schemas import (
     SharedPlayer,
     SharedPlayersResponse,
     SigningAtAge,
+    StructuralBridge,
+    ValueCount,
 )
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
 from football_kg.models.relation import Relation
 from football_kg.snapshot import accepted_graph, resolve_snapshot_dir, validate_snapshot
+
+
+# Structural bridges need enough links for their spread over communities to mean something.
+MIN_BRIDGE_DEGREE = 10
+
+_MOVE_NOTE = (
+    "Một lượt di chuyển là hai giai đoạn thi đấu chính thức liên tiếp có ghi năm (không tính cho "
+    "mượn) của cùng cầu thủ ở hai CLB khác nhau, theo infobox cầu thủ hoặc danh sách đội hình trên "
+    "trang CLB (infobox được ưu tiên khi có cả hai). Giai đoạn không ghi năm bị bỏ qua."
+)
+
+
+def _career_stint(stint: Stint) -> CareerStint:
+    return CareerStint(
+        edge_id=stint.edge_id,
+        relation_type=stint.relation_type,
+        start_year=stint.start_year,
+        end_year=stint.end_year,
+        source_url=stint.source_url,
+    )
 
 
 def _utc_now() -> str:
@@ -80,6 +127,9 @@ class GraphRepository:
         self.source_modified_at = ""
         self._community_cache: dict[str, tuple[nx.Graph, dict[str, int]]] = {}
         self._stints_cache: dict[bool, list[Stint]] = {}
+        self._profiles_cache: dict[str, CommunityProfile] | None = None
+        self._moves_cache: list[Move] | None = None
+        self._participation_cache: dict[str, tuple[float, Counter[str]]] | None = None
         self._load()
 
     def _load(self) -> None:
@@ -193,6 +243,7 @@ class GraphRepository:
 
     def communities(self) -> CommunitiesResponse:
         rows: list[CommunitySummary] = []
+        main = self._main_communities()
         for community_id in self.community_ids():
             graph, core_numbers = self._community_analysis(community_id)
             max_core = max(core_numbers.values(), default=0)
@@ -212,6 +263,9 @@ class GraphRepository:
                     density=float(nx.density(graph)),
                     max_core_number=max_core,
                     nucleus_size=sum(value == max_core for value in core_numbers.values()),
+                    label=self._community_profiles()[community_id].name,
+                    description=self._community_profiles()[community_id].description,
+                    is_main=community_id in main,
                     top_nodes=[self.entity_summary(node_id) for node_id in ranked[:5]],
                 )
             )
@@ -220,6 +274,9 @@ class GraphRepository:
             snapshot_id=self.snapshot_id,
             modularity=self.analytics_manifest.modularity if self.analytics_manifest else 0.0,
             count=len(rows),
+            node_count=sum(row.node_count for row in rows),
+            main_count=len(main),
+            main_node_count=sum(row.node_count for row in rows if row.is_main),
             communities=rows,
         )
 
@@ -274,10 +331,20 @@ class GraphRepository:
         return self._stints_cache[include_loans]
 
     def shared_players(
-        self, *, club_id: str | None, include_loans: bool, min_shared: int, limit: int
+        self,
+        *,
+        club_id: str | None,
+        include_loans: bool,
+        min_shared: int,
+        limit: int,
+        community_id: str | None = None,
     ) -> SharedPlayersResponse:
+        stints = self._career_stints(include_loans=include_loans)
+        if community_id is not None:
+            community_of = self._community_of()
+            stints = [stint for stint in stints if community_of.get(stint.club_id) == community_id]
         pairs = shared_player_pairs(
-            self._career_stints(include_loans=include_loans),
+            stints,
             club_id=club_id,
             min_shared=min_shared,
             limit=limit,
@@ -285,13 +352,7 @@ class GraphRepository:
 
         def stint_items(stints: list[Stint]) -> list[CareerStint]:
             return [
-                CareerStint(
-                    edge_id=stint.edge_id,
-                    relation_type=stint.relation_type,
-                    start_year=stint.start_year,
-                    end_year=stint.end_year,
-                    source_url=stint.source_url,
-                )
+                _career_stint(stint)
                 for stint in sorted(stints, key=lambda item: (item.start_year or 0, item.edge_id))
             ]
 
@@ -376,6 +437,257 @@ class GraphRepository:
             ),
             youngest_clubs=club_items(result.clubs[:limit]),
             oldest_clubs=club_items(result.clubs[::-1][:limit]),
+        )
+
+    def _community_of(self) -> dict[str, str]:
+        return {entity_id: metric.community_id for entity_id, metric in self.node_metrics.items()}
+
+    def _main_communities(self) -> set[str]:
+        return main_communities(Counter(self._community_of().values()))
+
+    def _community_profiles(self) -> dict[str, CommunityProfile]:
+        if self._profiles_cache is None:
+            members: dict[str, list[str]] = defaultdict(list)
+            for entity_id, metric in self.node_metrics.items():
+                members[metric.community_id].append(entity_id)
+            stints = self._career_stints(include_loans=False)
+            self._profiles_cache = {
+                community_id: community_profile(
+                    community_id,
+                    sorted(
+                        ids,
+                        key=lambda node_id: (
+                            -self.node_metrics[node_id].pagerank,
+                            self.entities[node_id].name.casefold(),
+                        ),
+                    ),
+                    self.entities,
+                    stints,
+                )
+                for community_id, ids in members.items()
+            }
+        return self._profiles_cache
+
+    def _career_moves(self) -> list[Move]:
+        if self._moves_cache is None:
+            self._moves_cache = career_moves(self.entities, self._career_stints(include_loans=False))
+        return self._moves_cache
+
+    def _participation(self) -> dict[str, tuple[float, Counter[str]]]:
+        if self._participation_cache is None:
+            neighbors = {
+                node: [
+                    other
+                    for edge_id in edge_ids
+                    if (other := self.edges[edge_id].target_id if self.edges[edge_id].source_id == node else self.edges[edge_id].source_id) != node
+                ]
+                for node, edge_ids in self.adjacency.items()
+            }
+            self._participation_cache = participation(neighbors, self._community_of())
+        return self._participation_cache
+
+    def _community_ref(self, community_id: str) -> CommunityRef:
+        return CommunityRef(
+            community_id=community_id, label=self._community_profiles()[community_id].name
+        )
+
+    @staticmethod
+    def _composition(composition: Composition, limit: int) -> CompositionInsight:
+        return CompositionInsight(
+            counts=[ValueCount(value=value, count=count) for value, count in composition.counts[:limit]],
+            known=composition.known,
+            total=composition.total,
+        )
+
+    def community_insights(
+        self, community_id: str, *, limit: int = 5, link_limit: int = 50, bridges: int = 8
+    ) -> CommunityInsightsResponse:
+        profile = self._community_profiles()[community_id]
+        flows = flows_between(self._career_moves(), self._community_of())
+        incoming = {source: moves for (source, target), moves in flows.items() if target == community_id and source != community_id}
+        outgoing = {target: moves for (source, target), moves in flows.items() if source == community_id and target != community_id}
+        internal = flows.get((community_id, community_id), [])
+
+        def links(grouped: dict[str, list[Move]]) -> list[CommunityFlowLink]:
+            ranked = sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0]))[:link_limit]
+            return [
+                CommunityFlowLink(
+                    community=self._community_ref(other),
+                    moves=len(moves),
+                    players=len({move.player_id for move in moves}),
+                    median_age=median_age(moves),
+                    examples=[
+                        self.entity_summary(player_id)
+                        for player_id in dict.fromkeys(move.player_id for move in moves)
+                    ][:3],
+                )
+                for other, moves in ranked
+            ]
+
+        all_in = [move for moves in incoming.values() for move in moves]
+        all_out = [move for moves in outgoing.values() for move in moves]
+        spanning = [
+            (player_id, communities)
+            for player_id, communities in bridge_players(
+                self._career_stints(include_loans=True), self._community_of(), min_communities=3
+            )
+            if community_id in communities
+        ][:bridges]
+        members = {node for node, community in self._community_of().items() if community == community_id}
+        relation_types = Counter(
+            str(edge.relation_type)
+            for edge in self.edges.values()
+            if edge.source_id in members and edge.target_id in members and edge.source_id != edge.target_id
+        )
+        scores = self._participation()
+        structural = sorted(
+            (
+                node
+                for node in members
+                if node in scores and sum(scores[node][1].values()) >= MIN_BRIDGE_DEGREE
+            ),
+            key=lambda node: (-scores[node][0], self.entities[node].name.casefold()),
+        )[:bridges]
+        return CommunityInsightsResponse(
+            snapshot_id=self.snapshot_id,
+            community_id=community_id,
+            label=profile.name,
+            description=profile.description,
+            nationalities=self._composition(profile.players, limit),
+            leagues=self._composition(profile.clubs, limit),
+            era=profile.era,
+            moves_in=len(all_in),
+            moves_out=len(all_out),
+            moves_internal=len(internal),
+            median_age_in=median_age(all_in),
+            median_age_out=median_age(all_out),
+            sources=links(incoming),
+            destinations=links(outgoing),
+            bridges=[
+                BridgePlayer(
+                    player=self.entity_summary(player_id),
+                    communities=[self._community_ref(item) for item in communities],
+                )
+                for player_id, communities in spanning
+            ],
+            structural_bridges=[
+                StructuralBridge(
+                    entity=self.entity_summary(node),
+                    degree=sum(scores[node][1].values()),
+                    participation=round(scores[node][0], 3),
+                    links=[
+                        CommunityLinkCount(community=self._community_ref(other), links=count)
+                        for other, count in scores[node][1].most_common(4)
+                    ],
+                )
+                for node in structural
+            ],
+            relation_types=[
+                ValueCount(value=value, count=count) for value, count in relation_types.most_common()
+            ],
+            method_note=(
+                "Quốc tịch là đội tuyển quốc gia trong infobox cầu thủ; giải đấu lấy từ infobox CLB. "
+                "Một lượt di chuyển là hai giai đoạn thi đấu chính thức liên tiếp (không tính cho mượn) "
+                "của cùng cầu thủ ở hai CLB khác nhau; nhóm của lượt đó là nhóm của hai CLB. "
+                "Thời kỳ là khoảng năm bắt đầu các giai đoạn thi đấu tại CLB trong nhóm."
+            ),
+        )
+
+    def community_flows(self, *, limit: int | None = None) -> CommunityFlowsResponse:
+        flows = flows_between(self._career_moves(), self._community_of())
+        between = sorted(
+            ((pair, moves) for pair, moves in flows.items() if pair[0] != pair[1]),
+            key=lambda item: (-len(item[1]), item[0]),
+        )[:limit]
+        return CommunityFlowsResponse(
+            snapshot_id=self.snapshot_id,
+            moves_total=sum(len(moves) for moves in flows.values()),
+            moves_internal=sum(len(moves) for (source, target), moves in flows.items() if source == target),
+            internal={
+                source: len(moves) for (source, target), moves in flows.items() if source == target
+            },
+            pairs=[
+                CommunityFlowPair(
+                    source=self._community_ref(source),
+                    target=self._community_ref(target),
+                    moves=len(moves),
+                    players=len({move.player_id for move in moves}),
+                    median_age=median_age(moves),
+                )
+                for (source, target), moves in between
+            ],
+            method_note=_MOVE_NOTE,
+        )
+
+    def community_flow_detail(
+        self, source: str, target: str, *, offset: int = 0, limit: int = 20, club_pairs: int = 8
+    ) -> CommunityFlowDetailResponse:
+        community_of = self._community_of()
+        flows = flows_between(self._career_moves(), community_of)
+        moves = sorted(
+            flows.get((source, target), []),
+            key=lambda move: (-move.year, self.entities[move.player_id].name.casefold(), move.after.edge_id),
+        )
+        reverse = flows.get((target, source), [])
+        by_clubs = Counter((move.from_club, move.to_club) for move in moves)
+        page = moves[offset : offset + limit]
+        page_players = dict.fromkeys(move.player_id for move in page)
+        stints_by_player: dict[str, list[Stint]] = defaultdict(list)
+        for stint in self._career_stints(include_loans=True):
+            if stint.player_id in page_players:
+                stints_by_player[stint.player_id].append(stint)
+        return CommunityFlowDetailResponse(
+            snapshot_id=self.snapshot_id,
+            source=self._community_ref(source),
+            target=self._community_ref(target),
+            moves_total=len(moves),
+            players_total=len({move.player_id for move in moves}),
+            median_age=median_age(moves),
+            reverse_moves=len(reverse),
+            reverse_median_age=median_age(reverse),
+            club_pairs=[
+                ClubFlow(
+                    from_club=self.entity_summary(from_club),
+                    to_club=self.entity_summary(to_club),
+                    moves=count,
+                )
+                for (from_club, to_club), count in sorted(
+                    by_clubs.items(), key=lambda item: (-item[1], item[0])
+                )[:club_pairs]
+            ],
+            offset=offset,
+            limit=limit,
+            moves=[
+                FlowMove(
+                    player=self.entity_summary(move.player_id),
+                    from_club=self.entity_summary(move.from_club),
+                    to_club=self.entity_summary(move.to_club),
+                    year=move.year,
+                    age=move.age,
+                    left=_career_stint(move.before),
+                    joined=_career_stint(move.after),
+                )
+                for move in page
+            ],
+            careers={
+                player_id: [
+                    CareerStep(
+                        club=self.entity_summary(stint.club_id),
+                        community=(
+                            self._community_ref(community_of[stint.club_id])
+                            if stint.club_id in community_of
+                            else None
+                        ),
+                        stint=_career_stint(stint),
+                    )
+                    for stint in sorted(
+                        stints_by_player[player_id],
+                        key=lambda item: (item.start_year or 0, item.end_year or 0, item.edge_id),
+                    )
+                ]
+                for player_id in page_players
+            },
+            method_note=_MOVE_NOTE,
         )
 
     def entity_summary(self, entity_id: str) -> EntitySummary:
@@ -506,6 +818,38 @@ class GraphRepository:
             ],
         )
 
+    def _importance_key(self, node_id: str) -> tuple[float, int, str]:
+        """Most important first: PageRank, then degree (when analytics has not run), then name."""
+        metrics = self.node_metrics.get(node_id)
+        return (
+            -(metrics.pagerank if metrics else 0.0),
+            -len(self.adjacency.get(node_id, [])),
+            self.entities[node_id].name.casefold(),
+        )
+
+    def _neighbor_ids(self, node_id: str, relation_types: set[str]) -> set[str]:
+        neighbors: set[str] = set()
+        for edge_id in self.adjacency.get(node_id, []):
+            edge = self.edges[edge_id]
+            if relation_types and str(edge.relation_type) not in relation_types:
+                continue
+            neighbors.add(edge.target_id if edge.source_id == node_id else edge.source_id)
+        return neighbors
+
+    def _edges_touching(
+        self, node_ids: set[str], among: set[str], relation_types: set[str]
+    ) -> list[GraphEdge]:
+        """Edges with one end in node_ids and the other end in among."""
+        edge_ids = {
+            edge_id
+            for node_id in node_ids
+            for edge_id in self.adjacency.get(node_id, [])
+            if self.edges[edge_id].source_id in among
+            and self.edges[edge_id].target_id in among
+            and (not relation_types or str(self.edges[edge_id].relation_type) in relation_types)
+        }
+        return [self.edge_summary(edge_id) for edge_id in sorted(edge_ids)]
+
     def neighborhood(
         self,
         center_id: str,
@@ -513,6 +857,7 @@ class GraphRepository:
         limit: int,
         relation_types: set[str] | None = None,
     ) -> GraphResponse:
+        relation_types = relation_types or set()
         selected = {center_id}
         queue: deque[tuple[str, int]] = deque([(center_id, 0)])
         truncated = False
@@ -520,16 +865,9 @@ class GraphRepository:
             node_id, depth = queue.popleft()
             if depth >= hops:
                 continue
-            neighbor_rows: list[tuple[str, str]] = []
-            for edge_id in self.adjacency.get(node_id, []):
-                edge = self.edges[edge_id]
-                if relation_types and str(edge.relation_type) not in relation_types:
-                    continue
-                neighbor_id = edge.target_id if edge.source_id == node_id else edge.source_id
-                neighbor_rows.append((self.entities[neighbor_id].name.casefold(), neighbor_id))
-            for _, neighbor_id in sorted(set(neighbor_rows)):
-                if neighbor_id in selected:
-                    continue
+            for neighbor_id in sorted(
+                self._neighbor_ids(node_id, relation_types) - selected, key=self._importance_key
+            ):
                 if len(selected) >= limit:
                     truncated = True
                     break
@@ -538,17 +876,6 @@ class GraphRepository:
             if truncated:
                 break
 
-        edge_ids = {
-            edge_id
-            for node_id in selected
-            for edge_id in self.adjacency.get(node_id, [])
-            if self.edges[edge_id].source_id in selected
-            and self.edges[edge_id].target_id in selected
-            and (
-                not relation_types
-                or str(self.edges[edge_id].relation_type) in relation_types
-            )
-        }
         nodes = [
             GraphNode(data=self.entity_summary(node_id), is_center=node_id == center_id)
             for node_id in sorted(selected, key=lambda item: self.entities[item].name.casefold())
@@ -557,8 +884,29 @@ class GraphRepository:
             center_id=center_id,
             hops=hops,
             nodes=nodes,
-            edges=[self.edge_summary(edge_id) for edge_id in sorted(edge_ids)],
+            edges=self._edges_touching(selected, selected, relation_types),
             truncated=truncated,
+        )
+
+    def expand(
+        self,
+        entity_id: str,
+        visible_ids: set[str],
+        limit: int,
+        relation_types: set[str],
+    ) -> ExpandResponse:
+        """The next most important neighbors of entity_id that the client does not show yet."""
+        hidden = sorted(
+            self._neighbor_ids(entity_id, relation_types) - visible_ids - {entity_id},
+            key=self._importance_key,
+        )
+        added = hidden[:limit]
+        on_canvas = visible_ids | set(added) | {entity_id}
+        return ExpandResponse(
+            entity_id=entity_id,
+            nodes=[GraphNode(data=self.entity_summary(node_id)) for node_id in added],
+            edges=self._edges_touching(set(added), on_canvas, relation_types),
+            remaining=len(hidden) - len(added),
         )
 
     def edge_detail(self, edge_id: str) -> EdgeDetailResponse:

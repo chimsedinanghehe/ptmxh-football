@@ -15,6 +15,8 @@ function facts(profile: EntityProfile): [string, string][] {
     ["Nơi mất", profile.death_place],
     ["Chiều cao", profile.height_cm === null ? null : `${profile.height_cm} cm`],
     ["Vị trí", profile.positions.join(", ") || null],
+    ["Đội tuyển quốc gia", profile.nationality],
+    ["Giải đấu", profile.league],
     ["Biệt danh", profile.nicknames.join("; ") || null],
     ["Thành lập", profile.founded && formatPartialDate(profile.founded)],
     ["Sân nhà", profile.ground],

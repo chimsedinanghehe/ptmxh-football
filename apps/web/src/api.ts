@@ -4,9 +4,13 @@ import type {
   ChatStatus,
   ChatTurn,
   CommunitiesResponse,
+  CommunityFlowDetailResponse,
+  CommunityFlowsResponse,
+  CommunityInsightsResponse,
   CommunityGraphResponse,
   AnalyticsReady,
   EdgeDetail,
+  ExpandResponse,
   GraphResponse,
   NodePortrait,
   OverviewResponse,
@@ -42,25 +46,36 @@ export const api = {
     request<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}&limit=12`, signal),
   portrait: (entityId: string, signal?: AbortSignal) =>
     request<NodePortrait>(`/api/nodes/${encodeURIComponent(entityId)}`, signal),
-  graph: (
-    entityId: string,
-    hops: number,
-    relationTypes: string[],
-    signal?: AbortSignal,
-  ) => {
+  /** The center plus its most important direct neighbors; more come from expand(). */
+  graph: (entityId: string, relationTypes: string[], signal?: AbortSignal) => {
     const filters = relationTypes
       .map((item) => `&relation_type=${encodeURIComponent(item)}`)
       .join("");
     return request<GraphResponse>(
-      `/api/nodes/${encodeURIComponent(entityId)}/graph?hops=${hops}&limit=100${filters}`,
+      `/api/nodes/${encodeURIComponent(entityId)}/graph?hops=1&limit=20${filters}`,
       signal,
     );
   },
+  expand: (entityId: string, knownIds: string[], relationTypes: string[] = [], limit = 15) =>
+    request<ExpandResponse>(`/api/nodes/${encodeURIComponent(entityId)}/expand`, undefined, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visible_ids: knownIds, limit, relation_types: relationTypes }),
+    }),
   communities: (signal?: AbortSignal) =>
     request<CommunitiesResponse>("/api/communities", signal),
     communityGraph: (communityId: string, nucleusOnly: boolean, signal?: AbortSignal, limit = 300) =>
     request<CommunityGraphResponse>(
         `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=${limit}`,
+      signal,
+    ),
+  communityInsights: (communityId: string, signal?: AbortSignal) =>
+    request<CommunityInsightsResponse>(`/api/communities/${encodeURIComponent(communityId)}/insights`, signal),
+  communityFlows: (signal?: AbortSignal) =>
+    request<CommunityFlowsResponse>("/api/communities/flows", signal),
+  communityFlowDetail: (source: string, target: string, offset: number, limit: number, signal?: AbortSignal) =>
+    request<CommunityFlowDetailResponse>(
+      `/api/communities/flows/detail?${new URLSearchParams({ source, target, offset: String(offset), limit: String(limit) })}`,
       signal,
     ),
   edge: (edgeId: string, signal?: AbortSignal) =>
@@ -82,11 +97,12 @@ export const api = {
       signal,
     ),
   sharedPlayers: (
-    params: { clubId?: string; includeLoans: boolean; minShared?: number; limit?: number },
+    params: { clubId?: string; communityId?: string; includeLoans: boolean; minShared?: number; limit?: number },
     signal?: AbortSignal,
   ) => {
     const query = new URLSearchParams({ include_loans: String(params.includeLoans) });
     if (params.clubId) query.set("club_id", params.clubId);
+    if (params.communityId) query.set("community_id", params.communityId);
     if (params.minShared !== undefined) query.set("min_shared", String(params.minShared));
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     return request<SharedPlayersResponse>(`/api/insights/shared-players?${query}`, signal);

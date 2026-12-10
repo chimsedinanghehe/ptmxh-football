@@ -185,6 +185,7 @@ export function PathExplorerPage() {
             <GraphCanvas
               graph={graph}
               onEdgeSelect={selectEdge}
+              onExpand={api.expand}
               activePathNodeIds={activePathNodeIds}
               activePathEdgeIds={activePathEdgeIds}
             />

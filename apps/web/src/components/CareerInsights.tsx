@@ -1,7 +1,7 @@
 import { ArrowsLeftRight, Baby, Timer } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { EmptyBlock, ErrorBlock, LoadingBlock } from "../components/States";
+import { EmptyBlock, ErrorBlock, LoadingBlock } from "./States";
 import type {
   CareerStint,
   ClubAgeInsight,
@@ -10,7 +10,7 @@ import type {
   RecruitmentAgeResponse,
   SharedPlayersResponse,
 } from "../types";
-import "./PlayerInsightsPage.css";
+import "./CareerInsights.css";
 
 const AGE_AXIS = { min: 15, max: 40 };
 const formatAge = (value: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(value);
@@ -22,7 +22,7 @@ const WINDOWS = [
 
 type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: T };
 
-function useApi<T>(fetcher: (signal: AbortSignal) => Promise<T>, deps: unknown[]): Load<T> {
+export function useApi<T>(fetcher: (signal: AbortSignal) => Promise<T>, deps: unknown[]): Load<T> {
   const [state, setState] = useState<Load<T>>({ status: "loading" });
   useEffect(() => {
     const controller = new AbortController();
@@ -38,7 +38,7 @@ function useApi<T>(fetcher: (signal: AbortSignal) => Promise<T>, deps: unknown[]
   return state;
 }
 
-function PlayerName({ entity }: { entity: EntitySummary }) {
+export function PlayerName({ entity }: { entity: EntitySummary }) {
   return entity.wikipedia_url
     ? <a href={entity.wikipedia_url} target="_blank" rel="noreferrer">{entity.name}</a>
     : <span>{entity.name}</span>;
@@ -96,21 +96,25 @@ function PairDetail({ pair }: { pair: ClubPairInsight }) {
   );
 }
 
-function SharedPlayersSection() {
+export function SharedPlayersSection({ communityId }: { communityId?: string }) {
   const [includeLoans, setIncludeLoans] = useState(true);
   const [selected, setSelected] = useState(0);
   const state = useApi<SharedPlayersResponse>(
-    (signal) => api.sharedPlayers({ includeLoans, limit: 15 }, signal),
-    [includeLoans],
+    (signal) => api.sharedPlayers({ includeLoans, communityId, limit: communityId ? 8 : 15 }, signal),
+    [includeLoans, communityId],
   );
-  useEffect(() => setSelected(0), [includeLoans]);
+  useEffect(() => setSelected(0), [includeLoans, communityId]);
 
   return (
     <section className="panel pi-section">
       <div className="panel-heading">
         <div>
-          <h2><ArrowsLeftRight size={18} /> CLB nào chia sẻ nhiều cầu thủ nhất?</h2>
-          <span>Cặp CLB có nhiều cầu thủ chung thường là đội B với đội một, cùng chủ sở hữu, hoặc cùng vùng và cùng giải.</span>
+          <h2><ArrowsLeftRight size={18} /> {communityId ? "Điều gì gắn kết nhóm này?" : "CLB nào chia sẻ nhiều cầu thủ nhất?"}</h2>
+          <span>
+            {communityId
+              ? "Các cặp CLB trong nhóm có nhiều cầu thủ chung nhất: đó là những đường dây giữ nhóm lại với nhau."
+              : "Cặp CLB có nhiều cầu thủ chung thường là đội B với đội một, cùng chủ sở hữu, hoặc cùng vùng và cùng giải."}
+          </span>
         </div>
         <label className="pi-toggle">
           <input type="checkbox" checked={includeLoans} onChange={(event) => setIncludeLoans(event.target.checked)} />
@@ -120,12 +124,12 @@ function SharedPlayersSection() {
       {state.status === "loading" && <LoadingBlock label="Đang tính cặp CLB..." />}
       {state.status === "error" && <ErrorBlock message={state.message} />}
       {state.status === "ready" && (state.data.pairs.length === 0
-        ? <EmptyBlock title="Chưa có cặp CLB" message="Snapshot chưa đủ cầu thủ có dữ liệu sự nghiệp." />
+        ? <EmptyBlock title="Chưa có cặp CLB" message={communityId ? "Trong nhóm chưa có cặp CLB nào chung từ 3 cầu thủ trở lên." : "Snapshot chưa đủ cầu thủ có dữ liệu sự nghiệp."} />
         : (
           <>
             <p className="pi-headline">
               <strong>{state.data.pairs[0].club_a.name}</strong> và <strong>{state.data.pairs[0].club_b.name}</strong>{" "}
-              có chung {state.data.pairs[0].shared_count} cầu thủ, nhiều nhất trong dữ liệu.
+              có chung {state.data.pairs[0].shared_count} cầu thủ, nhiều nhất {communityId ? "trong nhóm" : "trong dữ liệu"}.
             </p>
             <div className="pi-pair-layout">
               <ol className="pi-pair-list">
@@ -193,7 +197,7 @@ function ClubAgeList({ title, clubs, side }: { title: string; clubs: ClubAgeInsi
   );
 }
 
-function RecruitmentAgeSection() {
+export function RecruitmentAgeSection() {
   const [windowIndex, setWindowIndex] = useState(1);
   const period = WINDOWS[windowIndex];
   const state = useApi<RecruitmentAgeResponse>(
@@ -241,20 +245,5 @@ function RecruitmentAgeSection() {
           </>
         ))}
     </section>
-  );
-}
-
-export function PlayerInsightsPage() {
-  return (
-    <div className="page-stack">
-      <header className="page-header">
-        <div>
-          <h1>Insight từ sự nghiệp cầu thủ</h1>
-          <p>Các phát hiện rút ra từ hành trình thi đấu trong infobox Wikipedia. Bấm tên cầu thủ để mở trang nguồn.</p>
-        </div>
-      </header>
-      <SharedPlayersSection />
-      <RecruitmentAgeSection />
-    </div>
   );
 }

@@ -8,6 +8,9 @@
       content="Khám phá mạng lưới quan hệ bóng đá dựa trên dữ liệu và bằng chứng."
     />
     <title>Football KG</title>
+    <script>
+      document.documentElement.classList.toggle("dark", localStorage.getItem("theme") !== "light");
+    </script>
   </head>
   <body>
     <div id="root"></div>

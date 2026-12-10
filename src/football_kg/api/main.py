@@ -19,8 +19,13 @@ from football_kg.api.schemas import (
     ChatResponse,
     ChatStatusResponse,
     CommunitiesResponse,
+    CommunityFlowDetailResponse,
+    CommunityFlowsResponse,
     CommunityGraphResponse,
+    CommunityInsightsResponse,
     EdgeDetailResponse,
+    ExpandRequest,
+    ExpandResponse,
     GraphResponse,
     NodePortraitResponse,
     OverviewResponse,
@@ -48,6 +53,13 @@ def _load_env(path: Path = PROJECT_ROOT / ".env") -> None:
             continue
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip())
+
+
+def require_community(repo: GraphRepository, community_id: str) -> None:
+    if not repo.analytics_manifest:
+        raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
+    if community_id not in repo.community_ids():
+        raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
 
 
 def create_app(
@@ -172,6 +184,17 @@ def create_app(
         require_entity(repo, entity_id)
         return repo.neighborhood(entity_id, hops, limit, set(relation_type or []))
 
+    @application.post("/api/nodes/{entity_id}/expand", response_model=ExpandResponse)
+    def expand_node(
+        entity_id: str,
+        payload: ExpandRequest,
+        repo: GraphRepository = Depends(repository),
+    ) -> ExpandResponse:
+        require_entity(repo, entity_id)
+        return repo.expand(
+            entity_id, set(payload.visible_ids), payload.limit, set(payload.relation_types)
+        )
+
     @application.get("/api/edges/{edge_id}", response_model=EdgeDetailResponse)
     def edge_detail(
         edge_id: str, repo: GraphRepository = Depends(repository)
@@ -206,6 +229,7 @@ def create_app(
     @application.get("/api/insights/shared-players", response_model=SharedPlayersResponse)
     def shared_players(
         club_id: str | None = Query(None),
+        community_id: str | None = Query(None),
         include_loans: bool = Query(True),
         min_shared: int = Query(3, ge=1),
         limit: int = Query(20, ge=1, le=100),
@@ -215,8 +239,14 @@ def create_app(
             club_id not in repo.entities or repo.entities[club_id].entity_type != "Club"
         ):
             raise HTTPException(status_code=404, detail="Không tìm thấy CLB")
+        if community_id is not None:
+            require_community(repo, community_id)
         return repo.shared_players(
-            club_id=club_id, include_loans=include_loans, min_shared=min_shared, limit=limit
+            club_id=club_id,
+            include_loans=include_loans,
+            min_shared=min_shared,
+            limit=limit,
+            community_id=community_id,
         )
 
     @application.get("/api/insights/recruitment-age", response_model=RecruitmentAgeResponse)
@@ -244,6 +274,39 @@ def create_app(
             raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
         return repo.communities()
 
+    @application.get("/api/communities/flows", response_model=CommunityFlowsResponse)
+    def community_flows(
+        limit: int | None = Query(None, ge=1, le=1000),
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityFlowsResponse:
+        if not repo.analytics_manifest:
+            raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
+        return repo.community_flows(limit=limit)
+
+    @application.get("/api/communities/flows/detail", response_model=CommunityFlowDetailResponse)
+    def community_flow_detail(
+        source: str = Query(...),
+        target: str = Query(...),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(20, ge=1, le=100),
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityFlowDetailResponse:
+        require_community(repo, source)
+        require_community(repo, target)
+        if source == target:
+            raise HTTPException(status_code=422, detail="Nguồn và đích phải là hai cộng đồng khác nhau")
+        return repo.community_flow_detail(source, target, offset=offset, limit=limit)
+
+    @application.get(
+        "/api/communities/{community_id}/insights", response_model=CommunityInsightsResponse
+    )
+    def community_insights(
+        community_id: str,
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityInsightsResponse:
+        require_community(repo, community_id)
+        return repo.community_insights(community_id)
+
     @application.get(
         "/api/communities/{community_id}/graph", response_model=CommunityGraphResponse
     )
@@ -253,10 +316,7 @@ def create_app(
         limit: int = Query(300, ge=10, le=500),
         repo: GraphRepository = Depends(repository),
     ) -> CommunityGraphResponse:
-        if not repo.analytics_manifest:
-            raise HTTPException(status_code=409, detail="Snapshot chưa có analytics batch")
-        if community_id not in repo.community_ids():
-            raise HTTPException(status_code=404, detail="Không tìm thấy cộng đồng")
+        require_community(repo, community_id)
         return repo.community_graph(community_id, nucleus_only=nucleus_only, limit=limit)
 
     @application.post("/api/analytics/run", response_model=AnalyticsReady)
