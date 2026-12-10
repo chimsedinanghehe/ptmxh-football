@@ -123,7 +123,9 @@ def import_graph(
         data = entity.model_dump(mode="json")
         if snapshot_id:
             data["snapshot_id"] = snapshot_id
-        node_rows.append({"entity_id": entity.entity_id, "properties": _without_none(data)})
+        # Nulls are kept on purpose: `SET e += row.properties` removes a property set to null,
+        # so a --merge sync clears profile values the new snapshot no longer has.
+        node_rows.append({"entity_id": entity.entity_id, "properties": data})
         labels[str(entity.entity_type)].append(entity.entity_id)
         for role in entity.roles:
             if role in labels:

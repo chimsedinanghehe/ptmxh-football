@@ -16,6 +16,8 @@ LIST_COLUMNS = {
     "evidence_refs",
     "source_urls",
     "derived_from",
+    "positions",
+    "nicknames",
 }
 
 

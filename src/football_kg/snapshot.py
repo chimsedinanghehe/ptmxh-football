@@ -16,11 +16,32 @@ from football_kg.models.relation import Relation
 from football_kg.storage.parquet_store import read_table, write_table
 
 
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 SNAPSHOT_TABLES: dict[str, type[BaseModel]] = {
     "nodes.parquet": Entity,
     "edges.parquet": Relation,
     "evidence.parquet": Evidence,
+}
+
+
+class NodeContract(BaseModel):
+    """Node columns and Entity schema fingerprint that one contract version was written with."""
+
+    fields: tuple[str, ...]
+    schema_sha256: str
+
+
+# 1.1.0 added the infobox profile columns. Older snapshots stay readable so they can be
+# re-activated for rollback; they are verified and hashed against their own columns.
+LEGACY_NODE_CONTRACTS: dict[str, NodeContract] = {
+    "1.0.0": NodeContract(
+        fields=(
+            "entity_id", "entity_type", "name", "canonical_title", "wikidata_id",
+            "wikipedia_url", "aliases", "roles", "first_seen_source", "country",
+            "team_level", "verification_status",
+        ),
+        schema_sha256="478e609abf18cfcb746c28efa9050a2b0593d3ca01ab1d49d529df07a2ecf8fb",
+    ),
 }
 
 
@@ -36,11 +57,14 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _canonical_hash(rows: list[BaseModel], key: str) -> str:
+def _canonical_hash(
+    rows: list[BaseModel], key: str, fields: tuple[str, ...] | None = None
+) -> str:
     digest = hashlib.sha256()
+    include = set(fields) if fields is not None else None
     for row in sorted(rows, key=lambda item: str(getattr(item, key))):
         payload = json.dumps(
-            row.model_dump(mode="json"),
+            row.model_dump(mode="json", include=include),
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -53,6 +77,14 @@ def _canonical_hash(rows: list[BaseModel], key: str) -> str:
 def _schema_hash(model: type[BaseModel]) -> str:
     payload = json.dumps(model.model_json_schema(), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _node_contract(contract_version: str) -> NodeContract:
+    if contract_version == CONTRACT_VERSION:
+        return NodeContract(fields=tuple(Entity.model_fields), schema_sha256=_schema_hash(Entity))
+    if contract_version in LEGACY_NODE_CONTRACTS:
+        return LEGACY_NODE_CONTRACTS[contract_version]
+    raise ValueError(f"Contract version không hỗ trợ: {contract_version}")
 
 
 class SnapshotFile(BaseModel):
@@ -181,15 +213,18 @@ def accepted_graph(
 
 
 def _snapshot_id(
-    entities: list[Entity], relations: list[Relation], evidence: list[Evidence]
+    entities: list[Entity],
+    relations: list[Relation],
+    evidence: list[Evidence],
+    contract_version: str = CONTRACT_VERSION,
 ) -> tuple[str, dict[str, str]]:
     content_hashes = {
-        "nodes": _canonical_hash(entities, "entity_id"),
+        "nodes": _canonical_hash(entities, "entity_id", _node_contract(contract_version).fields),
         "edges": _canonical_hash(relations, "edge_id"),
         "evidence": _canonical_hash(evidence, "evidence_id"),
     }
     identity = json.dumps(
-        {"contract_version": CONTRACT_VERSION, **content_hashes},
+        {"contract_version": contract_version, **content_hashes},
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -288,20 +323,22 @@ def validate_snapshot(
     snapshot_dir = resolve_snapshot_dir(snapshot_dir)
     manifest_path = snapshot_dir / "manifest.json"
     manifest = SnapshotManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
-    if manifest.contract_version != CONTRACT_VERSION:
-        raise ValueError(
-            f"Contract version không hỗ trợ: {manifest.contract_version} != {CONTRACT_VERSION}"
-        )
+    node_contract = _node_contract(manifest.contract_version)
     paths = _required_paths(snapshot_dir)
     for name, model in SNAPSHOT_TABLES.items():
         actual_columns = list(pq.read_schema(paths[name]).names)
-        expected_columns = list(model.model_fields)
+        if model is Entity:
+            expected_columns = list(node_contract.fields)
+            expected_schema = node_contract.schema_sha256
+        else:
+            expected_columns = list(model.model_fields)
+            expected_schema = _schema_hash(model)
         if actual_columns != expected_columns:
             raise ValueError(
                 f"Schema {name} không hợp lệ: {actual_columns} != {expected_columns}"
             )
         file_manifest = manifest.files[name]
-        if file_manifest.schema_sha256 != _schema_hash(model):
+        if file_manifest.schema_sha256 != expected_schema:
             raise ValueError(f"Schema fingerprint không khớp cho {name}")
         if verify_hashes and _sha256_file(paths[name]) != file_manifest.sha256:
             raise ValueError(f"Checksum không khớp cho {name}")
@@ -314,7 +351,7 @@ def validate_snapshot(
         for item in [*entities, *relations]
     ):
         raise ValueError("Snapshot chứa node hoặc edge chưa accepted")
-    snapshot_id, hashes = _snapshot_id(entities, relations, evidence)
+    snapshot_id, hashes = _snapshot_id(entities, relations, evidence, manifest.contract_version)
     if snapshot_id != manifest.snapshot_id or hashes != manifest.content_hashes:
         raise ValueError("snapshot_id không khớp nội dung accepted graph")
     actual_counts = {

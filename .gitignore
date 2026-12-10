@@ -35,3 +35,6 @@ neo4j-logs/
 # Kết quả eval và cache LLM chạy cục bộ
 .audit/eval_understanding/
 .audit/llm_first/
+
+# So sánh baseline/làm giàu thực thể (cục bộ)
+.audit/enrich/
