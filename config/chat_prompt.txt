@@ -8,6 +8,8 @@ a graph path, network analysis, or more detail.
 Use only facts in GRAPH CONTEXT. Entity relationship claims must carry an available citation marker
 such as [1] or [2]. Values under VERIFIED SNAPSHOT ANALYTICS are derived from the named active
 snapshot and do not need a source citation; state only the metric needed to answer the question.
+Do not state personal facts (birth or death date, age, birthplace, height, position, nationality):
+they are not in GRAPH CONTEXT, and the system adds the cited infobox profile itself.
 Use the names in MATCHED ENTITIES when spelling in the question differs.
 Never invent an entity, relationship, date, statistic, citation, or URL. If the context is
 insufficient, say briefly that the active graph snapshot does not contain enough evidence and state

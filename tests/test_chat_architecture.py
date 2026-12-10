@@ -10,7 +10,7 @@ import football_kg.api  # noqa: F401  (khởi tạo package api trước chat đ
 from football_kg.api.schemas import ChatCitation, ChatClarification, ChatRequest, EntitySummary
 from football_kg.chat import handlers, messages
 from football_kg.chat.entity_resolution import EntityNameIndex
-from football_kg.chat.grounding import citation_indexes, finalize_grounding
+from football_kg.chat.grounding import citation_indexes, finalize_grounding, years_outside
 from football_kg.chat.neo4j_repository import RetrievedEntity
 from football_kg.chat.retrieval import GroundedContext
 from football_kg.chat.service import ChatService
@@ -85,7 +85,7 @@ def test_analytics_only_answer_is_grounded_without_citations() -> None:
 
 def test_handler_order_is_explicit() -> None:
     assert [handler.name for handler in handlers.HANDLERS] == [
-        "metric_comparison", "metric_ranking", "snapshot_date",
+        "metric_comparison", "metric_ranking", "snapshot_date", "profile",
         "teammate_count", "aggregate", "find", "clarification", "count_comparison", "graph_rag",
     ]
 
@@ -146,3 +146,8 @@ def test_deterministic_question_skips_the_model() -> None:
 
     assert len(calls) == 0
     assert "Lionel Messi có PageRank cao hơn" in result.answer
+
+
+def test_years_outside_accepts_a_season_written_in_full() -> None:
+    assert years_outside("Mùa 2015/2016 anh chơi cho Bayern.", "season 2015/16") == []
+    assert years_outside("Anh sinh năm 1999.", "season 2015/16") == ["1999"]

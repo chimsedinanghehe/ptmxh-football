@@ -9,11 +9,13 @@ from football_kg.chat.entity_resolution import EntityNameIndex
 from football_kg.chat.metric_queries import MetricQuery
 
 from football_kg.api.schemas import (
+    EntityProfile,
     EntitySummary,
     EvidenceItem,
     GraphEdge,
     PathResult,
 )
+from football_kg.models.entity import Entity
 from football_kg.storage.neo4j_queries import Neo4jQueryService
 
 if TYPE_CHECKING:
@@ -155,6 +157,16 @@ class Neo4jChatRepository:
             RetrievedEntity(summary=_entity_summary(row["entity"]), metrics=row["entity"])
             for row in self.queries.entity_catalog(self.snapshot_id)
         ])
+
+    def entity_profiles(self, entity_ids: list[str]) -> dict[str, EntityProfile]:
+        """Hồ sơ infobox của các thực thể có hồ sơ, theo entity_id."""
+        result: dict[str, EntityProfile] = {}
+        for row in self.queries.entity_profiles(self.snapshot_id, entity_ids):
+            data = row["entity"]
+            entity = Entity.model_validate({key: data[key] for key in Entity.model_fields if key in data})
+            if profile := EntityProfile.from_entity(entity):
+                result[entity.entity_id] = profile
+        return result
 
     def metric_results(self, query: MetricQuery) -> list[dict[str, Any]]:
         return self.queries.metric_results(

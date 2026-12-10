@@ -56,4 +56,6 @@ class QuestionPlan:
     metric_comparison: Metric | None = None
     aggregate: AggregateQuery | None = None
     find: FindQuery | None = None
+    # Trường hồ sơ infobox được hỏi về ``entities``, theo thứ tự người dùng hỏi.
+    profile_facts: tuple[str, ...] = ()
 

@@ -18,17 +18,19 @@ from datetime import date
 from typing import Any, Protocol
 
 from football_kg.api.schemas import (
-    ChatCitation, ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn, EntitySummary,
+    ChatCitation, ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn, EntityProfile,
+    EntitySummary,
 )
 from football_kg.chat import messages
 from football_kg.chat.errors import ChatProviderError
-from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot
+from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot, years_outside
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
 from football_kg.chat.question_plan import FindQuery, QuestionPlan
 from football_kg.chat.relation_scope import RelationScope
 from football_kg.config import ChatSettings
+from football_kg.models.entity import PROFILE_FIELDS
 
 
 Generate = Callable[[str, str, int], str]
@@ -118,6 +120,55 @@ def _is_pagerank_floor(ctx: ChatContext, value: float) -> bool:
     """True khi ``value`` là PageRank thấp nhất snapshot, mức mà rất nhiều nút cùng có."""
     lowest = ctx.repo.metric_results(MetricQuery(metric="pagerank", descending=False, limit=1))
     return bool(lowest) and lowest[0]["value"] == value
+
+
+class ProfileHandler:
+    """Hồ sơ infobox (ngày sinh, chiều cao, năm thành lập...): đọc thẳng từ node, trích đúng revision.
+
+    Trường infobox không ghi được nói rõ là không ghi; không suy ra gì từ việc thiếu (thiếu ngày
+    mất không có nghĩa là còn sống).
+    """
+
+    name = "profile"
+
+    def matches(self, plan: QuestionPlan) -> bool:
+        return bool(plan.profile_facts and plan.entities)
+
+    def handle(self, ctx: ChatContext) -> ChatResponse:
+        entities = ctx.plan.entities
+        profiles = ctx.repo.entity_profiles([item.summary.entity_id for item in entities])
+        asked = tuple(dict.fromkeys(
+            "birth_date" if fact == "age" else fact for fact in ctx.plan.profile_facts
+        ))
+        lines: list[str] = [messages.AGE_NOT_COMPUTED] if "age" in ctx.plan.profile_facts else []
+        citations: list[ChatCitation] = []
+        stated_count = 0
+        for item in entities:
+            profile = profiles.get(item.summary.entity_id)
+            if profile is None:
+                lines.append(messages.profile_unavailable(item.summary.name))
+                continue
+            stated = [(fact, getattr(profile, fact)) for fact in asked if getattr(profile, fact)]
+            missing = [fact for fact in asked if not getattr(profile, fact)]
+            citation = None
+            if stated:
+                citation = len(citations) + 1
+                citations.append(_profile_citation(item.summary.name, profile, citation))
+            stated_count += len(stated)
+            lines.append(messages.profile_line(item.summary.name, stated, missing, citation))
+        status = (
+            "fully_grounded" if stated_count == len(entities) * len(asked)
+            else "partially_grounded" if stated_count else "insufficient_evidence"
+        )
+        return ctx.respond(
+            "\n".join(lines),
+            grounded=stated_count > 0,
+            results=[(item.summary.entity_id, item.summary.name) for item in entities],
+            grounding_status=status,
+            reasoning_type="direct" if stated_count else "none",
+            entities=[item.summary for item in entities],
+            citations=citations,
+        )
 
 
 class MetricRankingHandler:
@@ -381,6 +432,10 @@ class GraphRagHandler:
         grounded = retrieve_graph_context(
             ctx.payload.message, ctx.repo, ctx.settings.retrieval, plan=plan,
         )
+        profile = _introduction_profile(ctx)
+        # Người viết không thấy hồ sơ: năm nào nó viết phải có trong ngữ cảnh quan hệ, câu hỏi
+        # hoặc hồ sơ (năm sinh đúng thì được, năm tự nghĩ ra thì không).
+        known_years = "\n".join([grounded.text, ctx.payload.message, profile[0] if profile else ""])
         if grounded.verified_answer:
             answer = grounded.verified_answer
         elif plan.history_source and grounded.fact_count and grounded.citations:
@@ -409,7 +464,10 @@ class GraphRagHandler:
             request = self._generation_input(ctx, grounded)
             try:
                 answer = ctx.generate(ctx.system_prompt, request, generation.max_tokens)
-                if wrong := numbers_outside_snapshot(answer, grounded, ctx.payload.message):
+                if wrong := (
+                    numbers_outside_snapshot(answer, grounded, ctx.payload.message)
+                    or (profile and years_outside(answer, known_years))
+                ):
                     # Như planner: báo đúng lỗi cho model sửa một lần thay vì bỏ cả câu trả lời.
                     answer = ctx.generate(
                         ctx.system_prompt,
@@ -428,16 +486,26 @@ class GraphRagHandler:
             answer, grounded, question=ctx.payload.message,
             insufficient_message=generation.insufficient_evidence_message,
         )
+        answer, status = result.answer, result.status
+        # Câu "không đủ dữ liệu" không dựa vào nguồn nào, nên không kèm nguồn.
+        citations = grounded.citations if status != "insufficient_evidence" else []
+        if profile:
+            if years_outside(answer, known_years):
+                answer, status, citations = generation.insufficient_evidence_message, "insufficient_evidence", []
+            line, citation = profile
+            index = max((item.index for item in citations), default=0) + 1
+            answer = f"{line} [{index}]\n{answer}"
+            citations = [*citations, citation.model_copy(update={"index": index})]
+            status = "fully_grounded" if status == "fully_grounded" else "partially_grounded"
         return ctx.respond(
-            result.answer,
-            grounded=result.grounded,
+            answer,
+            grounded=status != "insufficient_evidence",
             results=[(item.entity_id, item.name) for item in grounded.listed_targets],
-            grounding_status=result.status,
+            grounding_status=status,
             reasoning_type=grounded.reasoning_type,
             hops=min((path.hops for path in grounded.paths), default=0),
             entities=grounded.entities,
-            # Câu "không đủ dữ liệu" không dựa vào nguồn nào, nên không kèm nguồn.
-            citations=grounded.citations if result.status != "insufficient_evidence" else [],
+            citations=citations,
             paths=grounded.paths,
             network_insights=grounded.network_insights,
         )
@@ -453,11 +521,33 @@ class GraphRagHandler:
         )
 
 
+def _introduction_profile(ctx: ChatContext) -> tuple[str, ChatCitation] | None:
+    """"X là ai?" (quan hệ bất kỳ của một thực thể): dòng hồ sơ infobox đặt trước câu trả lời,
+    viết tất định từ node, kèm nguồn revision. Citation có số tạm 1; handler đánh lại số."""
+    plan = ctx.plan
+    if plan.semantic_intent != "relationship" or len(plan.entities) != 1:
+        return None
+    entity = plan.entities[0].summary
+    profile = ctx.repo.entity_profiles([entity.entity_id]).get(entity.entity_id)
+    if profile is None:
+        return None
+    stated = [(fact, getattr(profile, fact)) for fact in PROFILE_FIELDS if getattr(profile, fact)]
+    return messages.profile_line(entity.name, stated, (), None), _profile_citation(entity.name, profile, 1)
+
+
+def _profile_citation(name: str, profile: EntityProfile, index: int) -> ChatCitation:
+    return ChatCitation(
+        index=index, title=f"Wikipedia: {name} (infobox)", url=profile.source_url,
+        sentence="Infobox của bài viết tại bản sửa đổi đã thu thập",
+    )
+
+
 # Thứ tự có ý nghĩa: handler đầu tiên khớp sẽ xử lý.
 HANDLERS: Sequence[IntentHandler] = (
     MetricComparisonHandler(),
     MetricRankingHandler(),
     SnapshotDateHandler(),
+    ProfileHandler(),
     TeammateCountHandler(),
     AggregateHandler(),
     FindHandler(),

@@ -123,6 +123,23 @@ class Metric(_Op):
     exact_degree: int | None = Field(default=None, ge=0, le=9_999_999)
 
 
+# Trùng tên trường của Entity: handler đọc thẳng các trường này từ node.
+# "age": đồ thị không tính tuổi; handler nói rõ điều đó và đưa ngày sinh.
+ProfileFact = Literal[
+    "age", "full_name", "birth_date", "birth_place", "death_date", "death_place", "height_cm", "positions",
+    "nicknames", "founded", "ground", "capacity",
+]
+
+
+class Profile(_Op):
+    """Hồ sơ infobox của 1-3 thực thể có tên. Người: age, full_name, birth_date, birth_place,
+    death_date, death_place, height_cm, positions. CLB: full_name, nicknames, founded, ground, capacity."""
+
+    op: Literal["profile"]
+    entities: list[Name] = Field(min_length=1, max_length=3)
+    facts: list[ProfileFact] = Field(min_length=1, max_length=7)
+
+
 class GraphStats(_Op):
     op: Literal["graph_stats"]
     topic: Literal["overview", "relation_counts", "community", "network_shape"]
@@ -143,7 +160,8 @@ class OutOfScope(_Op):
 
 
 Query = Annotated[
-    Relations | Aggregate | Find | Path | Metric | GraphStats | SnapshotInfo | Clarify | OutOfScope,
+    Relations | Aggregate | Find | Path | Metric | Profile | GraphStats | SnapshotInfo | Clarify
+    | OutOfScope,
     Field(discriminator="op"),
 ]
 

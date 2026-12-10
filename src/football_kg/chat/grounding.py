@@ -21,6 +21,8 @@ _NUMBER = re.compile(
     rf"(?<![\w.,])(?:\d{{1,3}}(?:{_GROUP_SPACE}\d{{3}})+(?![\d.,])|\d+(?:[.,]\d+)*)(?!\w)"
 )
 _LIST_MARKER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+_YEAR = re.compile(r"\b(?:1[89]|20)\d{2}\b")
+_SEASON = re.compile(r"\b((?:19|20)\d{2})\s*[/–-]\s*(\d{2})\b")
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,17 @@ def numbers_outside_snapshot(answer: str, grounded: GroundedContext, question: s
     if grounded.fact_count or not grounded.analytics_fact_count:
         return []
     return unsupported_numbers(answer, f"{grounded.text}\n{question}")
+
+
+def years_outside(answer: str, known: str) -> list[str]:
+    """Năm (sinh, mất, thành lập...) trong câu trả lời không xuất hiện trong ``known``.
+
+    Mùa "2015/16" trong ``known`` cũng cho năm 2016, để "mùa 2015/2016" không bị coi là bịa.
+    """
+    seen = set(_YEAR.findall(known)) | {
+        f"{start[:2]}{end}" for start, end in _SEASON.findall(known)
+    }
+    return [year for year in _YEAR.findall(_CITATION_GROUP.sub("", answer)) if year not in seen]
 
 
 def finalize_grounding(

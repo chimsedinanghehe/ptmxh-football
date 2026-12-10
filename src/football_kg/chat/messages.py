@@ -41,9 +41,9 @@ UNSUPPORTED_REQUEST = (
     "Bạn diễn đạt lại câu hỏi giúp mình nhé."
 )
 NOT_STORED = (
-    "Đồ thị hiện chỉ lưu quan hệ giữa cầu thủ, HLV và CLB (thi đấu, dẫn dắt, chuyển nhượng, "
-    "đồng đội...), không lưu thông tin này (ví dụ chiều cao, tuổi, danh hiệu, quốc gia hay giải "
-    "đấu của CLB)."
+    "Đồ thị hiện lưu quan hệ giữa cầu thủ, HLV và CLB (thi đấu, dẫn dắt, chuyển nhượng, "
+    "đồng đội...) cùng hồ sơ infobox (ngày sinh, chiều cao, vị trí, năm thành lập, sân nhà...), "
+    "nhưng không lưu thông tin này (ví dụ danh hiệu, quốc tịch, quốc gia hay giải đấu của CLB)."
 )
 NO_MATCH_STATISTICS = "Dữ liệu hiện tại không có tỷ số hoặc thống kê bàn thắng để trả lời."
 NO_CLUB_COUNTRY_EVIDENCE = "Snapshot hiện tại chưa có đủ dẫn chứng về quốc gia của các CLB này."
@@ -204,3 +204,56 @@ FIND_CONDITION = {
 
 def metric_value(name: str, label: str, value: float) -> str:
     return f"{name} có {label} {value}."
+
+
+AGE_NOT_COMPUTED = "Đồ thị không tính tuổi; dưới đây là ngày sinh theo infobox Wikipedia."
+PROFILE_LABELS = {
+    "full_name": "tên đầy đủ",
+    "birth_date": "ngày sinh",
+    "birth_place": "nơi sinh",
+    "death_date": "ngày mất",
+    "death_place": "nơi mất",
+    "height_cm": "chiều cao",
+    "positions": "vị trí",
+    "nicknames": "biệt danh",
+    "founded": "năm thành lập",
+    "ground": "sân nhà",
+    "capacity": "sức chứa",
+}
+
+
+def _partial_date(value: str) -> str:
+    """"1981-11-25" → "25/11/1981", "2026-05" → "tháng 05/2026", "1901" → "năm 1901"."""
+    parts = value.split("-")
+    if len(parts) == 3:
+        return "/".join(reversed(parts))
+    if len(parts) == 2:
+        return f"tháng {parts[1]}/{parts[0]}"
+    return f"năm {value}"
+
+
+def _profile_value(fact: str, value: object) -> str:
+    if fact in {"birth_date", "death_date", "founded"}:
+        return _partial_date(str(value))
+    if fact == "height_cm":
+        return f"{value} cm"
+    if fact == "capacity":
+        return f"{int(value):,}".replace(",", ".") + " chỗ"
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value)
+    return str(value)
+
+
+def profile_line(name: str, stated: Sequence[tuple[str, object]], missing: Sequence[str], citation: int | None) -> str:
+    """Một dòng mỗi thực thể; trường không có trong infobox được nói rõ, không suy ra gì thêm."""
+    parts = [f"{PROFILE_LABELS[fact]}: {_profile_value(fact, value)}" for fact, value in stated]
+    if missing:
+        parts.append(
+            "infobox Wikipedia không ghi " + ", ".join(PROFILE_LABELS[fact] for fact in missing)
+        )
+    cite = f" [{citation}]" if citation is not None else ""
+    return f"- {name} — " + "; ".join(parts) + cite
+
+
+def profile_unavailable(name: str) -> str:
+    return f"- {name} — snapshot chưa có hồ sơ infobox của thực thể này."

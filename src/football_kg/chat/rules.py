@@ -30,6 +30,32 @@ IDENTITY = re.compile(
     r"^(?:(?:clb|doi|cau lac bo) )?(.+?) (?:la gi|la ai|la clb nao|la doi nao|la cau lac bo nao|"
     r"la doi bong nao)(?: vay| the| a| nhi)?$"
 )
+# Câu hỏi hồ sơ infobox: cụm hỏi → trường Entity. Phần còn lại của câu (bỏ cụm hỏi và từ đệm)
+# phải đúng là tên một thực thể; không thì để planner xử lý.
+PROFILE_ASKS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"\b(?:{pattern})\b"), fact)
+    for pattern, fact in (
+        (r"bao nhieu tuoi|may tuoi", "age"),
+        (r"sinh (?:nam|ngay|thang) (?:nao|bao nhieu|may)|sinh (?:khi|luc) nao|sinh bao gio"
+         r"|ngay sinh|nam sinh", "birth_date"),
+        (r"sinh (?:o|tai) dau|noi sinh|que (?:quan )?(?:o )?dau|que quan", "birth_place"),
+        (r"(?:mat|qua doi|tu tran) (?:nam|ngay|khi|luc) nao|(?:mat|qua doi) bao gio|ngay mat"
+         r"|nam mat", "death_date"),
+        (r"(?:mat|qua doi) (?:o|tai) dau|noi mat", "death_place"),
+        (r"cao bao nhieu(?: met| cm)?|chieu cao", "height_cm"),
+        (r"(?:da|choi) (?:o )?vi tri (?:gi|nao)|vi tri (?:thi dau )?(?:gi|nao)", "positions"),
+        (r"ten day du|ten that|ten khai sinh", "full_name"),
+        (r"(?:duoc )?thanh lap (?:nam|khi|luc) nao|(?:duoc )?thanh lap bao gio|nam thanh lap",
+         "founded"),
+        (r"suc chua|chua (?:duoc )?bao nhieu(?: nguoi| cho)?", "capacity"),
+        (r"san (?:nha|van dong)(?: (?:la|o) (?:gi|nao|dau))?", "ground"),
+        (r"biet danh", "nicknames"),
+    )
+)
+# Chỉ từ đệm của chính câu hỏi hồ sơ. "và", "với", "CLB nào" còn lại nghĩa là câu hỏi thêm điều
+# khác, nên phần còn lại không còn là một tên và luật nhường cho planner.
+PROFILE_FILLER = frozenset("cua la gi nao the vay a nhi ha thi con".split())
+NAME_PREFIXES = ("cau lac bo", "clb", "doi bong", "doi", "cau thu", "hlv", "ong", "anh")
 COMPARISON = re.compile(r"^(?:giua )?(.+?) (?:va|voi) (.+?) (?:thi )?ai (.+)$")
 CORRECTIONS = (
     re.compile(r"^(?:(?:khong|ko) phai (?P<old>.+?) ma la )(?P<new>.+)$"),
@@ -67,7 +93,7 @@ def rule_output(
     for rule in (_limit_only, _name_correction):
         if found := rule(question, state, index, settings):
             return _validated(found)
-    for rule in (_identity, _relation_comparison, _relation_ranking):
+    for rule in (_profile, _identity, _relation_comparison, _relation_ranking):
         if found := rule(question, index, settings):
             return _validated(found)
     return None
@@ -128,6 +154,23 @@ def _name_correction(
     resolved = [item.name for item in state.entities] if len(state.entities) == len(names) else names
     names = [name if spot == position else resolved[spot] for spot in range(len(names))]
     return "follow_up", {**previous, "entities": names}
+
+
+def _profile(question: str, index: EntityNameIndex, settings: ChatRetrievalSection) -> Rule | None:
+    """"Kane sinh năm nào, cao bao nhiêu?", "sân nhà của Celtic": hồ sơ infobox của một thực thể."""
+    facts, rest = [], question
+    for pattern, fact in PROFILE_ASKS:
+        if pattern.search(rest):
+            facts.append(fact)
+            rest = pattern.sub(" ", rest)
+    name = " ".join(word for word in rest.split() if word not in PROFILE_FILLER)
+    for prefix in NAME_PREFIXES:
+        if name.startswith(f"{prefix} "):
+            name = name[len(prefix) + 1:]
+            break
+    if not facts or not name or not _known(name, index, settings):
+        return None
+    return "new", {"op": "profile", "entities": [name], "facts": list(dict.fromkeys(facts))}
 
 
 def _identity(question: str, index: EntityNameIndex, settings: ChatRetrievalSection) -> Rule | None:

@@ -98,6 +98,17 @@ class Neo4jQueryService:
             snapshot_id=snapshot_id,
         )
 
+    def entity_profiles(self, snapshot_id: str, entity_ids: list[str]) -> list[dict[str, Any]]:
+        return self._run(
+            """
+            MATCH (node:Entity {snapshot_id: $snapshot_id})
+            WHERE node.entity_id IN $entity_ids AND node.profile_revision_id IS NOT NULL
+            RETURN node{.*} AS entity
+            """,
+            snapshot_id=snapshot_id,
+            entity_ids=entity_ids,
+        )
+
     def metric_results(
         self,
         *,

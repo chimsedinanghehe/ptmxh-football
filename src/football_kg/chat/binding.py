@@ -32,6 +32,7 @@ from football_kg.chat.query_spec import (
     OutOfScope,
     Path,
     PlannerOutput,
+    Profile,
     Query,
     Relations,
     SnapshotInfo,
@@ -141,6 +142,8 @@ def bind(
             )
         case Metric():
             _bind_metric(query, turn, index, settings, plan, resolved)
+        case Profile():
+            plan.profile_facts = tuple(dict.fromkeys(query.facts))
     return plan
 
 
