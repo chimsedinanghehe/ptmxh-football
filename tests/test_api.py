@@ -207,22 +207,27 @@ def test_api_portrait_returns_infobox_profile_with_revision_link(tmp_path: Path)
     assert "profile" not in portrait["data_gaps"]
 
 
-def test_api_exposes_automatic_quality_without_claiming_manual_scores(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_api_serves_player_insights_and_rejects_bad_parameters(tmp_path: Path) -> None:
     _write_graph(tmp_path)
-    monkeypatch.setenv("CHAT_CONFIG_PATH", str(Path("config/chat.yaml").resolve()))
-    monkeypatch.setattr("football_kg.api.main.PROJECT_ROOT", tmp_path)
-
     with TestClient(create_app(tmp_path, connect_chat_backend=False)) as client:
-        response = client.get("/api/quality")
+        pairs = client.get("/api/insights/shared-players", params={"min_shared": 1})
+        ages = client.get("/api/insights/recruitment-age", params={"min_signings": 4})
+        unknown_club = client.get("/api/insights/shared-players", params={"club_id": "wd:nope"})
+        person_as_club = client.get("/api/insights/shared-players", params={"club_id": "wd:player"})
+        reversed_window = client.get(
+            "/api/insights/recruitment-age", params={"from_year": 2020, "to_year": 2010}
+        )
+        quality = client.get("/api/quality")
 
-    assert response.status_code == 200
-    payload = response.json()
-    assert payload["schema_quality"]["schema_compliance_rate"] == 1.0
-    assert payload["schema_quality"]["evidence_coverage_rate"] == 1.0
-    assert payload["manual_evaluation_status"] == "missing"
-    assert payload["manual_metrics"] is None
+    assert pairs.status_code == 200
+    assert pairs.json()["pairs"] == []
+    assert pairs.json()["include_loans"] is True
+    assert ages.status_code == 200
+    assert ages.json()["youngest_clubs"] == []
+    assert unknown_club.status_code == 404
+    assert person_as_club.status_code == 404
+    assert reversed_window.status_code == 422
+    assert quality.status_code == 404
 
 
 def test_api_returns_graph_paths_and_edge_evidence(tmp_path: Path) -> None:

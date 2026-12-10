@@ -9,9 +9,20 @@ from pathlib import Path
 import networkx as nx
 
 from football_kg.analysis.batch import AnalyticsManifest, NodeMetrics, load_node_metrics
+from football_kg.analysis.insights import (
+    ClubAgeProfile,
+    Signing,
+    Stint,
+    career_stints,
+    recruitment_ages,
+    shared_player_pairs,
+)
 from football_kg.api.schemas import (
     AnalyticsPlaceholder,
     AnalyticsReady,
+    CareerStint,
+    ClubAgeInsight,
+    ClubPairInsight,
     CommunitiesResponse,
     CommunityGraphNode,
     CommunityGraphResponse,
@@ -30,7 +41,11 @@ from football_kg.api.schemas import (
     OverviewResponse,
     PathResult,
     PathsResponse,
+    RecruitmentAgeResponse,
     SearchResponse,
+    SharedPlayer,
+    SharedPlayersResponse,
+    SigningAtAge,
 )
 from football_kg.models.entity import Entity
 from football_kg.models.evidence import Evidence
@@ -64,6 +79,7 @@ class GraphRepository:
         self.snapshot_id = ""
         self.source_modified_at = ""
         self._community_cache: dict[str, tuple[nx.Graph, dict[str, int]]] = {}
+        self._stints_cache: dict[bool, list[Stint]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -248,6 +264,118 @@ class GraphRepository:
             ],
             edges=[self.edge_summary(edge_id) for edge_id in sorted(edge_ids)],
             truncated=len(candidates) > limit,
+        )
+
+    def _career_stints(self, *, include_loans: bool) -> list[Stint]:
+        if include_loans not in self._stints_cache:
+            self._stints_cache[include_loans] = career_stints(
+                self.entities, self.edges.values(), include_loans=include_loans
+            )
+        return self._stints_cache[include_loans]
+
+    def shared_players(
+        self, *, club_id: str | None, include_loans: bool, min_shared: int, limit: int
+    ) -> SharedPlayersResponse:
+        pairs = shared_player_pairs(
+            self._career_stints(include_loans=include_loans),
+            club_id=club_id,
+            min_shared=min_shared,
+            limit=limit,
+        )
+
+        def stint_items(stints: list[Stint]) -> list[CareerStint]:
+            return [
+                CareerStint(
+                    edge_id=stint.edge_id,
+                    relation_type=stint.relation_type,
+                    start_year=stint.start_year,
+                    end_year=stint.end_year,
+                    source_url=stint.source_url,
+                )
+                for stint in sorted(stints, key=lambda item: (item.start_year or 0, item.edge_id))
+            ]
+
+        return SharedPlayersResponse(
+            snapshot_id=self.snapshot_id,
+            include_loans=include_loans,
+            club_id=club_id,
+            method_note=(
+                "Đếm cầu thủ được ghi nhận ở cả hai CLB, theo infobox của cầu thủ hoặc danh sách "
+                "đội hình trên trang CLB (infobox được ưu tiên khi có cả hai). Câu văn tự do bị "
+                "bỏ qua vì hay liên kết nhầm tên CLB. Bấm vào từng giai đoạn để mở trang nguồn."
+            ),
+            pairs=[
+                ClubPairInsight(
+                    club_a=self.entity_summary(pair.club_a),
+                    club_b=self.entity_summary(pair.club_b),
+                    shared_count=pair.shared_count,
+                    club_a_players=pair.club_a_players,
+                    club_b_players=pair.club_b_players,
+                    jaccard=pair.jaccard,
+                    players=[
+                        SharedPlayer(
+                            player=self.entity_summary(player_id),
+                            stints_at_a=stint_items(at_a),
+                            stints_at_b=stint_items(at_b),
+                        )
+                        for player_id, (at_a, at_b) in pair.shared.items()
+                    ],
+                )
+                for pair in pairs
+            ],
+        )
+
+    def recruitment_age(
+        self, *, from_year: int, to_year: int, min_signings: int, limit: int, examples: int
+    ) -> RecruitmentAgeResponse:
+        result = recruitment_ages(
+            self.entities,
+            self._career_stints(include_loans=False),
+            from_year=from_year,
+            to_year=to_year,
+            min_signings=min_signings,
+        )
+
+        def signing_items(signings: list[Signing]) -> list[SigningAtAge]:
+            return [
+                SigningAtAge(
+                    player=self.entity_summary(signing.stint.player_id),
+                    age=signing.age,
+                    start_year=signing.stint.start_year,
+                    edge_id=signing.stint.edge_id,
+                    source_url=signing.stint.source_url,
+                )
+                for signing in signings
+            ]
+
+        def club_items(profiles: list[ClubAgeProfile]) -> list[ClubAgeInsight]:
+            return [
+                ClubAgeInsight(
+                    club=self.entity_summary(profile.club_id),
+                    median_age=profile.median_age,
+                    q1_age=profile.q1_age,
+                    q3_age=profile.q3_age,
+                    signings=len(profile.signings),
+                    youngest=signing_items(profile.signings[:examples]),
+                    oldest=signing_items(profile.signings[::-1][:examples]),
+                )
+                for profile in profiles
+            ]
+
+        return RecruitmentAgeResponse(
+            snapshot_id=self.snapshot_id,
+            from_year=from_year,
+            to_year=to_year,
+            min_signings=min_signings,
+            overall_median_age=result.overall_median_age,
+            signings_used=result.signings_used,
+            method_note=(
+                "Tuổi = năm bắt đầu một giai đoạn thi đấu (không tính cho mượn) trừ năm sinh trong "
+                "infobox. Mỗi giai đoạn là một lượt, nên một cầu thủ có thể có nhiều lượt ở cùng CLB; "
+                "hai bản ghi cùng cầu thủ, cùng CLB, cùng năm chỉ tính một lượt."
+            ),
+            youngest_clubs=club_items(result.clubs[:limit]),
+            oldest_clubs=club_items(result.clubs[::-1][:limit]),
         )
 
     def entity_summary(self, entity_id: str) -> EntitySummary:

@@ -304,8 +304,63 @@ class AnalyticsStatusResponse(BaseModel):
     source_snapshot_id: str
 
 
-class QualityEvaluationResponse(BaseModel):
+class CareerStint(BaseModel):
+    edge_id: str
+    relation_type: Literal["PLAYED_FOR", "LOANED_TO"]
+    start_year: int | None = None
+    end_year: int | None = None
+    source_url: str | None = None
+
+
+class SharedPlayer(BaseModel):
+    player: EntitySummary
+    stints_at_a: list[CareerStint]
+    stints_at_b: list[CareerStint]
+
+
+class ClubPairInsight(BaseModel):
+    club_a: EntitySummary
+    club_b: EntitySummary
+    shared_count: int
+    club_a_players: int
+    club_b_players: int
+    jaccard: float
+    players: list[SharedPlayer]
+
+
+class SharedPlayersResponse(BaseModel):
     snapshot_id: str
-    schema_quality: dict[str, Any]
-    manual_evaluation_status: Literal["ready", "missing"]
-    manual_metrics: dict[str, Any] | None = None
+    include_loans: bool
+    club_id: str | None = None
+    method_note: str
+    pairs: list[ClubPairInsight]
+
+
+class SigningAtAge(BaseModel):
+    player: EntitySummary
+    age: int
+    start_year: int
+    edge_id: str
+    source_url: str | None = None
+
+
+class ClubAgeInsight(BaseModel):
+    club: EntitySummary
+    median_age: float
+    q1_age: float
+    q3_age: float
+    signings: int
+    youngest: list[SigningAtAge]
+    oldest: list[SigningAtAge]
+
+
+class RecruitmentAgeResponse(BaseModel):
+    snapshot_id: str
+    from_year: int
+    to_year: int
+    min_signings: int
+    overall_median_age: float | None
+    signings_used: int
+    method_note: str
+    youngest_clubs: list[ClubAgeInsight]
+    oldest_clubs: list[ClubAgeInsight]

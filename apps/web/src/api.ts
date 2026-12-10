@@ -11,8 +11,9 @@ import type {
   NodePortrait,
   OverviewResponse,
   PathsResponse,
-  QualityEvaluationResponse,
+  RecruitmentAgeResponse,
   SearchResponse,
+  SharedPlayersResponse,
 } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
@@ -80,8 +81,29 @@ export const api = {
       "/api/health",
       signal,
     ),
-  quality: (signal?: AbortSignal) =>
-    request<QualityEvaluationResponse>("/api/quality", signal),
+  sharedPlayers: (
+    params: { clubId?: string; includeLoans: boolean; minShared?: number; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({ include_loans: String(params.includeLoans) });
+    if (params.clubId) query.set("club_id", params.clubId);
+    if (params.minShared !== undefined) query.set("min_shared", String(params.minShared));
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    return request<SharedPlayersResponse>(`/api/insights/shared-players?${query}`, signal);
+  },
+  recruitmentAge: (
+    params: { fromYear: number; toYear: number; minSignings?: number; limit?: number; examples?: number },
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({
+      from_year: String(params.fromYear),
+      to_year: String(params.toYear),
+    });
+    if (params.minSignings !== undefined) query.set("min_signings", String(params.minSignings));
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.examples !== undefined) query.set("examples", String(params.examples));
+    return request<RecruitmentAgeResponse>(`/api/insights/recruitment-age?${query}`, signal);
+  },
   chatStatus: (signal?: AbortSignal) =>
     request<ChatStatus>("/api/chat/status", signal),
   chat: (

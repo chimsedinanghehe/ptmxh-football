@@ -17,3 +17,4 @@ Các điểm bắt đầu nên đọc:
 4. [Kế hoạch dự án](planning/PROJECT_PLAN.md)
 5. [Nhật ký công việc](WORKLOG.md)
 6. [Nguồn dữ liệu](data/DATA_SOURCES.md)
+7. [API cho giao diện web](architecture/FRONTEND_API.md)

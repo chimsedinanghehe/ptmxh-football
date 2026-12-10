@@ -3,8 +3,8 @@ import {
   ChartDonut,
   CirclesThreePlus,
   MagnifyingGlass,
+  Lightbulb,
   Path,
-  ShieldCheck,
   SoccerBall,
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
@@ -25,11 +25,11 @@ const InsightsPage = lazy(() =>
 const CommunityExplorerPage = lazy(() =>
   import("./pages/CommunityExplorerPage").then((module) => ({ default: module.CommunityExplorerPage })),
 );
-const QualityPage = lazy(() =>
-  import("./pages/QualityPage").then((module) => ({ default: module.QualityPage })),
+const PlayerInsightsPage = lazy(() =>
+  import("./pages/PlayerInsightsPage").then((module) => ({ default: module.PlayerInsightsPage })),
 );
 
-type PageId = "overview" | "nodes" | "communities" | "quality" | "paths" | "insights";
+type PageId = "overview" | "nodes" | "communities" | "player-insights" | "paths" | "insights";
 
 const navigation: Array<{
   id: PageId;
@@ -39,7 +39,7 @@ const navigation: Array<{
   { id: "overview", label: "Tổng quan", icon: ChartDonut },
   { id: "nodes", label: "Khám phá thực thể", icon: MagnifyingGlass },
   { id: "communities", label: "Cộng đồng", icon: CirclesThreePlus },
-  { id: "quality", label: "Chất lượng", icon: ShieldCheck },
+  { id: "player-insights", label: "Insight cầu thủ", icon: Lightbulb },
   { id: "paths", label: "Đường đi", icon: Path },
   { id: "insights", label: "Hỏi đáp AI", icon: Brain },
 ];
@@ -98,7 +98,7 @@ export default function App() {
           {page === "overview" && <OverviewPage />}
           {page === "nodes" && <NodeExplorerPage />}
           {page === "communities" && <CommunityExplorerPage />}
-          {page === "quality" && <QualityPage />}
+          {page === "player-insights" && <PlayerInsightsPage />}
           {page === "paths" && <PathExplorerPage />}
           {page === "insights" && <InsightsPage />}
         </Suspense>

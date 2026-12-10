@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,13 +25,13 @@ from football_kg.api.schemas import (
     NodePortraitResponse,
     OverviewResponse,
     PathsResponse,
-    QualityEvaluationResponse,
+    RecruitmentAgeResponse,
     SearchResponse,
+    SharedPlayersResponse,
 )
 from football_kg.chat import ChatNotConfiguredError, ChatProviderError, ChatService
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.config import load_chat_settings
-from football_kg.evaluation.quality_metrics import schema_quality_metrics
 from football_kg.storage.neo4j_client import driver_from_env
 from football_kg.storage.neo4j_queries import Neo4jQueryService
 
@@ -204,21 +203,39 @@ def create_app(
             analytics=repo.analytics_status(), source_snapshot_id=repo.snapshot_id
         )
 
-    @application.get("/api/quality", response_model=QualityEvaluationResponse)
-    def quality(repo: GraphRepository = Depends(repository)) -> QualityEvaluationResponse:
-        report_path = PROJECT_ROOT / "outputs" / "evaluation" / "quality_report.json"
-        manual_metrics = None
-        if report_path.is_file():
-            manual_metrics = json.loads(report_path.read_text(encoding="utf-8"))
-        return QualityEvaluationResponse(
-            snapshot_id=repo.snapshot_id,
-            schema_quality=schema_quality_metrics(
-                list(repo.entities.values()),
-                list(repo.edges.values()),
-                list(repo.evidence.values()),
-            ),
-            manual_evaluation_status="ready" if manual_metrics else "missing",
-            manual_metrics=manual_metrics,
+    @application.get("/api/insights/shared-players", response_model=SharedPlayersResponse)
+    def shared_players(
+        club_id: str | None = Query(None),
+        include_loans: bool = Query(True),
+        min_shared: int = Query(3, ge=1),
+        limit: int = Query(20, ge=1, le=100),
+        repo: GraphRepository = Depends(repository),
+    ) -> SharedPlayersResponse:
+        if club_id is not None and (
+            club_id not in repo.entities or repo.entities[club_id].entity_type != "Club"
+        ):
+            raise HTTPException(status_code=404, detail="Không tìm thấy CLB")
+        return repo.shared_players(
+            club_id=club_id, include_loans=include_loans, min_shared=min_shared, limit=limit
+        )
+
+    @application.get("/api/insights/recruitment-age", response_model=RecruitmentAgeResponse)
+    def recruitment_age(
+        from_year: int = Query(2000, ge=1850, le=2100),
+        to_year: int = Query(2025, ge=1850, le=2100),
+        min_signings: int = Query(20, ge=4),
+        limit: int = Query(10, ge=1, le=50),
+        examples: int = Query(3, ge=0, le=10),
+        repo: GraphRepository = Depends(repository),
+    ) -> RecruitmentAgeResponse:
+        if from_year > to_year:
+            raise HTTPException(status_code=422, detail="from_year phải nhỏ hơn hoặc bằng to_year")
+        return repo.recruitment_age(
+            from_year=from_year,
+            to_year=to_year,
+            min_signings=min_signings,
+            limit=limit,
+            examples=examples,
         )
 
     @application.get("/api/communities", response_model=CommunitiesResponse)

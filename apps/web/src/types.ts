@@ -242,42 +242,64 @@ export type ChatStatus = {
   meets_9b_requirement: boolean;
 };
 
-export type SchemaQuality = {
-  entities: number;
-  relations: number;
-  evidence: number;
-  valid: boolean;
-  class_assignment_rate: number | null;
-  schema_compliance_rate: number | null;
-  evidence_coverage_rate: number | null;
-  invalid_edges: number;
-  violations_by_reason: Record<string, number>;
-  unique_spo_triples: number;
-  repeated_spo_rows: number;
-  repeated_spo_note: string;
-  duplicate_wikidata_entities: number;
+export type CareerStint = {
+  edge_id: string;
+  relation_type: "PLAYED_FOR" | "LOANED_TO";
+  start_year: number | null;
+  end_year: number | null;
+  source_url: string | null;
 };
 
-export type QualityEvaluationResponse = {
+export type SharedPlayer = {
+  player: EntitySummary;
+  stints_at_a: CareerStint[];
+  stints_at_b: CareerStint[];
+};
+
+export type ClubPairInsight = {
+  club_a: EntitySummary;
+  club_b: EntitySummary;
+  shared_count: number;
+  club_a_players: number;
+  club_b_players: number;
+  jaccard: number;
+  players: SharedPlayer[];
+};
+
+export type SharedPlayersResponse = {
   snapshot_id: string;
-  schema_quality: SchemaQuality;
-  manual_evaluation_status: "ready" | "missing";
-  manual_metrics: {
-    relation_extraction?: {
-      gold_triples: number;
-      predicted_triples: number;
-      tp: number;
-      fp: number;
-      fn: number;
-      micro_precision: number | null;
-      micro_recall: number | null;
-      micro_f1: number | null;
-      macro_precision: number | null;
-      macro_recall: number | null;
-      macro_f1: number | null;
-      per_type: Record<string, Record<string, number | number[] | null>>;
-    };
-    ner?: Record<string, number | string | null>;
-    entity_linking?: Record<string, number | null>;
-  } | null;
+  include_loans: boolean;
+  club_id: string | null;
+  method_note: string;
+  pairs: ClubPairInsight[];
+};
+
+export type SigningAtAge = {
+  player: EntitySummary;
+  age: number;
+  start_year: number;
+  edge_id: string;
+  source_url: string | null;
+};
+
+export type ClubAgeInsight = {
+  club: EntitySummary;
+  median_age: number;
+  q1_age: number;
+  q3_age: number;
+  signings: number;
+  youngest: SigningAtAge[];
+  oldest: SigningAtAge[];
+};
+
+export type RecruitmentAgeResponse = {
+  snapshot_id: string;
+  from_year: number;
+  to_year: number;
+  min_signings: number;
+  overall_median_age: number | null;
+  signings_used: number;
+  method_note: string;
+  youngest_clubs: ClubAgeInsight[];
+  oldest_clubs: ClubAgeInsight[];
 };
