@@ -1,6 +1,7 @@
 import json
 
 from football_kg.preprocessing.pipeline import (
+    PREPROCESS_VERSION,
     iter_preprocessed,
     preprocess_raw,
     read_preprocessed,
@@ -147,4 +148,4 @@ def test_preprocess_rebuilds_legacy_snapshot_after_parser_version_change(
 
     assert summary["cache_misses"] == 1
     assert calls == 1
-    assert read_preprocessed(output)[0]["_preprocess_version"] == 2
+    assert read_preprocessed(output)[0]["_preprocess_version"] == PREPROCESS_VERSION

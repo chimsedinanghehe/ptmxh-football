@@ -139,3 +139,204 @@ def _end_year(start: str, end: str | None) -> int | None:
 
 def parse_roster_season(value: str) -> str | None:
     return normalize_season(value.replace("–", "/"))
+
+
+_ISO_IN_TEXT = re.compile(r"\((\d{4})-(\d{2})-(\d{2})\)")
+_ISO_SPAN = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_MONTHS = {
+    name: index
+    for index, name in enumerate(
+        (
+            "january", "february", "march", "april", "may", "june", "july",
+            "august", "september", "october", "november", "december",
+        ),
+        start=1,
+    )
+}
+_MONTH = "(" + "|".join(_MONTHS) + ")"
+_DAY_MONTH_YEAR = re.compile(rf"\b(\d{{1,2}}) {_MONTH} (\d{{4}})\b", re.IGNORECASE)
+_MONTH_DAY_YEAR = re.compile(rf"\b{_MONTH} (\d{{1,2}}), (\d{{4}})\b", re.IGNORECASE)
+_MONTH_YEAR = re.compile(rf"\b{_MONTH} (\d{{4}})\b", re.IGNORECASE)
+_YEAR = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
+_APPROXIMATE = re.compile(r"\b(?:c\.|circa|ca\.|about|before|after)|\?", re.IGNORECASE)
+_METRES = re.compile(r"\b([12](?:\.\d{1,2})?)\s*m\b")
+_CENTIMETRES = re.compile(r"\b(\d{3})\s*cm\b")
+_FEET_INCHES = re.compile(r"\b(\d)\s*ft\s*(\d{1,2}(?:\.\d+)?)?\s*(?:in)?\b")
+# Thousands separators seen in cached infoboxes: "29,778", "7.386", "30 000" (also NBSP).
+_INTEGER = re.compile(r"\d{1,3}(?:[,. \u00a0\u202f]\d{3})+(?!\d)|\d+")
+_LIST_SEPARATORS = re.compile(r"\s*(?:\n|,|/|;|\band\b)\s*")
+
+
+def _partial_date(year: int, month: int = 0, day: int = 0) -> str | None:
+    if not 1800 <= year <= 2100 or not 0 <= month <= 12 or not 0 <= day <= 31:
+        return None
+    if not month:
+        return f"{year:04d}"
+    if not day:
+        return f"{year:04d}-{month:02d}"
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def _visible(cell: Any) -> str:
+    """Return the cell text a reader sees, minus citations and hidden microformats."""
+    cell = BeautifulSoup(str(cell), "html.parser")
+    for hidden in cell.select('sup.reference, .noprint, [style*="display:none"]'):
+        hidden.decompose()
+    for br in cell.find_all(["br", "hr"]):
+        br.replace_with("\n")
+    for item in cell.find_all("li"):
+        item.append("\n")
+    lines = [clean_text(line) for line in cell.get_text().split("\n")]
+    return "\n".join(line.replace(" ,", ",") for line in lines if line)
+
+
+def _prose_date(line: str) -> str | None:
+    line = line.split("(")[0]
+    if _APPROXIMATE.search(line):
+        return None
+    if match := _DAY_MONTH_YEAR.search(line):
+        return _partial_date(int(match[3]), _MONTHS[match[2].casefold()], int(match[1]))
+    if match := _MONTH_DAY_YEAR.search(line):
+        return _partial_date(int(match[3]), _MONTHS[match[1].casefold()], int(match[2]))
+    if match := _MONTH_YEAR.search(line):
+        return _partial_date(int(match[2]), _MONTHS[match[1].casefold()])
+    if match := _YEAR.search(line):
+        return _partial_date(int(match[1]))
+    return None
+
+
+def _parse_date(cell: Any) -> str | None:
+    """Earliest date in the cell, from ISO microformats and visible prose.
+
+    Clubs list re-foundings in one cell ("1880 as St. Mark's ... 1894 as Manchester City");
+    the earliest is the original founding. Among dates in the same year the most precise wins.
+    """
+    candidates = [
+        _partial_date(*(int(part) for part in match.groups()))
+        for match in (
+            *(_ISO_SPAN.match(span.get_text(strip=True)) for span in cell.select("span.bday, span.dday")),
+            *_ISO_IN_TEXT.finditer(cell.get_text(" ", strip=True)),
+        )
+        if match
+    ]
+    candidates += [_prose_date(line) for line in _visible(cell).split("\n")]
+    dates = [value for value in candidates if value]
+    return min(dates, key=lambda value: (value[:4], -len(value))) if dates else None
+
+
+def _parse_height_cm(cell: Any) -> int | None:
+    text = _visible(cell)
+    if match := _METRES.search(text):
+        value = round(float(match[1]) * 100)
+    elif match := _CENTIMETRES.search(text):
+        value = int(match[1])
+    elif match := _FEET_INCHES.search(text):
+        value = round((int(match[1]) * 12 + float(match[2] or 0)) * 2.54)
+    else:
+        return None
+    return value if 140 <= value <= 230 else None
+
+
+def _parse_capacity(cell: Any) -> int | None:
+    """The first number is the stated total; later ones are breakdowns like "(969 seated)".
+
+    A cell that labels capacities per ground ("Yankee Stadium: 28,743 ... Citi Field: 41,922")
+    has no single total, so it yields nothing.
+    """
+    text = _visible(cell)
+    match = _INTEGER.search(text)
+    if match is None or ":" in text:
+        return None
+    return int(re.sub(r"\D", "", match[0]))
+
+
+def _parse_text(cell: Any) -> str | None:
+    return " ".join(_visible(cell).split("\n")) or None
+
+
+def _parse_ground(cell: Any) -> str | None:
+    """The ground's name is the first line; later lines are its town and region.
+
+    Cells that list several grounds name no single current ground, so they yield nothing:
+    headings ("Outdoor:", "List"), one line per era with years, more than three lines, or a
+    qualified line ("Buffalo City Stadium (night games)"). A line that is only a "(note)" on
+    the line above does not count.
+    """
+    text = _visible(cell)
+    lines = text.split("\n")
+    several = (
+        ":" in text
+        or len(lines) > 3
+        or lines[0].casefold() == "list"
+        or sum(bool(_YEAR.search(line)) for line in lines) >= 2
+        or (len(lines) > 1 and any("(" in line and not line.startswith("(") for line in lines))
+    )
+    return None if several else lines[0].rstrip(",; ") or None
+
+
+def _parse_list(cell: Any) -> list[str]:
+    return [item for item in _LIST_SEPARATORS.split(_visible(cell)) if item]
+
+
+def _parse_lines(cell: Any) -> list[str]:
+    """One item per line; a line that is only a "(translation)" joins the line before it."""
+    items: list[str] = []
+    for line in _visible(cell).split("\n"):
+        if line.startswith("(") and items:
+            items[-1] = f"{items[-1]} {line}"
+        elif line:
+            items.append(line)
+    return items
+
+
+ProfileParser = tuple[str, Any]
+PROFILE_LABELS: dict[str, dict[str, ProfileParser]] = {
+    "Person": {
+        "full name": ("full_name", _parse_text),
+        "date of birth": ("birth_date", _parse_date),
+        "place of birth": ("birth_place", _parse_text),
+        "date of death": ("death_date", _parse_date),
+        "place of death": ("death_place", _parse_text),
+        "height": ("height_cm", _parse_height_cm),
+        "position": ("positions", _parse_list),
+        "positions": ("positions", _parse_list),
+        "position(s)": ("positions", _parse_list),
+    },
+    "Club": {
+        "full name": ("full_name", _parse_text),
+        "nickname": ("nicknames", _parse_lines),
+        "nicknames": ("nicknames", _parse_lines),
+        "nickname(s)": ("nicknames", _parse_lines),
+        "founded": ("founded", _parse_date),
+        "ground": ("ground", _parse_ground),
+        "stadium": ("ground", _parse_ground),
+        "capacity": ("capacity", _parse_capacity),
+    },
+}
+
+
+def parse_infobox_profile(soup: BeautifulSoup, entity_type: str | None) -> dict[str, Any]:
+    """Read whitelisted, time-stable profile fields from the page's first infobox.
+
+    Keys are Entity field names. Missing or unparseable rows are left out.
+    """
+    labels = PROFILE_LABELS.get(entity_type or "")
+    table = soup.select_one("table.infobox")
+    if not labels or table is None:
+        return {}
+    profile: dict[str, Any] = {}
+    for row in table.find_all("tr"):
+        if row.find_parent("table") is not table:
+            continue
+        heading = row.find("th", recursive=False)
+        cell = row.find("td", recursive=False)
+        if heading is None or cell is None:
+            continue
+        spec = labels.get(clean_text(heading.get_text(" ", strip=True)).casefold())
+        if spec is None or spec[0] in profile:
+            continue
+        field, parse = spec
+        value = parse(cell)
+        if value:
+            profile[field] = value
+    return profile

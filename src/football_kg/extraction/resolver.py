@@ -15,6 +15,14 @@ def stable_entity_id(wikidata_id: str | None, page_id: str | None, name: str) ->
 
 def entity_from_page(page: dict[str, object], entity_type: str, roles: list[str]) -> Entity:
     title = str(page["title"])
+    # The profile was parsed for entity_type_hint; it only describes an entity of that type,
+    # and only a known revision can be cited for it.
+    profile = dict(page.get("profile") or {})
+    if page.get("entity_type_hint") != entity_type or not page.get("revision_id"):
+        profile = {}
+    if profile:
+        profile["profile_page_id"] = str(page.get("page_id") or "") or None
+        profile["profile_revision_id"] = str(page["revision_id"])
     return Entity(
         entity_id=stable_entity_id(
             str(page.get("wikidata_id") or "") or None,
@@ -30,6 +38,7 @@ def entity_from_page(page: dict[str, object], entity_type: str, roles: list[str]
         roles=roles,
         first_seen_source=str(page.get("url") or "") or None,
         verification_status="candidate" if not page.get("wikidata_id") else "accepted",
+        **profile,
     )
 
 

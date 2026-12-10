@@ -14,12 +14,13 @@ from football_kg.preprocessing.infobox_parser import (
     infer_entity_type,
     infer_person_roles,
     parse_career_tables,
+    parse_infobox_profile,
 )
 from football_kg.preprocessing.roster_parser import parse_squad_tables, season_page_context
 from football_kg.preprocessing.wiki_parser import extract_anchors, parse_sections
 
 
-PREPROCESS_VERSION = 2
+PREPROCESS_VERSION = 3
 _PREPROCESS_VERSION_FIELD = "_preprocess_version"
 
 
@@ -111,6 +112,7 @@ def preprocess_page(page: dict[str, object]) -> dict[str, object]:
         "sections": [section.__dict__ for section in sections],
         "anchors": anchors,
         "career": career,
+        "profile": parse_infobox_profile(soup, entity_type_hint),
         "club_people": club_people,
         "agent_mentions": agent_mentions,
         "relation_people": relation_people,
