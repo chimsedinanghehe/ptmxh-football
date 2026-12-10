@@ -31,7 +31,11 @@ def page_doc_cache_path(
     page: dict[str, object],
     nlp: Language,
 ) -> Path | None:
-    """Return the cache path for one preprocessed page revision."""
+    """Return the cache path for one page revision and spaCy model.
+
+    The preprocess version is not part of the name: a cached page is reused whenever its
+    paragraphs still match (see read_page_docs), so infobox-only changes cost no reparse.
+    """
     page_id = page.get("page_id")
     revision_id = page.get("revision_id")
     if page_id is None or revision_id is None:
@@ -45,9 +49,21 @@ def page_doc_cache_path(
     nlp_version = safe(
         f"{nlp.lang}-{model_name}-{model_version}-cache{SPACY_CACHE_VERSION}"
     )
-    preprocess_version = safe(page.get("_preprocess_version", 1))
-    filename = f"{safe(revision_id)}-pre{preprocess_version}-{nlp_version}.spacy"
-    return Path(root) / safe(page_id) / filename
+    return Path(root) / safe(page_id) / f"{safe(revision_id)}-{nlp_version}.spacy"
+
+
+def _legacy_paths(path: Path) -> list[Path]:
+    """Caches named "{revision}-pre{version}-{nlp}.spacy" before the name dropped the version."""
+    revision, _, model = path.name.partition("-")
+    return sorted(path.parent.glob(f"{revision}-pre*-{model}"), reverse=True)
+
+
+def _read_docs(path: Path, nlp: Language) -> list[Doc] | None:
+    try:
+        return list(DocBin().from_disk(path).get_docs(nlp.vocab))
+    except Exception as exc:
+        LOGGER.warning("Ignoring unreadable spaCy cache %s: %s", path, exc)
+        return None
 
 
 def read_page_docs(
@@ -55,17 +71,21 @@ def read_page_docs(
     nlp: Language,
     texts: Sequence[str],
 ) -> list[Doc] | None:
-    """Read a page DocBin when it still matches the preprocessed paragraphs."""
-    if path is None or not path.exists():
+    """Read a page DocBin when it still matches the preprocessed paragraphs.
+
+    A matching cache under a legacy name is renamed to `path`, so it is found directly next time.
+    """
+    if path is None:
         return None
-    try:
-        docs = list(DocBin().from_disk(path).get_docs(nlp.vocab))
-    except Exception as exc:
-        LOGGER.warning("Ignoring unreadable spaCy cache %s: %s", path, exc)
-        return None
-    if len(docs) != len(texts) or any(doc.text != text for doc, text in zip(docs, texts)):
-        return None
-    return docs
+    candidates = [path] if path.exists() else _legacy_paths(path)
+    for candidate in candidates:
+        docs = _read_docs(candidate, nlp)
+        if docs is None or len(docs) != len(texts) or any(doc.text != text for doc, text in zip(docs, texts)):
+            continue
+        if candidate != path:
+            candidate.replace(path)
+        return docs
+    return None
 
 
 def write_page_docs(path: Path | None, docs: Sequence[Doc]) -> None:
