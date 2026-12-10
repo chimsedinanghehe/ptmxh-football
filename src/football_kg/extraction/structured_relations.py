@@ -171,14 +171,14 @@ def extract_structured_pages(
                 resolved = clubs_by_name.get(club_name.casefold())
                 if resolved is not None:
                     display_name = str(row.get("club") or "").strip()
-                    if display_name and display_name.casefold() not in {
-                        resolved.name.casefold(),
-                        *(alias.casefold() for alias in resolved.aliases),
-                    }:
-                        aliases = sorted({*resolved.aliases, display_name})
-                        entities[resolved.entity_id] = resolved.model_copy(
-                            update={"aliases": aliases}
+                    # Rows often show a parent club's name for its academy ("Chelsea" linking to
+                    # Chelsea F.C. Academy); a name another club already owns is not an alias.
+                    if display_name and clubs_by_name.get(display_name.casefold()) is None:
+                        current = entities[resolved.entity_id]
+                        entities[resolved.entity_id] = current.model_copy(
+                            update={"aliases": sorted({*current.aliases, display_name})}
                         )
+                        clubs_by_name[display_name.casefold()] = current
                     continue
                 club_id = stable_entity_id(None, None, club_name)
                 entities.setdefault(
