@@ -1,4 +1,4 @@
-import { ArrowRight, ArrowSquareOut, CaretLeft, CaretRight, Info, UserCircle, X } from "@phosphor-icons/react";
+import { ArrowRight, ArrowSquareOut, CaretLeft, CaretRight, UserCircle, X } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import type { CareerStint, CommunityFlowDetailResponse, EntitySummary, FlowMove } from "../types";
@@ -97,7 +97,6 @@ function Career({ data, playerId, onClose, onOpen }: {
         <h3><UserCircle size={18} /> <PlayerName entity={move.player} /></h3>
         <button type="button" className="ci-icon-button" aria-label="Đóng lịch sử thi đấu" onClick={onClose}><X size={15} /></button>
       </div>
-      <p className="pi-muted">Lịch sử thi đấu theo infobox và trang CLB. Hai dòng được tô là lượt chuyển đang xem.</p>
       <ol className="ci-career-list">
         {steps.map((step) => {
           const inMove = step.stint.edge_id === move.left.edge_id || step.stint.edge_id === move.joined.edge_id;
@@ -167,10 +166,6 @@ export function FlowDetailView({ source, target, player, onPlayer, onOpen }: {
             ))}
           </ul>
         </div>
-        <p className="ci-scope">
-          <Info size={14} aria-hidden="true" /> Mũi tên trong đồ thị này là hướng chuyển: CLB cũ → cầu thủ → CLB mới.
-          Trong Knowledge Graph, cả hai quan hệ đều là PLAYED_FOR hướng từ cầu thủ tới CLB.
-        </p>
       </section>
 
       <FlowGraph
@@ -222,7 +217,6 @@ export function FlowDetailView({ source, target, player, onPlayer, onOpen }: {
             ))}
           </tbody>
         </table>
-        <p className="pi-note">{detail.method_note}</p>
       </section>
     </div>
   );

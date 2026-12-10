@@ -104,9 +104,7 @@ export function networkView(network: FlowNetwork, limit: number, minMoves: numbe
   const shown = new Set(nodes.map((node) => node.id));
   const among = network.edges.filter((edge) => shown.has(edge.source) && shown.has(edge.target));
   const edges = among.filter((edge) => edge.moves >= minMoves);
-  const linked = new Set(edges.flatMap((edge) => [edge.source, edge.target]));
-  const unlinked = nodes.filter((node) => !linked.has(node.id));
-  return { nodes, edges, hiddenEdges: among.length - edges.length, unlinked };
+  return { nodes, edges };
 }
 
 /** Flows into and out of one community, strongest first, after the Level 2 filters. */
@@ -234,7 +232,7 @@ export function focusInsights(
   }
   if (medianAgeIn !== null && medianAgeOut !== null) {
     insights.push({
-      text: `Tuổi trung vị khi đến ${medianAgeIn}, khi đi ${medianAgeOut}. Chênh lệch tuổi một mình không cho biết nhóm đào tạo hay mua cầu thủ.`,
+      text: `Tuổi trung vị khi đến ${medianAgeIn}, khi đi ${medianAgeOut}.`,
       target: { kind: "community", id },
     });
   }

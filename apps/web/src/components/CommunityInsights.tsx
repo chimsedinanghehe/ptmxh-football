@@ -52,7 +52,6 @@ function useBalanceLegend(withDirections: boolean) {
           { color: colors.edge.out, label: "Luồng đi", line: true },
         ] : []),
       ]} />
-      <span className="graph-hint" title="Ròng = đến − đi, chia cho tổng lượt đến và đi. Mạnh: từ 30%; gần cân bằng: dưới 10%.">Màu node = (đến − đi) / (đến + đi) · độ dày cạnh = số lượt</span>
     </>
   );
 }
@@ -218,7 +217,6 @@ export function NetworkFlowView({ catalog, flows, network, onOpen }: {
         <div className="panel-heading">
           <div>
             <h2><Path size={18} /> Cầu thủ chảy giữa các nhóm theo hướng nào?</h2>
-            <span>Mỗi node là một cộng đồng Leiden, cạnh có hướng là các lượt cầu thủ chuyển CLB từ nhóm này sang nhóm kia.</span>
           </div>
         </div>
         <Kpis items={[
@@ -243,11 +241,7 @@ export function NetworkFlowView({ catalog, flows, network, onOpen }: {
           />
         </div>
         <p className="ci-scope">
-          Đang hiện {view.nodes.length}/{mainCount} nhóm chính (mỗi nhóm có ít nhất 1% số node) và {view.edges.length} luồng
-          từ {minMoves} lượt trở lên{view.hiddenEdges > 0 && `; ${view.hiddenEdges} luồng nhỏ hơn bị ẩn`}.
-          {view.unlinked.length > 0 && ` ${view.unlinked.map((node) => node.label).join("; ")} không có luồng nào đạt ngưỡng nên đứng riêng.`}
-          {" "}{number.format(catalog.count - catalog.main_count)} nhóm còn lại ({number.format(catalog.node_count - catalog.main_node_count)} node), phần lớn là node không có cạnh nào, không được vẽ.
-          Các KPI phía trên luôn tính trên toàn mạng.
+          Hiện {view.nodes.length}/{mainCount} nhóm chính, {view.edges.length} luồng ≥ {minMoves} lượt. KPI tính trên toàn mạng.
         </p>
       </section>
 
@@ -274,7 +268,7 @@ export function NetworkFlowView({ catalog, flows, network, onOpen }: {
 
       <Collapsible title={`Bảng tất cả ${mainEdges.length} luồng giữa các nhóm chính`} icon={<Table size={17} />}>
         <FlowTable network={network} edges={mainEdges} onOpen={onOpen} />
-        <p className="pi-note">{flows.method_note} Tỷ lệ ở lại trong nhóm cao chưa đủ chứng minh phân cụm tốt, vì chưa so với mạng ngẫu nhiên đối chứng.</p>
+        <p className="pi-note">{flows.method_note}</p>
       </Collapsible>
       <Collapsible title="Cặp CLB có chung nhiều cầu thủ nhất" icon={<Bridge size={17} />}>
         <SharedPlayersSection />
@@ -305,10 +299,7 @@ function RelationMix({ relations }: { relations: ValueCount[] }) {
           </li>
         ))}
       </ul>
-      <p className="pi-muted">
-        Tính trên {number.format(total)} liên kết có cả hai đầu trong nhóm. Leiden gom nhóm theo mọi loại quan hệ, nên một nhóm
-        chủ yếu gắn bởi quan hệ đồng đội có thể có rất ít lượt chuyển CLB nội bộ.
-      </p>
+      <p className="pi-muted">Trên {number.format(total)} liên kết trong nhóm.</p>
     </div>
   );
 }
@@ -331,7 +322,7 @@ function Composition({ title, unit, data }: { title: string; unit: string; data:
               </li>
             ))}
           </ul>
-          <p className="pi-muted">Tính trên {number.format(data.known)}/{number.format(data.total)} {unit} có thông tin trong infobox.</p>
+          <p className="pi-muted">{number.format(data.known)}/{number.format(data.total)} {unit} có dữ liệu.</p>
         </>
       )}
     </div>
@@ -428,8 +419,7 @@ export function CommunityFocusView({ summary, network, onOpen }: {
             options={[3, 6, 12].map((value) => ({ value, label: `${value} nhóm` }))} />
         </div>
         <p className="ci-scope">
-          Bên trái là nhóm gửi cầu thủ tới, bên phải là nhóm nhận cầu thủ đi; đang hiện {view.incoming.length}/{view.totalIncoming} nguồn
-          và {view.outgoing.length}/{view.totalOutgoing} đích. KPI tính trên mọi lượt của nhóm, không phụ thuộc bộ lọc.
+          Trái: nhóm gửi tới ({view.incoming.length}/{view.totalIncoming}) · Phải: nhóm nhận ({view.outgoing.length}/{view.totalOutgoing})
         </p>
       </section>
 
@@ -462,10 +452,7 @@ export function CommunityFocusView({ summary, network, onOpen }: {
       {state.status === "ready" && (
         <>
           <Collapsible title="Nhóm này là gì ngoài đời thực?" icon={<Flag size={17} />}>
-            <p className="pi-note">
-              Tên nhóm là ba CLB trung tâm nhất (PageRank cao nhất). Quốc tịch và giải đấu dưới đây chỉ mô tả thành phần,
-              không phải ranh giới địa lý. {state.data.era && `Phần lớn giai đoạn thi đấu tại CLB của nhóm bắt đầu từ ${state.data.era[0]} đến ${state.data.era[2]}.`}
-            </p>
+            {state.data.era && <p className="pi-note">Phần lớn giai đoạn thi đấu: {state.data.era[0]}–{state.data.era[2]}.</p>}
             <div className="ci-composition-grid">
               <Composition title="Đội tuyển quốc gia của cầu thủ" unit="cầu thủ" data={state.data.nationalities} />
               <Composition title="Giải đấu của CLB" unit="CLB" data={state.data.leagues} />
@@ -473,11 +460,7 @@ export function CommunityFocusView({ summary, network, onOpen }: {
             <RelationMix relations={state.data.relation_types} />
           </Collapsible>
           <Collapsible title="Cầu nối theo cấu trúc mạng" icon={<ShareNetwork size={17} />}>
-            <p className="pi-note">
-              Thành viên có liên kết (mọi loại quan hệ, từ 10 liên kết trở lên) trải đều nhất sang các nhóm khác,
-              xếp theo participation coefficient P = 1 − Σ(k<sub>c</sub>/k)²: P = 0 khi mọi liên kết ở trong một nhóm, càng gần 1 càng trải đều.
-              Khác với danh sách cầu thủ đi qua nhiều nhóm bên dưới, chỉ số này không dựa vào lượt chuyển CLB.
-            </p>
+            <p className="pi-note">P càng gần 1, liên kết càng trải đều sang các nhóm khác.</p>
             {state.data.structural_bridges.length === 0 ? <p className="pi-muted">Không thành viên nào có đủ 10 liên kết.</p> : (
               <ul className="ci-bridges">
                 {state.data.structural_bridges.map((bridge) => (
@@ -500,7 +483,6 @@ export function CommunityFocusView({ summary, network, onOpen }: {
             <SharedPlayersSection communityId={communityId} />
           </Collapsible>
           <Collapsible title={`Cầu thủ từng chơi cho CLB của từ 3 nhóm trở lên (${state.data.bridges.length})`} icon={<Path size={17} />}>
-            <p className="pi-note">Đếm theo lịch sử thi đấu, tính cả cho mượn: đây là cầu thủ có nhiều lượt chuyển liên nhóm, khác với cầu nối theo cấu trúc mạng ở trên.</p>
             {state.data.bridges.length === 0 ? <p className="pi-muted">Không có cầu thủ nào.</p> : (
               <ul className="ci-bridges">
                 {state.data.bridges.map((bridge) => (
@@ -525,7 +507,6 @@ export function CommunityFocusView({ summary, network, onOpen }: {
               edges={network.edges.filter((edge) => edge.source === communityId || edge.target === communityId).sort((a, b) => b.moves - a.moves)}
               onOpen={onOpen}
             />
-            <p className="pi-note">{state.data.method_note}</p>
           </Collapsible>
         </>
       )}
