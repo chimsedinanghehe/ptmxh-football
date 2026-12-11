@@ -25,7 +25,7 @@ export type AnalyticsReady = {
   generated_at: string;
   community_count: number;
   modularity: number;
-  small_world: Record<string, number | boolean>;
+  small_world: Record<string, number | boolean | string>;
 };
 
 export type NodeAnalytics = {

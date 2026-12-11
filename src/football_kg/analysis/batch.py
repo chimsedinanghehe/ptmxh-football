@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import statistics
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +21,67 @@ from football_kg.storage.parquet_store import read_table, write_table
 
 ANALYTICS_VERSION = "1.0.0"
 PROJECTION_NAME = "accepted_entity_graph"
+SMALL_WORLD_BASELINE = "degree_preserving_connected_double_edge_swap"
+SMALL_WORLD_SWAP_MULTIPLIER = 5
+SMALL_WORLD_BASELINE_SAMPLES = 100
+SMALL_WORLD_BASELINE_WORKERS = 4
+_REFERENCE_GRAPH: nx.Graph | None = None
+
+
+def _small_world_reference_sample(
+    graph: nx.Graph,
+    seed: int,
+) -> tuple[float, float, int]:
+    """Build one reproducible connected degree-preserving reference graph."""
+    baseline_graph = graph.copy()
+    requested_swaps = SMALL_WORLD_SWAP_MULTIPLIER * baseline_graph.number_of_edges()
+    successful_swaps = 0
+    if baseline_graph.number_of_nodes() >= 4 and baseline_graph.number_of_edges() >= 2:
+        try:
+            successful_swaps = int(
+                nx.connected_double_edge_swap(
+                    baseline_graph,
+                    nswap=requested_swaps,
+                    seed=seed,
+                )
+            )
+        except nx.NetworkXAlgorithmError:
+            successful_swaps = 0
+    return (
+        float(nx.average_shortest_path_length(baseline_graph)),
+        float(nx.average_clustering(baseline_graph)),
+        successful_swaps,
+    )
+
+
+def _initialize_reference_worker(graph: nx.Graph) -> None:
+    global _REFERENCE_GRAPH
+    _REFERENCE_GRAPH = graph
+
+
+def _small_world_reference_worker(seed: int) -> tuple[float, float, int]:
+    if _REFERENCE_GRAPH is None:
+        raise RuntimeError("reference worker graph is not initialized")
+    return _small_world_reference_sample(_REFERENCE_GRAPH, seed)
+
+
+def _reference_ensemble(
+    graph: nx.Graph,
+    *,
+    seed: int,
+    samples: int,
+) -> list[tuple[float, float, int]]:
+    seeds = range(seed, seed + samples)
+    # Small fixture graphs are faster in-process. The real graph is distributed
+    # across workers because exact all-pairs shortest paths dominate runtime.
+    if samples == 1 or graph.number_of_nodes() < 100:
+        return [_small_world_reference_sample(graph, item) for item in seeds]
+    with ProcessPoolExecutor(
+        max_workers=min(SMALL_WORLD_BASELINE_WORKERS, samples),
+        initializer=_initialize_reference_worker,
+        initargs=(graph,),
+    ) as pool:
+        return list(pool.map(_small_world_reference_worker, seeds))
 
 
 def _utc_now() -> str:
@@ -42,6 +106,7 @@ class NodeMetrics(BaseModel):
     degree_centrality: float = Field(ge=0)
     pagerank: float = Field(ge=0)
     core_number: int = Field(ge=0)
+    community_core_number: int = Field(default=0, ge=0)
     community_id: str
     community_size: int = Field(ge=1)
     community_modularity: float = Field(
@@ -61,12 +126,19 @@ class AnalyticsManifest(BaseModel):
     algorithms: dict[str, dict[str, Any]]
     community_count: int = Field(ge=0)
     modularity: float
-    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
+    small_world: dict[str, float | int | bool | str] = Field(default_factory=dict)
     node_metrics_sha256: str
 
 
-def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[str, float | int | bool]:
-    """Compare the giant component with an equally sized Erdos-Renyi graph."""
+def calculate_small_world_metrics(
+    graph: nx.Graph,
+    *,
+    seed: int = 42,
+    baseline_samples: int = SMALL_WORLD_BASELINE_SAMPLES,
+) -> dict[str, float | int | bool | str]:
+    """Compare the giant component with degree-preserving reference networks."""
+    if baseline_samples < 1:
+        raise ValueError("baseline_samples must be positive")
     if graph.number_of_nodes() < 2 or graph.number_of_edges() == 0:
         return {"is_small_world": False, "giant_component_nodes": graph.number_of_nodes()}
     giant_nodes = max(nx.connected_components(graph), key=len)
@@ -76,14 +148,30 @@ def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[st
     average_path = float(nx.average_shortest_path_length(giant))
     diameter = int(nx.diameter(giant))
     clustering = float(nx.average_clustering(giant))
-    random_graph = nx.gnm_random_graph(n, m, seed=seed)
-    random_nodes = max(nx.connected_components(random_graph), key=len)
-    random_giant = random_graph.subgraph(random_nodes).copy()
-    random_path = float(nx.average_shortest_path_length(random_giant))
-    random_clustering = float(nx.average_clustering(random_giant))
+    requested_swaps = SMALL_WORLD_SWAP_MULTIPLIER * m
+    reference_rows = _reference_ensemble(
+        giant,
+        seed=seed,
+        samples=baseline_samples,
+    )
+    reference_paths = [row[0] for row in reference_rows]
+    reference_clusterings = [row[1] for row in reference_rows]
+    reference_swaps = [row[2] for row in reference_rows]
+    baseline_path = float(statistics.mean(reference_paths))
+    baseline_clustering = float(statistics.mean(reference_clusterings))
+    path_sd = float(statistics.stdev(reference_paths)) if baseline_samples > 1 else 0.0
+    clustering_sd = (
+        float(statistics.stdev(reference_clusterings)) if baseline_samples > 1 else 0.0
+    )
+    sigma_values = [
+        (clustering / reference_clustering) / (average_path / reference_path)
+        if reference_clustering > 0 and average_path > 0
+        else 0.0
+        for reference_path, reference_clustering, _ in reference_rows
+    ]
     sigma = (
-        (clustering / random_clustering) / (average_path / random_path)
-        if random_clustering > 0 and average_path > 0
+        (clustering / baseline_clustering) / (average_path / baseline_path)
+        if baseline_clustering > 0 and average_path > 0
         else 0.0
     )
     return {
@@ -92,9 +180,50 @@ def calculate_small_world_metrics(graph: nx.Graph, *, seed: int = 42) -> dict[st
         "average_shortest_path": average_path,
         "diameter": diameter,
         "clustering_coefficient": clustering,
-        "random_average_shortest_path": random_path,
-        "random_clustering_coefficient": random_clustering,
+        "baseline_model": SMALL_WORLD_BASELINE,
+        "baseline_seed": seed,
+        "baseline_seed_end": seed + baseline_samples - 1,
+        "baseline_samples": baseline_samples,
+        "baseline_requested_swaps": requested_swaps,
+        "baseline_successful_swaps": int(round(statistics.mean(reference_swaps))),
+        "baseline_successful_swaps_mean": float(statistics.mean(reference_swaps)),
+        "baseline_nodes": n,
+        "baseline_edges": m,
+        "baseline_average_shortest_path": baseline_path,
+        "baseline_average_shortest_path_sd": path_sd,
+        "baseline_average_shortest_path_ci95_half_width": 1.96
+        * path_sd
+        / math.sqrt(baseline_samples),
+        "baseline_average_shortest_path_min": float(min(reference_paths)),
+        "baseline_average_shortest_path_max": float(max(reference_paths)),
+        "baseline_clustering_coefficient": baseline_clustering,
+        "baseline_clustering_coefficient_sd": clustering_sd,
+        "baseline_clustering_coefficient_ci95_half_width": 1.96
+        * clustering_sd
+        / math.sqrt(baseline_samples),
+        "baseline_clustering_coefficient_min": float(min(reference_clusterings)),
+        "baseline_clustering_coefficient_max": float(max(reference_clusterings)),
+        # Backward-compatible aliases for existing consumers.
+        "random_average_shortest_path": baseline_path,
+        "random_clustering_coefficient": baseline_clustering,
         "small_world_sigma": float(sigma),
+        "small_world_sigma_mean": float(statistics.mean(sigma_values)),
+        "small_world_sigma_sd": (
+            float(statistics.stdev(sigma_values)) if baseline_samples > 1 else 0.0
+        ),
+        "small_world_sigma_ci95_half_width": (
+            1.96 * statistics.stdev(sigma_values) / math.sqrt(baseline_samples)
+            if baseline_samples > 1
+            else 0.0
+        ),
+        "small_world_sigma_min": float(min(sigma_values)),
+        "small_world_sigma_max": float(max(sigma_values)),
+        "clustering_ratio": float(clustering / baseline_clustering)
+        if baseline_clustering > 0
+        else 0.0,
+        "path_length_ratio": float(average_path / baseline_path)
+        if baseline_path > 0
+        else 0.0,
         "is_small_world": bool(sigma > 1.0),
     }
 
@@ -184,10 +313,14 @@ def calculate_node_metrics(
         key=lambda group: min(group) if group else "",
     )
     community_by_node: dict[str, tuple[str, int]] = {}
+    community_core_numbers: dict[str, int] = {}
     for index, community in enumerate(ordered_communities, start=1):
         community_id = f"community:{index:04d}"
+        community_graph = undirected.subgraph(community)
+        local_cores = nx.core_number(community_graph) if community_graph.number_of_nodes() else {}
         for entity_id in community:
             community_by_node[entity_id] = (community_id, len(community))
+            community_core_numbers[entity_id] = int(local_cores.get(entity_id, 0))
 
     metrics = []
     for entity in sorted(entities, key=lambda item: item.entity_id):
@@ -200,6 +333,7 @@ def calculate_node_metrics(
                 degree_centrality=float(degree_centrality.get(entity.entity_id, 0.0)),
                 pagerank=float(pagerank.get(entity.entity_id, 0.0)),
                 core_number=int(core_numbers.get(entity.entity_id, 0)),
+                community_core_number=community_core_numbers.get(entity.entity_id, 0),
                 community_id=community_id,
                 community_size=community_size,
                 community_modularity=float(modularity),
@@ -265,6 +399,14 @@ def run_analytics_batch(
                 "resolution": resolution,
                 "partition": "RBConfigurationVertexPartition",
                 "iterations": -1,
+            },
+            "small_world": {
+                "graph": "undirected_giant_component",
+                "baseline": SMALL_WORLD_BASELINE,
+                "seed": seed,
+                "baseline_samples": SMALL_WORLD_BASELINE_SAMPLES,
+                "swap_multiplier": SMALL_WORLD_SWAP_MULTIPLIER,
+                "workers": SMALL_WORLD_BASELINE_WORKERS,
             },
         },
         community_count=int(summary["community_count"]),

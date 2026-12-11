@@ -67,7 +67,7 @@ class AnalyticsReady(BaseModel):
     generated_at: str
     community_count: int
     modularity: float
-    small_world: dict[str, float | int | bool] = Field(default_factory=dict)
+    small_world: dict[str, float | int | bool | str] = Field(default_factory=dict)
 
 
 class NodeAnalytics(BaseModel):
