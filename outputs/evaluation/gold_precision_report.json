@@ -1,0 +1,212 @@
+{
+  "gold_file": "data\\evaluation\\gold_precision_claude.csv",
+  "labelled": 257,
+  "unlabelled": 0,
+  "uncertain": 4,
+  "uncertain_policy": "count_as_error",
+  "micro_precision_weighted_by_graph": 0.9238,
+  "macro_precision": 0.8,
+  "sample_precision_unweighted": {
+    "correct": 222,
+    "evaluated": 257,
+    "precision": 0.8638,
+    "wilson_95": [
+      0.8165,
+      0.9004
+    ]
+  },
+  "per_type": {
+    "ASSISTANT_TO": {
+      "correct": 14,
+      "evaluated": 20,
+      "precision": 0.7,
+      "wilson_95": [
+        0.481,
+        0.8545
+      ]
+    },
+    "BROKERED_TRANSFER": {
+      "correct": 2,
+      "evaluated": 3,
+      "precision": 0.6667,
+      "wilson_95": [
+        0.2077,
+        0.9385
+      ]
+    },
+    "COACHED_PLAYER": {
+      "correct": 20,
+      "evaluated": 20,
+      "precision": 1.0,
+      "wilson_95": [
+        0.8389,
+        1.0
+      ]
+    },
+    "CONFLICTED_WITH": {
+      "correct": 18,
+      "evaluated": 20,
+      "precision": 0.9,
+      "wilson_95": [
+        0.699,
+        0.9721
+      ]
+    },
+    "LEFT_CLUB_DUE_TO_CONFLICT": {
+      "correct": 1,
+      "evaluated": 4,
+      "precision": 0.25,
+      "wilson_95": [
+        0.0456,
+        0.6994
+      ]
+    },
+    "LOANED_TO": {
+      "correct": 28,
+      "evaluated": 30,
+      "precision": 0.9333,
+      "wilson_95": [
+        0.7868,
+        0.9815
+      ]
+    },
+    "MANAGED_CLUB": {
+      "correct": 26,
+      "evaluated": 30,
+      "precision": 0.8667,
+      "wilson_95": [
+        0.7032,
+        0.9469
+      ]
+    },
+    "PLAYED_FOR": {
+      "correct": 29,
+      "evaluated": 30,
+      "precision": 0.9667,
+      "wilson_95": [
+        0.8333,
+        0.9941
+      ]
+    },
+    "REPRESENTED_BY": {
+      "correct": 15,
+      "evaluated": 20,
+      "precision": 0.75,
+      "wilson_95": [
+        0.5313,
+        0.8881
+      ]
+    },
+    "TACTICALLY_INFLUENCED_BY": {
+      "correct": 16,
+      "evaluated": 20,
+      "precision": 0.8,
+      "wilson_95": [
+        0.584,
+        0.9193
+      ]
+    },
+    "TEAMMATE_OF": {
+      "correct": 29,
+      "evaluated": 30,
+      "precision": 0.9667,
+      "wilson_95": [
+        0.8333,
+        0.9941
+      ]
+    },
+    "TRANSFERRED_TO": {
+      "correct": 24,
+      "evaluated": 30,
+      "precision": 0.8,
+      "wilson_95": [
+        0.6269,
+        0.905
+      ]
+    }
+  },
+  "per_method": {
+    "club_page": {
+      "correct": 1,
+      "evaluated": 1,
+      "precision": 1.0,
+      "wilson_95": [
+        0.2065,
+        1.0
+      ]
+    },
+    "dependency_rule": {
+      "correct": 44,
+      "evaluated": 56,
+      "precision": 0.7857,
+      "wilson_95": [
+        0.6618,
+        0.8729
+      ]
+    },
+    "infobox": {
+      "correct": 63,
+      "evaluated": 67,
+      "precision": 0.9403,
+      "wilson_95": [
+        0.8563,
+        0.9765
+      ]
+    },
+    "spacy_matcher": {
+      "correct": 55,
+      "evaluated": 70,
+      "precision": 0.7857,
+      "wilson_95": [
+        0.6761,
+        0.8656
+      ]
+    },
+    "temporal_inference": {
+      "correct": 49,
+      "evaluated": 50,
+      "precision": 0.98,
+      "wilson_95": [
+        0.895,
+        0.9965
+      ]
+    },
+    "wikipedia_anchor": {
+      "correct": 10,
+      "evaluated": 13,
+      "precision": 0.7692,
+      "wilson_95": [
+        0.4974,
+        0.9182
+      ]
+    }
+  },
+  "error_types": {
+    "wrong_entity": 13,
+    "wrong_direction": 7,
+    "not_supported": 7,
+    "other": 4
+  },
+  "llm_judge_agreement": {
+    "edges_with_llm_verdict": 232,
+    "accuracy": 0.7543,
+    "cohen_kappa": 0.2188,
+    "confusion_human_x_llm": {
+      "correct": {
+        "correct": 165,
+        "incorrect": 12,
+        "uncertain": 1
+      },
+      "incorrect": {
+        "correct": 3,
+        "incorrect": 7,
+        "uncertain": 0
+      },
+      "uncertain": {
+        "correct": 37,
+        "incorrect": 4,
+        "uncertain": 3
+      }
+    }
+  }
+}
