@@ -22,6 +22,7 @@ from football_kg.analysis.community_insights import (
     participation,
 )
 from football_kg.analysis.insights import (
+    STRUCTURED_METHODS,
     ClubAgeProfile,
     Signing,
     Stint,
@@ -39,6 +40,7 @@ from football_kg.api.schemas import (
     ClubPairInsight,
     BridgePlayer,
     CommunitiesResponse,
+    CommunityCoreResponse,
     CommunityFlowDetailResponse,
     CommunityFlowLink,
     CommunityFlowPair,
@@ -47,6 +49,9 @@ from football_kg.api.schemas import (
     CommunityLinkCount,
     CommunityRef,
     CompositionInsight,
+    CoreNode,
+    CoreRelation,
+    CoreTransfer,
     CommunityGraphNode,
     CommunityGraphResponse,
     CommunitySummary,
@@ -66,12 +71,14 @@ from football_kg.api.schemas import (
     OverviewResponse,
     PathResult,
     PathsResponse,
+    RelationLink,
     RecruitmentAgeResponse,
     SearchResponse,
     SharedPlayer,
     SharedPlayersResponse,
     SigningAtAge,
     StructuralBridge,
+    TransferLink,
     ValueCount,
 )
 from football_kg.models.entity import Entity
@@ -82,6 +89,8 @@ from football_kg.snapshot import accepted_graph, resolve_snapshot_dir, validate_
 
 # Structural bridges need enough links for their spread over communities to mean something.
 MIN_BRIDGE_DEGREE = 10
+# Person-to-club edges that place a person at a club.
+CAREER_RELATIONS = frozenset({"PLAYED_FOR", "LOANED_TO", "MANAGED_CLUB"})
 
 _MOVE_NOTE = (
     "Một lượt di chuyển là hai giai đoạn thi đấu chính thức liên tiếp có ghi năm (không tính cho "
@@ -590,6 +599,128 @@ class GraphRepository:
                 "Một lượt di chuyển là hai giai đoạn thi đấu chính thức liên tiếp (không tính cho mượn) "
                 "của cùng cầu thủ ở hai CLB khác nhau; nhóm của lượt đó là nhóm của hai CLB. "
                 "Thời kỳ là khoảng năm bắt đầu các giai đoạn thi đấu tại CLB trong nhóm."
+            ),
+        )
+
+    def community_core(self, community_id: str, *, size: int = 16) -> CommunityCoreResponse:
+        """The community's most central clubs, the members tied to most of them, and their links.
+
+        Half the places go to clubs by PageRank. The rest go to people of the community, those
+        with a structured career edge to the most chosen clubs first, then by PageRank.
+        """
+        members = sorted(
+            (node for node, community in self._community_of().items() if community == community_id),
+            key=lambda node: (-self.node_metrics[node].pagerank, self.entities[node].name.casefold()),
+        )
+        clubs = [node for node in members if self.entities[node].entity_type == "Club"][: size // 2]
+        club_set = set(clubs)
+        career = [
+            edge
+            for edge in self.edges.values()
+            if str(edge.relation_type) in CAREER_RELATIONS
+            and edge.method in STRUCTURED_METHODS
+            and edge.target_id in club_set
+        ]
+        clubs_of: dict[str, set[str]] = defaultdict(set)
+        for edge in career:
+            clubs_of[edge.source_id].add(edge.target_id)
+        people = sorted(
+            (node for node in members if self.entities[node].entity_type == "Person"),
+            key=lambda node: -len(clubs_of.get(node, ())),
+        )[: size - len(clubs)]
+        chosen = set(people)
+
+        grouped: dict[tuple[str, str], list[Relation]] = defaultdict(list)
+        for edge in career:
+            if edge.source_id in chosen:
+                grouped[(edge.source_id, edge.target_id)].append(edge)
+        for edge in self.edges.values():
+            if edge.source_id in chosen and edge.target_id in chosen:
+                grouped[tuple(sorted((edge.source_id, edge.target_id)))].append(edge)
+
+        def distinct(edges: list[Relation]) -> list[Relation]:
+            """One edge per stated fact: the KG holds some infobox stints twice under two ids."""
+            facts = {
+                (edge.source_id, str(edge.relation_type), edge.start_year, edge.end_year,
+                 edge.context_club_id, tuple(edge.seasons)): edge
+                for edge in sorted(edges, key=lambda item: str(item.edge_id))
+            }
+            return list(facts.values())
+
+        def relation(edge: Relation) -> CoreRelation:
+            own_page = self.entities[edge.source_id].wikipedia_url
+            return CoreRelation(
+                edge_id=str(edge.edge_id),
+                source_id=edge.source_id,
+                relation_type=str(edge.relation_type),
+                start_year=edge.start_year,
+                end_year=edge.end_year,
+                seasons=list(edge.seasons),
+                context_club=(
+                    self.entity_summary(edge.context_club_id)
+                    if edge.context_club_id in self.entities
+                    else None
+                ),
+                source_url=own_page if own_page in edge.source_urls else next(iter(edge.source_urls), None),
+            )
+
+        transfers: dict[tuple[str, str], list[Move]] = defaultdict(list)
+        for move in self._career_moves():
+            if move.from_club in club_set and move.to_club in club_set:
+                transfers[tuple(sorted((move.from_club, move.to_club)))].append(move)
+
+        links: list[TransferLink | RelationLink] = [
+            TransferLink(
+                club_a=club_a,
+                club_b=club_b,
+                a_to_b=sum(move.from_club == club_a for move in moves),
+                b_to_a=sum(move.from_club == club_b for move in moves),
+                transfers=[
+                    CoreTransfer(
+                        player=self.entity_summary(move.player_id),
+                        from_club_id=move.from_club,
+                        to_club_id=move.to_club,
+                        year=move.year,
+                        source_url=move.after.source_url,
+                    )
+                    for move in sorted(
+                        moves, key=lambda item: (-item.year, self.entities[item.player_id].name.casefold())
+                    )
+                ],
+            )
+            for (club_a, club_b), moves in transfers.items()
+        ]
+        links += [
+            RelationLink(
+                kind="career" if self.entities[target].entity_type == "Club" else "personal",
+                source_id=source,
+                target_id=target,
+                relations=[
+                    relation(edge)
+                    for edge in sorted(
+                        distinct(edges), key=lambda item: (item.seasons[:1] or [str(item.start_year or '')], str(item.relation_type), str(item.edge_id))
+                    )
+                ],
+            )
+            for (source, target), edges in grouped.items()
+        ]
+        links.sort(key=lambda link: -(len(link.transfers) if isinstance(link, TransferLink) else len(link.relations)))
+        return CommunityCoreResponse(
+            snapshot_id=self.snapshot_id,
+            community_id=community_id,
+            label=self._community_profiles()[community_id].name,
+            nodes=[
+                CoreNode(entity=self.entity_summary(node), pagerank=self.node_metrics[node].pagerank)
+                for node in [*clubs, *people]
+            ],
+            links=links,
+            method_note=(
+                "Một nửa số chỗ dành cho các CLB có PageRank cao nhất trong nhóm. Nửa còn lại dành "
+                "cho thành viên là người, ưu tiên người gắn với nhiều CLB đã chọn nhất. CLB → CLB đếm "
+                "lượt chuyển: hai giai đoạn chính thức liên tiếp được ghi nhận của cùng cầu thủ ở hai CLB, "
+                "nên một giai đoạn bị thiếu trong infobox có thể nối hai CLB cách nhau nhiều năm. Người → CLB "
+                "là thi đấu, cho mượn hoặc dẫn dắt, chỉ lấy từ infobox và trang CLB. Người ↔ người là "
+                "mọi quan hệ trực tiếp trong đồ thị, như đồng đội hay HLV và cầu thủ cùng thời kỳ."
             ),
         )
 

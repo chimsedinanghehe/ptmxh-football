@@ -9,7 +9,7 @@ retrieval:
   candidate_limit: 40
   min_token_length: 3
   max_edges: 20
-  max_citations: 8
+  max_citations: 20
   max_hops: 4
   path_limit: 3
   direction: both

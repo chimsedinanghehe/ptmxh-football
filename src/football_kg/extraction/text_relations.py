@@ -19,6 +19,13 @@ from football_kg.nlp.negation_filter import SemanticFilter
 from football_kg.nlp.pipeline import load_nlp
 
 
+# What a player or team "managed" when the verb means achieved: "managed six league goals".
+_ACHIEVEMENTS = {
+    "goal", "appearance", "cap", "assist", "trick", "double", "brace", "start",
+    "finish", "win", "victory", "draw", "point", "sheet",
+}
+
+
 class TextRelationExtractor:
     def __init__(
         self,
@@ -149,10 +156,9 @@ class TextRelationExtractor:
             if (
                 match.relation == "MANAGED_CLUB"
                 and match.rule_id == "managed_club_v1"
-                and re.search(
-                    r"\bmanaged\s+(?:to|at\s+least|\d+)",
-                    sentence_text,
-                    re.IGNORECASE,
+                and (
+                    re.search(r"\bmanaged\s+(?:to|at\s+least|\d+)", sentence_text, re.IGNORECASE)
+                    or self._manages_an_achievement(doc, match.start, match.end, linked)
                 )
             ):
                 continue
@@ -329,6 +335,22 @@ class TextRelationExtractor:
                     )
                 )
         return relations, [evidence] if relations else []
+
+    @staticmethod
+    def _manages_an_achievement(doc: Doc, start: int, end: int, linked: list[LinkedSpan]) -> bool:
+        """"The Norwegian only managed six league goals ...": "managed" means achieved, not coached.
+
+        The object may hide behind "of" ("a total of 20 appearances", "a career-best of 9 goals").
+        A word inside a linked name is not an achievement: "managed Melbourne Victory"."""
+        named = {index for item in linked for index in range(item.start, item.end)}
+        for verb in doc[start:end]:
+            if verb.lemma_ != "manage":
+                continue
+            for obj in (child for child in verb.children if child.dep_ == "dobj"):
+                nouns = [obj, *(grand for child in obj.children if child.lower_ == "of" for grand in child.children)]
+                if any(noun.lemma_.casefold() in _ACHIEVEMENTS and noun.i not in named for noun in nouns):
+                    return True
+        return False
 
     @staticmethod
     def _fold_text(value: str) -> str:

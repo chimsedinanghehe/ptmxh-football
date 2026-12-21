@@ -19,12 +19,14 @@ from typing import Any, Protocol
 
 from football_kg.api.schemas import (
     ChatCitation, ChatRequest, ChatResponse, ChatState, ChatStateEntity, ChatTurn, EntityProfile,
-    EntitySummary,
+    EntitySummary, ReasoningEdge,
 )
 from football_kg.chat import messages
 from football_kg.chat.claims import check_claims
 from football_kg.chat.errors import ChatProviderError
-from football_kg.chat.grounding import finalize_grounding, numbers_outside_snapshot, years_outside
+from football_kg.chat.grounding import (
+    citation_indexes, finalize_grounding, numbers_outside_snapshot, years_outside,
+)
 from football_kg.chat.metric_queries import MetricQuery
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.retrieval import GroundedContext, retrieve_graph_context
@@ -50,11 +52,22 @@ class ChatContext:
     generate: Generate
 
     def respond(
-        self, answer: str, *, grounded: bool, results: Sequence[tuple[str, str]] = (), **fields: Any,
+        self, answer: str, *, grounded: bool, results: Sequence[tuple[str, str]] = (),
+        reasoning_edges: Sequence[ReasoningEdge] = (), **fields: Any,
     ) -> ChatResponse:
-        """``results``: (entity_id, name) đã hiển thị theo thứ tự, để lượt sau trỏ tới "đội thứ hai"."""
+        """``results``: (entity_id, name) đã hiển thị theo thứ tự, để lượt sau trỏ tới "đội thứ hai".
+
+        ``reasoning_edges``: cạnh có dẫn chứng đã truy xuất; chỉ giữ cạnh mà câu trả lời thật sự
+        trích dẫn, để đồ thị suy luận khớp với câu chữ."""
+        cited = citation_indexes(answer) & {item.index for item in fields.get("citations", [])}
+        used = [
+            edge.model_copy(update={"citations": numbers})
+            for edge in reasoning_edges
+            if (numbers := sorted(set(edge.citations) & cited))
+        ]
         return ChatResponse(
             answer=answer,
+            reasoning_edges=used,
             snapshot_id=self.repo.snapshot_id,
             provider=self.provider,
             model=self.model,
@@ -321,6 +334,7 @@ class FindHandler:
             reasoning_type="direct",
             entities=grounded.entities,
             citations=grounded.citations if cited else [],
+            reasoning_edges=grounded.reasoning_edges,
         )
 
     @staticmethod
@@ -397,6 +411,7 @@ class ClaimHandler:
             reasoning_type="none" if checked.status == "insufficient_evidence" else "direct",
             entities=named,
             citations=checked.citations,
+            reasoning_edges=checked.edges,
         )
 
 
@@ -418,6 +433,7 @@ class CountComparisonHandler:
         settings = ctx.settings.retrieval
         rows: list[messages.ComparedCount] = []
         citations: list[ChatCitation] = []
+        edges: list[ReasoningEdge] = []
         entities: list[EntitySummary] = []
         # Đếm trên toàn bộ danh sách: giới hạn hiển thị ("chỉ hiện 1 CLB") không được làm đổi tổng.
         scope = replace(ctx.plan.scope, result_limit=None) if ctx.plan.scope else None
@@ -427,6 +443,10 @@ class CountComparisonHandler:
             )
             renumber = {item.index: item.index + len(citations) for item in grounded.citations}
             citations += [item.model_copy(update={"index": renumber[item.index]}) for item in grounded.citations]
+            edges += [
+                edge.model_copy(update={"citations": [renumber[number] for number in edge.citations]})
+                for edge in grounded.reasoning_edges
+            ]
             entities += [item for item in grounded.entities if item not in entities]
             items = [
                 f"{target.name} [{', '.join(str(renumber[number]) for number in numbers)}]"
@@ -444,6 +464,7 @@ class CountComparisonHandler:
             reasoning_type="direct" if cited else "none",
             entities=entities,
             citations=citations if cited else [],
+            reasoning_edges=edges,
         )
 
 
@@ -535,6 +556,7 @@ class GraphRagHandler:
             hops=min((path.hops for path in grounded.paths), default=0),
             entities=grounded.entities,
             citations=citations,
+            reasoning_edges=grounded.reasoning_edges,
             paths=grounded.paths,
             network_insights=grounded.network_insights,
         )

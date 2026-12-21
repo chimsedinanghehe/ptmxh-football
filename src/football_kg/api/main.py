@@ -21,6 +21,7 @@ from football_kg.api.schemas import (
     CommunitiesResponse,
     CommunityFlowDetailResponse,
     CommunityFlowsResponse,
+    CommunityCoreResponse,
     CommunityGraphResponse,
     CommunityInsightsResponse,
     EdgeDetailResponse,
@@ -306,6 +307,17 @@ def create_app(
     ) -> CommunityInsightsResponse:
         require_community(repo, community_id)
         return repo.community_insights(community_id)
+
+    @application.get(
+        "/api/communities/{community_id}/core", response_model=CommunityCoreResponse
+    )
+    def community_core(
+        community_id: str,
+        size: int = Query(16, ge=6, le=30),
+        repo: GraphRepository = Depends(repository),
+    ) -> CommunityCoreResponse:
+        require_community(repo, community_id)
+        return repo.community_core(community_id, size=size)
 
     @application.get(
         "/api/communities/{community_id}/graph", response_model=CommunityGraphResponse

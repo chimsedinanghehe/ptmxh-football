@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from football_kg.api.schemas import ChatCitation, EntitySummary
+from football_kg.api.schemas import ChatCitation, EntitySummary, ReasoningEdge
 from football_kg.chat.club_teammates import Citations
 from football_kg.chat.entity_resolution import is_season_title, normalize
 from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository
@@ -177,6 +177,7 @@ class CheckedClaim:
     answer: str
     citations: list[ChatCitation]
     status: Status
+    edges: list[ReasoningEdge]
 
 
 # --- Đọc mệnh đề từ câu người dùng ------------------------------------------------
@@ -661,7 +662,7 @@ def check_claims(
     )
     if status == "fully_grounded" and not refs.complete:
         status = "partially_grounded"
-    return CheckedClaim(answer, refs.citations.items, status)
+    return CheckedClaim(answer, refs.citations.items, status, refs.citations.edges)
 
 
 def _status(verdict: Verdict, cited: bool) -> Status:

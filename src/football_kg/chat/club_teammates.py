@@ -4,9 +4,9 @@ import re
 from dataclasses import dataclass, field, replace
 from urllib.parse import unquote
 
-from football_kg.api.schemas import ChatCitation, EntitySummary
+from football_kg.api.schemas import ChatCitation, EntitySummary, ReasoningEdge
 from football_kg.chat.entity_resolution import is_season_title, normalize
-from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository
+from football_kg.chat.neo4j_repository import EvidenceBackedEdge, Neo4jChatRepository, cite_edge
 from football_kg.chat.relation_scope import supports_country
 
 
@@ -16,6 +16,7 @@ class ClubAnswer:
     facts: list[str] = field(default_factory=list)
     citations: list[ChatCitation] = field(default_factory=list)
     partial: bool = False
+    edges: list[ReasoningEdge] = field(default_factory=list)
 
 
 class Citations:
@@ -23,10 +24,16 @@ class Citations:
         self.limit = limit
         self.indexes: dict[str, int] = {}
         self.items: list[ChatCitation] = []
+        self.cited_edges: dict[str, ReasoningEdge] = {}
+
+    @property
+    def edges(self) -> list[ReasoningEdge]:
+        return list(self.cited_edges.values())
 
     def add(self, row: EvidenceBackedEdge) -> int | None:
         for item in row.evidence:
             if item.evidence_id in self.indexes:
+                cite_edge(self.cited_edges, row, self.indexes[item.evidence_id])
                 return self.indexes[item.evidence_id]
         if not row.evidence or len(self.items) >= self.limit:
             return None
@@ -41,6 +48,7 @@ class Citations:
                 sentence=item.sentence,
             )
         )
+        cite_edge(self.cited_edges, row, number)
         return number
 
 
@@ -167,7 +175,7 @@ def answer_club_teammates(
             names.append(f"{name}{date} [{refs}]")
         header = f"Đồng đội có dẫn chứng của {player.name} tại {club.name}"
         return ClubAnswer(
-            "\n".join([header, *(f"- {name}" for name in names)]), facts, citations.items
+            "\n".join([header, *(f"- {name}" for name in names)]), facts, citations.items, edges=citations.edges
         )
 
     subject = f"{player.name} và {other.name}" if other else player.name
@@ -249,7 +257,7 @@ def answer_dated_teammates(
         if other else f"Đồng đội của {player.name}{location}, suy ra từ thời gian cùng thi đấu ở CLB:"
     )
     answer = "\n".join([header, *listings])
-    return ClubAnswer(answer, facts, citations.items, partial=True)
+    return ClubAnswer(answer, facts, citations.items, edges=citations.edges, partial=True)
 
 
 def asks_for_shared_club(question: str) -> bool:
@@ -341,7 +349,7 @@ def answer_shared_club(
                 ]
             ),
             facts,
-            citations.items,
+            citations.items, edges=citations.edges,
         )
 
     clubs_by_player: dict[str, dict[str, list[EvidenceBackedEdge]]] = {
@@ -409,7 +417,7 @@ def answer_shared_club(
                 ]
             ),
             facts,
-            citations.items,
+            citations.items, edges=citations.edges,
             partial=True,
         )
 
@@ -429,7 +437,7 @@ def answer_shared_club(
                 f"Trong dữ liệu hiện có, chưa ghi nhận CLB chung giữa {left.name} và {right.name}. "
                 f"Kết quả dựa trên hồ sơ CLB đã lưu của hai người [{left_ref}, {right_ref}].",
                 facts,
-                citations.items,
+                citations.items, edges=citations.edges,
                 partial=True,
             )
     return ClubAnswer(

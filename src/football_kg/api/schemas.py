@@ -294,6 +294,17 @@ class ChatCitation(BaseModel):
     sentence: str
 
 
+class ReasoningEdge(BaseModel):
+    """Một cạnh có dẫn chứng mà câu trả lời dựa vào; ``citations`` là số nguồn trong câu trả lời."""
+
+    source: EntitySummary
+    target: EntitySummary
+    relation_type: str
+    start_year: int | None = None
+    end_year: int | None = None
+    citations: list[int] = Field(default_factory=list)
+
+
 class ChatResponse(BaseModel):
     answer: str
     snapshot_id: str
@@ -308,9 +319,13 @@ class ChatResponse(BaseModel):
     entities: list[EntitySummary] = Field(default_factory=list)
     citations: list[ChatCitation] = Field(default_factory=list)
     paths: list[PathResult] = Field(default_factory=list)
+    # Đồ thị con của các cạnh mà câu trả lời trích dẫn: giao diện vẽ nó thành quá trình suy luận.
+    reasoning_edges: list[ReasoningEdge] = Field(default_factory=list)
     network_insights: list[str] = Field(default_factory=list)
     clarification: ChatClarification | None = None
     state: ChatState | None = None
+    # Câu hỏi tiếp theo gợi ý cho người dùng bấm hỏi luôn.
+    follow_ups: list[str] = Field(default_factory=list)
 
 
 class ChatStatusResponse(BaseModel):
@@ -510,4 +525,59 @@ class CommunityFlowDetailResponse(BaseModel):
     limit: int
     moves: list[FlowMove]
     careers: dict[str, list[CareerStep]]
+    method_note: str
+
+
+class CoreNode(BaseModel):
+    entity: EntitySummary
+    pagerank: float
+
+
+class CoreTransfer(BaseModel):
+    player: EntitySummary
+    from_club_id: str
+    to_club_id: str
+    year: int
+    source_url: str | None = None
+
+
+class CoreRelation(BaseModel):
+    edge_id: str
+    source_id: str
+    relation_type: str
+    start_year: int | None = None
+    end_year: int | None = None
+    seasons: list[str] = Field(default_factory=list)
+    context_club: EntitySummary | None = None
+    source_url: str | None = None
+
+
+class TransferLink(BaseModel):
+    """Players who moved straight from one of two clubs to the other, in either direction."""
+
+    kind: Literal["transfer"] = "transfer"
+    club_a: str
+    club_b: str
+    a_to_b: int
+    b_to_a: int
+    transfers: list[CoreTransfer]
+
+
+class RelationLink(BaseModel):
+    """Graph edges between a person and a club (career) or between two people (personal)."""
+
+    kind: Literal["career", "personal"]
+    source_id: str
+    target_id: str
+    relations: list[CoreRelation]
+
+
+class CommunityCoreResponse(BaseModel):
+    """How the most central clubs of a community and the people tied to them interact."""
+
+    snapshot_id: str
+    community_id: str
+    label: str
+    nodes: list[CoreNode]
+    links: list[TransferLink | RelationLink] = Field(default_factory=list)
     method_note: str

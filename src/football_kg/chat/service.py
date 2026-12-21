@@ -15,6 +15,7 @@ from football_kg.chat.errors import ChatNotConfiguredError, ChatProviderError
 from football_kg.chat.handlers import ChatContext, dispatch
 from football_kg.chat.neo4j_repository import Neo4jChatRepository
 from football_kg.chat.fast_path import deterministic_plan
+from football_kg.chat.follow_ups import follow_ups
 from football_kg.chat.binding import SpecError, Turn, bind
 from football_kg.chat.planner import PlannedTurn, latest_state, next_state, plan_turn, planner_prompt
 from football_kg.chat.rules import rule_output
@@ -237,7 +238,17 @@ class ChatService:
         history = payload.history[-limit:] if limit else []
         planned = self.plan(payload, repo, history)
         response = dispatch(self._context(payload, planned.plan, repo, history))
-        response.state = next_state(planned, response.state.results if response.state else [])
+        results = response.state.results if response.state else []
+        response.state = next_state(planned, results)
+        if not response.clarification:
+            ids = [item.summary.entity_id for item in planned.plan.entities]
+            profiles = repo.entity_profiles(ids) if ids else {}
+            by_id = repo.entity_name_index.by_id
+            known = {item.entity_id: by_id[item.entity_id].summary for item in results if item.entity_id in by_id}
+            earlier = [turn.content for turn in payload.history if turn.role == "user"]
+            response.follow_ups = follow_ups(
+                planned.plan, payload.message, earlier, results, known, profiles,
+            )
         return response
 
     def _context(

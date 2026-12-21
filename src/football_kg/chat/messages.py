@@ -43,7 +43,7 @@ UNSUPPORTED_REQUEST = (
 NOT_STORED = (
     "Đồ thị hiện lưu quan hệ giữa cầu thủ, HLV và CLB (thi đấu, dẫn dắt, chuyển nhượng, "
     "đồng đội...) cùng hồ sơ infobox (ngày sinh, chiều cao, vị trí, năm thành lập, sân nhà...), "
-    "nhưng không lưu thông tin này (ví dụ danh hiệu, quốc tịch, quốc gia hay giải đấu của CLB)."
+    "nhưng không lưu thông tin này (   danh hiệu, quốc tịch, quốc gia hay giải đấu của CLB)."
 )
 _EXAMPLE = "Ví dụ: “Rooney từng đá cho những CLB nào?” hoặc “Zidane có từng huấn luyện Ronaldo không?”"
 GREETING = (
@@ -272,3 +272,46 @@ def profile_line(name: str, stated: Sequence[tuple[str, object]], missing: Seque
 
 def profile_unavailable(name: str) -> str:
     return f"- {name} — snapshot chưa có hồ sơ infobox của thực thể này."
+
+
+# --- Gợi ý hỏi tiếp ------------------------------------------------------------
+# Mỗi cách hỏi đã chạy thử trên chatbot thật và trả lời có dẫn chứng; thêm cách hỏi mới thì thử
+# như vậy. Đã thử và bỏ: "Ai từng huấn luyện <cầu thủ>?" (thiếu cạnh), "X có bao nhiêu cầu thủ?",
+# "A và B từng cùng chơi cho CLB nào?" (thường chỉ có dẫn chứng một phần).
+
+FOLLOW_UPS: dict[str, tuple[str, ...]] = {
+    "played_for": (
+        "{name} từng chơi cho những câu lạc bộ nào?",
+        "Sự nghiệp CLB của {name} gồm những đội nào?",
+    ),
+    "managed": (
+        "{name} từng huấn luyện những CLB nào?",
+        "{name} đã dẫn dắt những đội bóng nào?",
+    ),
+    "transferred": (
+        "{name} từng chuyển đến những CLB nào?",
+        "{name} đã chuyển nhượng sang những đội nào?",
+    ),
+    "club_players": (
+        "Những cầu thủ nào từng chơi cho {name}?",
+        "Kể tên vài cầu thủ từng khoác áo {name}",
+    ),
+    "club_managers": (
+        "Ai từng huấn luyện {name}?",
+        "Những HLV nào từng dẫn dắt {name}?",
+    ),
+    "birth_date": ("{name} sinh năm nào?", "Ngày sinh của {name} là khi nào?"),
+    "birth_place": ("{name} sinh ở đâu?", "Quê của {name} ở đâu?"),
+    "positions": ("{name} đá ở vị trí nào?", "{name} chơi ở vị trí gì?"),
+    "height_cm": ("{name} cao bao nhiêu?", "Chiều cao của {name} là bao nhiêu?"),
+    "founded": ("{name} được thành lập năm nào?", "{name} ra đời khi nào?"),
+    "ground": ("Sân nhà của {name} là gì?", "{name} thi đấu trên sân nào?"),
+    "capacity": ("Sân của {name} có sức chứa bao nhiêu?",),
+    "nicknames": ("Biệt danh của {name} là gì?",),
+    "pagerank": ("PageRank của {name} là bao nhiêu?", "{name} có PageRank bao nhiêu?"),
+    "degree": ("{name} có bao nhiêu kết nối trong đồ thị?",),
+    "relationship": ("{a} và {b} có quan hệ gì?", "Mối quan hệ giữa {a} và {b} là gì?"),
+    "compare_pagerank": ("So sánh PageRank của {a} và {b}", "{a} hay {b} có PageRank cao hơn?"),
+    "compare_clubs": ("{a} và {b} ai từng chơi cho nhiều CLB hơn?",),
+    "shared_players": ("Những cầu thủ nào từng chơi cho cả {a} và {b}?",),
+}

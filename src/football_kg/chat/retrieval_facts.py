@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from football_kg.api.schemas import ChatCitation, EntitySummary
+from football_kg.api.schemas import ChatCitation, EntitySummary, ReasoningEdge
 from football_kg.chat.entity_resolution import is_season_title
+from football_kg.chat.neo4j_repository import cite_edge
 from football_kg.chat.relation_scope import supports_country
 
 if TYPE_CHECKING:
@@ -49,6 +50,7 @@ class EdgeFacts:
     fact_lines: list[str] = field(default_factory=list)
     citations: list[ChatCitation] = field(default_factory=list)
     citation_numbers: dict[str, int] = field(default_factory=dict)
+    cited_edges: dict[str, ReasoningEdge] = field(default_factory=dict)
     accepted_edge_ids: set[str] = field(default_factory=set)
     edge_citations: dict[str, str] = field(default_factory=dict)
     direct_targets: dict[str, tuple[EntitySummary, set[int]]] = field(default_factory=dict)
@@ -158,6 +160,7 @@ def _register_citations(row: EvidenceBackedEdge, facts: EdgeFacts, limit: int) -
         citation_number = facts.citation_numbers.get(evidence.evidence_id)
         if citation_number is not None:
             markers.append(f"[{citation_number}]")
+            cite_edge(facts.cited_edges, row, citation_number)
     return markers
 
 

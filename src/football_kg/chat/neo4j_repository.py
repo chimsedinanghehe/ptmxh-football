@@ -14,6 +14,7 @@ from football_kg.api.schemas import (
     EvidenceItem,
     GraphEdge,
     PathResult,
+    ReasoningEdge,
 )
 from football_kg.models.entity import Entity
 from football_kg.storage.neo4j_queries import Neo4jQueryService
@@ -35,6 +36,16 @@ class EvidenceBackedEdge:
     target: EntitySummary
     evidence: list[EvidenceItem]
     context_club_id: str | None = None
+
+
+def cite_edge(edges: dict[str, ReasoningEdge], row: EvidenceBackedEdge, number: int) -> None:
+    """Ghi cạnh ``row`` vào đồ thị suy luận dưới số nguồn ``number``."""
+    edge = edges.setdefault(row.edge.edge_id, ReasoningEdge(
+        source=row.source, target=row.target, relation_type=row.edge.relation_type,
+        start_year=row.edge.start_year, end_year=row.edge.end_year,
+    ))
+    if number not in edge.citations:
+        edge.citations.append(number)
 
 
 @dataclass(frozen=True)

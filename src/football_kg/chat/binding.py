@@ -374,7 +374,10 @@ def _resolve_names(
         if mention in state_ids and (entity := index.by_id.get(state_ids[mention])):
             resolved[raw] = entity
             continue
-        span = _written_span(mention, turn.visible_text, settings)
+        span = (
+            _written_span(mention, turn.visible_text, settings)
+            or _misspelled_span(mention, turn.visible_text, index, settings)
+        )
         if not span:
             raise SpecError(
                 f"'{raw}' {NAME_ERROR}. Use only names the user wrote; if the person or club is "
@@ -423,6 +426,19 @@ def _written_span(mention: str, text: str, settings: ChatRetrievalSection) -> st
             if len(span) >= 3 and span not in ignore and contains_phrase(text, span):
                 return span
     return None
+
+
+def _misspelled_span(
+    mention: str, text: str, index: EntityNameIndex, settings: ChatRetrievalSection,
+) -> str | None:
+    """Model sửa lỗi gõ ("arsernal" → "Arsenal"): nhận khi đúng một đoạn người dùng viết trỏ tới cùng thực thể."""
+    meant = {item.summary.entity_id for item in index.exact_names(mention, settings.entity_aliases, allow_fragments=True)}
+    spans = {
+        match.mention
+        for match in _rule_name_matches(text, index, settings, fuzzy=True)
+        if meant & {item.summary.entity_id for item in match.candidates}
+    }
+    return spans.pop() if len(spans) == 1 else None
 
 
 def _spelled_out(

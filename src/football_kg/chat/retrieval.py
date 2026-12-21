@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from football_kg.api.schemas import ChatCitation, EntitySummary, PathResult
+from football_kg.api.schemas import ChatCitation, EntitySummary, PathResult, ReasoningEdge
 from football_kg.chat.club_teammates import (
     ClubAnswer,
     answer_club_teammates,
@@ -46,6 +46,7 @@ class GroundedContext:
     verified_answer: str | None = None
     insufficient_answer: str | None = None
     partial_answer: bool = False
+    reasoning_edges: list[ReasoningEdge] = field(default_factory=list)
 
 
 def _verified_path_answer(path: PathResult, edge_citations: dict[str, str]) -> str | None:
@@ -282,6 +283,7 @@ def retrieve_graph_context(
             identifier: tuple(sorted(numbers)) for identifier, (_, numbers) in facts.direct_targets.items()
         },
         verified_answer=verified_answer,
+        reasoning_edges=list(facts.cited_edges.values()),
     )
 
 
@@ -332,6 +334,7 @@ def _club_context(answer: ClubAnswer, entities: list[EntitySummary]) -> Grounded
         verified_answer=answer.answer if answer.facts else None,
         insufficient_answer=answer.answer if not answer.facts else None,
         partial_answer=answer.partial,
+        reasoning_edges=answer.edges,
     )
 
 
