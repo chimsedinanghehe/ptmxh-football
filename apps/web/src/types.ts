@@ -234,6 +234,15 @@ export type ChatCitation = {
   sentence: string;
 };
 
+export type ReasoningEdge = {
+  source: EntitySummary;
+  target: EntitySummary;
+  relation_type: string;
+  start_year: number | null;
+  end_year: number | null;
+  citations: number[];
+};
+
 export type ChatResponse = {
   answer: string;
   state?: ChatState | null;
@@ -247,8 +256,10 @@ export type ChatResponse = {
   entities: EntitySummary[];
   citations: ChatCitation[];
   paths: PathResult[];
+  reasoning_edges?: ReasoningEdge[];
   network_insights: string[];
   clarification?: ChatClarification | null;
+  follow_ups?: string[];
 };
 
 export type ChatStatus = {
@@ -413,5 +424,53 @@ export type CommunityFlowDetailResponse = {
   limit: number;
   moves: FlowMove[];
   careers: Record<string, CareerStep[]>;
+  method_note: string;
+};
+
+export type CoreNode = { entity: EntitySummary; pagerank: number };
+
+export type CoreTransfer = {
+  player: EntitySummary;
+  from_club_id: string;
+  to_club_id: string;
+  year: number;
+  source_url: string | null;
+};
+
+export type CoreRelation = {
+  edge_id: string;
+  source_id: string;
+  relation_type: string;
+  start_year: number | null;
+  end_year: number | null;
+  seasons: string[];
+  context_club: EntitySummary | null;
+  source_url: string | null;
+};
+
+export type TransferLink = {
+  kind: "transfer";
+  club_a: string;
+  club_b: string;
+  a_to_b: number;
+  b_to_a: number;
+  transfers: CoreTransfer[];
+};
+
+export type RelationLink = {
+  kind: "career" | "personal";
+  source_id: string;
+  target_id: string;
+  relations: CoreRelation[];
+};
+
+export type CoreLink = TransferLink | RelationLink;
+
+export type CommunityCoreResponse = {
+  snapshot_id: string;
+  community_id: string;
+  label: string;
+  nodes: CoreNode[];
+  links: CoreLink[];
   method_note: string;
 };

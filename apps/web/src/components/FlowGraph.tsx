@@ -9,7 +9,7 @@ import { useIsDarkTheme } from "./graphTheme";
  * the direction relative to the hovered or centred node. Identity is carried by labels, not hue.
  */
 export type FlowTone = "import2" | "import1" | "balanced" | "export1" | "export2" | "club" | "player";
-export type EdgeTone = "neutral" | "in" | "out";
+export type EdgeTone = "neutral" | "in" | "out" | "person";
 
 export type FlowGraphNode = {
   id: string;
@@ -31,6 +31,9 @@ export type FlowGraphEdge = {
   width: number;
   tone: EdgeTone;
   tooltip: string;
+  /** Defaults to true; an undirected edge has no arrow and keeps its colour on hover. */
+  directed?: boolean;
+  dashed?: boolean;
 };
 
 type Colors = Record<FlowTone, string> & {
@@ -45,13 +48,13 @@ const LIGHT: Colors = {
   import2: "#1b64be", import1: "#84b9f3", balanced: "#c4ccd3", export1: "#f3a3a3", export2: "#c93a3b",
   club: "#4b7395", player: "#14a3a2",
   text: "#1d2b36", textBackground: "#ffffff", ring: "#0f1d26",
-  edge: { neutral: "#8fa2b1", in: "#257de0", out: "#ec4647" },
+  edge: { neutral: "#8fa2b1", in: "#257de0", out: "#ec4647", person: "#14a3a2" },
 };
 const DARK: Colors = {
   import2: "#6aabf1", import1: "#1f5ea8", balanced: "#4a5560", export1: "#9c4142", export2: "#eb6263",
   club: "#567c9b", player: "#22b9b8",
   text: "#c9d4df", textBackground: "#101a24", ring: "#eef5f7",
-  edge: { neutral: "#5d7487", in: "#338ced", out: "#eb6263" },
+  edge: { neutral: "#5d7487", in: "#338ced", out: "#eb6263", person: "#22b9b8" },
 };
 
 export const toneColors = (dark: boolean) => (dark ? DARK : LIGHT);
@@ -104,10 +107,12 @@ function buildStyle(colors: Colors): cytoscape.StylesheetJson {
         "text-background-shape": "roundrectangle",
       },
     },
+    { selector: "edge[!directed]", style: { "target-arrow-shape": "none" } },
+    { selector: "edge[?dashed]", style: { "line-style": "dashed", "line-dash-pattern": [6, 4] } },
     { selector: ".faded", style: { opacity: 0.12 } },
     { selector: "edge.lit", style: { opacity: 1, "z-index": 10 } },
-    { selector: "edge.lit-in", style: { "line-color": colors.edge.in, "target-arrow-color": colors.edge.in } },
-    { selector: "edge.lit-out", style: { "line-color": colors.edge.out, "target-arrow-color": colors.edge.out } },
+    { selector: "edge.lit-in[?directed]", style: { "line-color": colors.edge.in, "target-arrow-color": colors.edge.in } },
+    { selector: "edge.lit-out[?directed]", style: { "line-color": colors.edge.out, "target-arrow-color": colors.edge.out } },
     { selector: "node.found", style: { "border-width": 4, "border-color": colors.ring } },
   ];
 }
@@ -123,10 +128,12 @@ type FlowGraphProps = {
   legend?: ReactNode;
   searchable?: boolean;
   height?: number;
+  /** Ideal length of the lightest edge in the force layout; heavier edges are pulled shorter. */
+  edgeLength?: number;
 };
 
 export function FlowGraph({
-  nodes, edges, layout, ariaLabel, onNodeClick, onEdgeClick, summary, legend, searchable = false, height = 520,
+  nodes, edges, layout, ariaLabel, onNodeClick, onEdgeClick, summary, legend, searchable = false, height = 520, edgeLength = 150,
 }: FlowGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -153,7 +160,7 @@ export function FlowGraph({
       })),
       ...edges.map((edge) => ({
         group: "edges" as const,
-        data: { ...edge, label: edge.label ?? "", color: colors.edge[edge.tone] },
+        data: { ...edge, label: edge.label ?? "", color: colors.edge[edge.tone], directed: edge.directed === false ? 0 : 1, dashed: edge.dashed ? 1 : 0 },
       })),
     ];
     const instance = cytoscape({
@@ -177,7 +184,7 @@ export function FlowGraph({
         randomize: false,
         padding: 30,
         nodeRepulsion: () => 260_000,
-        idealEdgeLength: (edge: cytoscape.EdgeSingular) => 150 - 60 * (Number(edge.data("width")) / maxMoves),
+        idealEdgeLength: (edge: cytoscape.EdgeSingular) => edgeLength - 0.4 * edgeLength * (Number(edge.data("width")) / maxMoves),
         edgeElasticity: () => 120,
         gravity: 1.2,
         componentSpacing: 60,
@@ -254,7 +261,7 @@ export function FlowGraph({
       instance.destroy();
       graphRef.current = null;
     };
-  }, [nodes, edges, layout, dark]);
+  }, [nodes, edges, layout, dark, edgeLength]);
 
   const zoomBy = (factor: number) => {
     const instance = graphRef.current;

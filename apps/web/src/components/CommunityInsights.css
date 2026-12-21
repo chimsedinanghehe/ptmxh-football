@@ -85,7 +85,6 @@
 .ci-pager { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 12px; color: light-dark(oklch(0.474 0.031 231.7), #8ea2ad); }
 .ci-pager button { display: inline-flex; align-items: center; gap: 4px; }
 .ci-pager button:disabled { opacity: .4; cursor: default; }
-.pi-table tr.is-selected td { background: light-dark(oklch(0.975 0.02 200), #10262d); }
 .pi-table td a { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
 
 .ci-career-heading { display: flex; justify-content: space-between; align-items: center; }
@@ -96,3 +95,9 @@
 .ci-career-list li.is-move { background: light-dark(oklch(0.965 0.03 200), #10262d); }
 .ci-career-years { color: light-dark(oklch(0.474 0.031 231.7), #8ea2ad); font-variant-numeric: tabular-nums; }
 .ci-career-list a { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
+
+.core-evidence { margin: 10px 0 0; padding: 0; list-style: none; }
+.core-evidence li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid light-dark(oklch(0.895 0.028 238.5), #15242e); font-size: 12px; line-height: 1.45; }
+.core-evidence li > span { overflow-wrap: anywhere; }
+.core-evidence small { color: light-dark(oklch(0.474 0.031 231.7), #7f95a1); font-size: 11px; }
+.core-evidence a { flex: none; font-size: 11px; }

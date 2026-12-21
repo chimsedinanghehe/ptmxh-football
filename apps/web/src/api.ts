@@ -4,6 +4,7 @@ import type {
   ChatStatus,
   ChatTurn,
   CommunitiesResponse,
+  CommunityCoreResponse,
   CommunityFlowDetailResponse,
   CommunityFlowsResponse,
   CommunityInsightsResponse,
@@ -69,6 +70,8 @@ export const api = {
         `/api/communities/${encodeURIComponent(communityId)}/graph?nucleus_only=${nucleusOnly}&limit=${limit}`,
       signal,
     ),
+  communityCore: (communityId: string, size: number, signal?: AbortSignal) =>
+    request<CommunityCoreResponse>(`/api/communities/${encodeURIComponent(communityId)}/core?size=${size}`, signal),
   communityInsights: (communityId: string, signal?: AbortSignal) =>
     request<CommunityInsightsResponse>(`/api/communities/${encodeURIComponent(communityId)}/insights`, signal),
   communityFlows: (signal?: AbortSignal) =>

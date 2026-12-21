@@ -16,7 +16,7 @@ import {
   type Insight,
   type InsightTarget,
 } from "../lib/communityFlows";
-import type { CommunitiesResponse, CommunityFlowsResponse, CommunityInsightsResponse, CommunitySummary, CompositionInsight, ValueCount } from "../types";
+import type { CommunityFlowsResponse, CommunityInsightsResponse, CommunitySummary, CompositionInsight, ValueCount } from "../types";
 import { PlayerName, RecruitmentAgeSection, SharedPlayersSection, useApi } from "./CareerInsights";
 import { FlowGraph, FlowLegend, toneColors, type FlowGraphEdge, type FlowGraphNode, type FlowTone } from "./FlowGraph";
 import { useIsDarkTheme } from "./graphTheme";
@@ -81,7 +81,7 @@ function edgeTooltip(network: FlowNetwork, edge: FlowEdge) {
 
 const edgeWidth = (moves: number, max: number) => 1.5 + 9 * Math.sqrt(moves / Math.max(max, 1));
 
-function Segmented<T extends string | number>({ label, value, options, onChange }: {
+export function Segmented<T extends string | number>({ label, value, options, onChange }: {
   label: string;
   value: T;
   options: Array<{ value: T; label: string }>;
@@ -98,20 +98,6 @@ function Segmented<T extends string | number>({ label, value, options, onChange 
         ))}
       </div>
     </div>
-  );
-}
-
-function Kpis({ items }: { items: Array<{ label: string; value: string; note?: string }> }) {
-  return (
-    <dl className="ci-kpis">
-      {items.map((item) => (
-        <div key={item.label}>
-          <dt>{item.label}</dt>
-          <dd>{item.value}</dd>
-          {item.note && <small>{item.note}</small>}
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -178,8 +164,7 @@ function FlowTable({ network, edges, onOpen }: { network: FlowNetwork; edges: Fl
 
 /* ---------------------------------------------------------------- Level 1 */
 
-export function NetworkFlowView({ catalog, flows, network, onOpen }: {
-  catalog: CommunitiesResponse;
+export function NetworkFlowView({ flows, network, onOpen }: {
   flows: CommunityFlowsResponse;
   network: FlowNetwork;
   onOpen: OpenTarget;
@@ -219,12 +204,6 @@ export function NetworkFlowView({ catalog, flows, network, onOpen }: {
             <h2><Path size={18} /> Cầu thủ chảy giữa các nhóm theo hướng nào?</h2>
           </div>
         </div>
-        <Kpis items={[
-          { label: "Lượt chuyển CLB (toàn mạng)", value: number.format(flows.moves_total) },
-          { label: "Ở lại trong cùng nhóm", value: `${percent(flows.moves_internal, flows.moves_total)}%`, note: `${number.format(flows.moves_internal)} lượt` },
-          { label: "Nhóm chính", value: `${number.format(catalog.main_count)}/${number.format(catalog.count)}`, note: `${percent(catalog.main_node_count, catalog.node_count)}% số node` },
-          { label: "Modularity (toàn mạng)", value: decimal.format(catalog.modularity) },
-        ]} />
         <div className="ci-filters">
           <Segmented
             label="Số nhóm"
@@ -240,9 +219,6 @@ export function NetworkFlowView({ catalog, flows, network, onOpen }: {
             onChange={setMinMoves}
           />
         </div>
-        <p className="ci-scope">
-          Hiện {view.nodes.length}/{mainCount} nhóm chính, {view.edges.length} luồng ≥ {minMoves} lượt. KPI tính trên toàn mạng.
-        </p>
       </section>
 
       {view.edges.length === 0 && view.nodes.length > 0 && (
@@ -393,7 +369,6 @@ export function CommunityFocusView({ summary, network, onOpen }: {
   const legend = useBalanceLegend(true);
 
   if (!center) return <EmptyBlock title="Không có dữ liệu luồng" message="Nhóm này không có trong bảng luồng di chuyển." />;
-  const totalMoves = center.internal + center.movesIn + center.movesOut;
   const insights = state.status === "ready"
     ? focusInsights(network, communityId, state.data.median_age_in, state.data.median_age_out)
     : focusInsights(network, communityId, null, null);
@@ -401,14 +376,6 @@ export function CommunityFocusView({ summary, network, onOpen }: {
   return (
     <div className="ci-stack">
       <section className="panel pi-section">
-        <Kpis items={[
-          { label: "Thực thể", value: number.format(summary.node_count) },
-          { label: "Liên kết", value: number.format(summary.edge_count) },
-          { label: "Lượt nội nhóm", value: number.format(center.internal), note: `${percent(center.internal, totalMoves)}% số lượt của nhóm` },
-          { label: "Đến từ nhóm khác", value: number.format(center.movesIn), note: state.status === "ready" ? `trung vị ${ageText(state.data.median_age_in)}` : undefined },
-          { label: "Đi sang nhóm khác", value: number.format(center.movesOut), note: state.status === "ready" ? `trung vị ${ageText(state.data.median_age_out)}` : undefined },
-          { label: "Dịch chuyển ròng", value: signed(center.net), note: balanceLabel[balanceOf(center)] },
-        ]} />
         <div className="ci-filters">
           <Segmented label="Hướng" value={direction} onChange={setDirection} options={[
             { value: "all", label: "Tất cả" }, { value: "in", label: "Chỉ đến" }, { value: "out", label: "Chỉ đi" },
@@ -478,9 +445,6 @@ export function CommunityFocusView({ summary, network, onOpen }: {
                 ))}
               </ul>
             )}
-          </Collapsible>
-          <Collapsible title="Cặp CLB trong nhóm có chung nhiều cầu thủ" icon={<Bridge size={17} />}>
-            <SharedPlayersSection communityId={communityId} />
           </Collapsible>
           <Collapsible title={`Cầu thủ từng chơi cho CLB của từ 3 nhóm trở lên (${state.data.bridges.length})`} icon={<Path size={17} />}>
             {state.data.bridges.length === 0 ? <p className="pi-muted">Không có cầu thủ nào.</p> : (

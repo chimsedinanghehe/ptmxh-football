@@ -198,26 +198,6 @@ export function FlowDetailView({ source, target, player, onPlayer, onOpen }: {
       </div>
 
       {player && <Career data={detail} playerId={player} onClose={() => onPlayer(null)} onOpen={onOpen} />}
-
-      <section className="panel pi-section">
-        <h2 className="ci-section-title">Danh sách lượt chuyển và bằng chứng</h2>
-        <table className="pi-table">
-          <thead><tr><th>Cầu thủ</th><th>Rời</th><th>Gia nhập</th><th>Năm</th><th>Tuổi</th></tr></thead>
-          <tbody>
-            {detail.moves.map((move) => (
-              <tr key={`${move.player.entity_id}-${move.joined.edge_id}`} className={move.player.entity_id === player ? "is-selected" : undefined}>
-                <td>
-                  <button type="button" className="ci-community-link" onClick={() => onPlayer(move.player)}>{move.player.name}</button>
-                </td>
-                <td>{move.from_club.name} <small className="pi-muted">({years(move.left)})</small> <SourceLink stint={move.left} /></td>
-                <td>{move.to_club.name} <SourceLink stint={move.joined} /></td>
-                <td>{move.year}</td>
-                <td>{move.age ?? "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
     </div>
   );
 }

@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowRight, CaretRight, ChartBar, CirclesThreePlus, Diamond, Globe, Graph, MagnifyingGlass } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, CaretRight, ChartBar, CirclesThreePlus, Diamond, Globe, Graph, MagnifyingGlass, UsersThree } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
+import { CommunityCoreView } from "../components/CommunityCore";
 import { CommunityFocusView, NetworkFlowView, type OpenTarget } from "../components/CommunityInsights";
 import { FlowDetailView } from "../components/FlowDetail";
 import { GraphCanvas } from "../components/GraphCanvas";
@@ -28,7 +29,7 @@ type PageData = { catalog: CommunitiesResponse; flows: CommunityFlowsResponse };
 /** Where the reader is: the whole network, one community, or one flow between two communities. */
 type View =
   | { level: "network" }
-  | { level: "community"; id: string; tab: "insight" | "graph" }
+  | { level: "community"; id: string; tab: "insight" | "core" | "graph" }
   | { level: "flow"; source: string; target: string; via: string | null; player: EntitySummary | null };
 
 function entityRole(entity: EntitySummary) {
@@ -178,10 +179,6 @@ export function CommunityExplorerPage() {
                 <button type="button" className="community-button" onClick={() => setQuery("")}>Xóa tìm kiếm</button>
               </div>
             )}
-            <div className="community-catalog-footer">
-              <span>Ẩn {number.format(catalog.count - catalog.main_count)} nhóm nhỏ ({number.format(catalog.node_count - catalog.main_node_count)} node)</span>
-              <strong title="Modularity toàn mạng">Q = {decimal.format(catalog.modularity)}</strong>
-            </div>
           </aside>
 
           <div className="community-main">
@@ -213,20 +210,22 @@ export function CommunityExplorerPage() {
             </nav>
 
             {view.level === "network" && (
-              <NetworkFlowView catalog={catalog} flows={flows} network={network} onOpen={open} />
+              <NetworkFlowView flows={flows} network={network} onOpen={open} />
             )}
 
             {view.level === "community" && summary && (
               <>
                 <div className="community-main-heading">
                   <div>
-                    <p>{communityLabel(summary.community_id)} · {number.format(summary.node_count)} thực thể{!summary.is_main && " · nhóm nhỏ"}</p>
                     <h2>{summary.label}</h2>
                     <p>{summary.description}</p>
                   </div>
                   <div className="segmented-control community-mode" role="tablist" aria-label="Chế độ xem">
                     <button type="button" role="tab" className={view.tab === "insight" ? "active" : ""} aria-selected={view.tab === "insight"} onClick={() => setView({ ...view, tab: "insight" })}>
                       <ChartBar size={16} aria-hidden="true" /> Luồng và insight
+                    </button>
+                    <button type="button" role="tab" className={view.tab === "core" ? "active" : ""} aria-selected={view.tab === "core"} onClick={() => setView({ ...view, tab: "core" })}>
+                      <UsersThree size={16} aria-hidden="true" /> Bên trong nhóm
                     </button>
                     <button type="button" role="tab" className={view.tab === "graph" ? "active" : ""} aria-selected={view.tab === "graph"} onClick={() => setView({ ...view, tab: "graph" })}>
                       <Graph size={16} aria-hidden="true" /> Đồ thị KG gốc
@@ -235,6 +234,8 @@ export function CommunityExplorerPage() {
                 </div>
                 {view.tab === "insight" ? (
                   <CommunityFocusView summary={summary} network={network} onOpen={open} />
+                ) : view.tab === "core" ? (
+                  <CommunityCoreView key={summary.community_id} summary={summary} />
                 ) : (
                   <div className="community-graph-grid">
                     <CommunityWorkspace
